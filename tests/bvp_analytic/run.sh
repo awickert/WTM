@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# run.type: steady AGAINST ANSWERS IN CLOSED FORM (benchmark/STEADY_RUN_DESIGN.md; the fixtures: make_inputs.py).
+# run.type: bvp AGAINST ANSWERS IN CLOSED FORM (benchmark/BVP_DESIGN.md; the fixtures: make_inputs.py).
 #
 # UNITS: HEAD, and it must be: each reference is a parabola in head.
 #
 # A strip between two coasts, constant transmissivity, uniform recharge R, no evaporation. Three fixtures, each solved
-# by all three steady solvers (anderson, picard, newton):
+# by all three BVP solvers (anderson, picard, newton):
 #   PARABOLA  land far above the table: h = R/(2T) x (L - x), the model's discrete answer exactly (the second
 #             difference of a quadratic is exact), so the table must match it to the solve's tolerance.
 #   SEEPAGE   land at 1 m, under the parabola's crest: the table must stand at the ground over the middle and nowhere
@@ -12,9 +12,9 @@
 #             active set on the same cells); and the continuum's face edge, a = sqrt(2 T G / R), must fall within one
 #             cell of the first cell at the ground. This is the arm the active set is for: without the cap the table
 #             rises to the parabola, 1.2 m above the ground.
-#   LAKE      a lake held at 3 m in the middle column (steady.lakes: raster:<path>): two parabolas, each with a linear
+#   LAKE      a lake held at 3 m in the middle column (bvp.lakes: raster:<path>): two parabolas, each with a linear
 #             part from 0 at the coast to 3 m at the lake, and the lake cell's own depth 2.5 m in the answer.
-# Every run must also say CONVERGED, and its steady budget must close: recharge - evaporation - seepage - outflow, a
+# Every run must also say CONVERGED, and its BVP budget must close: recharge - evaporation - seepage - outflow, a
 # sum of the free cells' residuals, under 1e-6 of the recharge.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -40,11 +40,11 @@ for solver in anderson picard newton; do
     stem="${name}_${solver}"
     emit "$stem" "$region" "$lakes" "$solver"
     if ! "$WTM" "$WORK/$stem.yaml" > "$WORK/$stem.log" 2>&1; then
-      echo "  FAIL  $stem: the run failed:"; grep -a "ERROR\|steady:" "$WORK/$stem.log" | tail -4 | sed 's/^/        /'; fail=1; continue
+      echo "  FAIL  $stem: the run failed:"; grep -a "ERROR\|bvp:" "$WORK/$stem.log" | tail -4 | sed 's/^/        /'; fail=1; continue
     fi
     out=$(ls "$WORK"/${stem}_0*.tif 2>/dev/null | tail -1)
     [ -n "$out" ] || { echo "  FAIL  $stem: no output raster"; fail=1; continue; }
-    grep -a "^steady: CONVERGED" "$WORK/$stem.log" | sed "s/^/  $stem  /"
+    grep -a "^bvp: CONVERGED" "$WORK/$stem.log" | sed "s/^/  $stem  /"
     FIT_TOL="$FIT_TOL" python3 - "$name" "$out" "$INP/${region}_ta_topography.tif" "$WORK/$stem.log" <<'PY' || fail=1
 import os, re, sys
 import numpy as np, rasterio
@@ -109,21 +109,21 @@ elif arm == "lake":
     ref = np.where(np.arange(NX) <= mid, left, right)
     judge("max |h - the two parabolas to the lake| (m)", np.max(np.abs(h - ref)[1:-1]), tol)
     judge("|the lake cell's depth - 2.5 m|", abs(wtd[mid] - 2.5), tol)
-    # THE LAKE'S EXCHANGE (steady_lakes.csv): what the lake gives the ground through its two faces in each of the 3
+    # THE LAKE'S EXCHANGE (bvp_lakes.csv): what the lake gives the ground through its two faces in each of the 3
     # rows, T x (wall / center distance) x (level - the neighbor's head), with the neighbor's head the closed form's.
     import csv
-    rows_csv = list(csv.DictReader(open(out.split("_000000000_")[0] + "_steady_lakes.csv")))
+    rows_csv = list(csv.DictReader(open(out.split("_000000000_")[0] + "_bvp_lakes.csv")))
     ns = 6371000.0 * np.pi / 180.0 / 1000.0
     want = 2 * 3 * T * (ns / dx) * (level - left[mid - 1]) * 31536000.0
     got = sum(float(r["net_exchange_m3_per_yr"]) for r in rows_csv)
     judge(f"lakes in the table (1 expected): {len(rows_csv)}; |exchange - closed form| / closed form", abs(got - want) / want if len(rows_csv) == 1 else float("nan"), 1e-6)
 txt = open(log, errors="replace").read()
-m = re.search(r"steady budget .*?\(([-0-9.e+]+) of the recharge\)", txt)
+m = re.search(r"bvp budget .*?\(([-0-9.e+]+) of the recharge\)", txt)
 judge("|budget closure| / recharge", abs(float(m.group(1))) if m else float("nan"), 1e-6)
-judge("converged (0 = yes)", 0.0 if re.search(r"^steady: CONVERGED", txt, re.M) else 1.0, 0.0)
+judge("converged (0 = yes)", 0.0 if re.search(r"^bvp: CONVERGED", txt, re.M) else 1.0, 0.0)
 sys.exit(0 if ok else 1)
 PY
   done
 done
-[ $fail -eq 0 ] && { echo "PASS: steady_analytic -- the parabola, the seepage face and the held lake, by all three solvers"; exit 0; }
-echo "FAIL: steady_analytic"; exit 1
+[ $fail -eq 0 ] && { echo "PASS: bvp_analytic -- the parabola, the seepage face and the held lake, by all three solvers"; exit 0; }
+echo "FAIL: bvp_analytic"; exit 1

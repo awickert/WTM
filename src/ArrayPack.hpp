@@ -1,7 +1,7 @@
 #pragma once
 
 #include "cell_field.hpp"
-#include "dephier.hpp"
+#include "dephier/dephier.hpp"
 
 #include <memory>
 #include <string>

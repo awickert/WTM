@@ -1,5 +1,6 @@
 #include "ArrayPack.hpp"
 #include "grid_geometry.hpp"
+#include "network_of_cells.hpp"   // wtm::hierarchy_of_raster
 #include "parameters.hpp"
 #include "study_area.hpp"
 
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
   // ew_deg_per_cell: it assumed E-W spacing equals N-S spacing. On a non-square tile (dx != |dy|,
   // which is exactly what the GDAL geotransform work #124 added support for) that made every cell
   // area wrong by the aspect ratio -- measured 2.000x at ns_deg=0.1, ew_deg=0.2. cell_area is passed
-  // straight into GetDepressionHierarchy below, so every depression VOLUME in the hierarchy this
+  // straight into the hierarchy below, so every depression VOLUME in the hierarchy this
   // tool built was wrong by that factor, silently, on any clipped tile.
   //
   // Two implementations of one piece of geometry is what caused it, so there is now exactly one.
@@ -54,7 +55,7 @@ int main(int argc, char** argv) {
   cell_size_area(params, arp);         // per-row cell sizes, areas, and the FV face factors
 
   // Label the ocean cells. This is a precondition for using
-  //`GetDepressionHierarchy()`.
+  // the hierarchy of a raster (wtm::hierarchy_of_raster, src/network_of_cells.hpp).
 #pragma omp parallel for default(none) shared(arp, final_label, label)
   for (unsigned int i = 0; i < label.size(); i++) {
     if (arp.land_mask(i) == 0) {
@@ -66,8 +67,7 @@ int main(int argc, char** argv) {
   // Generate flow directions, label all the depressions, and get the hierarchy
   // connecting them
   std::cout << "going to do depression hierarchy" << std::endl;
-  auto deps =
-      dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, arp.cell_area, label, final_label, flowdirs);
+  auto deps = wtm::hierarchy_of_raster(topo, arp.cell_area, label, final_label, flowdirs);
 
   // We are finished, save the result.
   std::cout << "done with processing" << std::endl;

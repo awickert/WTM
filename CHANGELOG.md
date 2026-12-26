@@ -56,6 +56,40 @@ full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Betw
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
+**One depression hierarchy, vendored, that breaks ties by the ground beyond the sill** (2026-12-26). Every hierarchy WTM
+builds now comes from a pinned, unedited copy of the depression hierarchy repository (Barnes2019-DepressionHierarchy,
+branch `network-hierarchy`, commit `114326d`) in `src/dephier/` (`VENDORED.md` there; changes go upstream first). It
+replaces `src/dephier.hpp`, WTM's 2022 copy of richdem's, and the body of `src/network_hierarchy.hpp`, which is now
+WTM's adapter: the kinds of exit, WTM's record of a depression (`wtd_vol`, `wtd_only`, `is_full` on the network's), and
+the hint about outlets and closed outlines. A full depression spills over its lowest sill and, where sills tie, toward
+the lower ground beyond, then by cell number; before, the tie went to whichever link a hash table happened to read out
+first, and that depended on the size of the box the ground was cut with. Cells of one elevation are taken in a stated
+order (`flood_order.hpp`): exits, then cells the flood has reached, those reached from the higher ground first (as the
+old queue did, and as Andy confirmed), then ocean cells, then pits it has not reached, by cell number among what is
+still equal; so no depression is without depth, and land at sea level beside the sea drains to it (confirmed too).
+`model: separate` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
+share one flood and one rule. Depression labels are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as
+UInt32). What changed in answers, all at exact ties:
+- The Minneopa Creek DEM watershed found by `watershed_of_outlet.x` on the twelve boxes of the patch-flip census is the
+  same on every box, 411856 cells, cell for cell; before, six boxes gave 411856 cells and six 411932.
+- On the DEM watershed's study area (`inputs_3600_dem_outlet_1m`) every cell keeps its leaf (the leaf raster is
+  byte-identical) and 87 of 9834 depressions are joined otherwise, each where a depression has two or more ways out at
+  its sill's level, found by brute force on the ground (86, and 1 that follows from them); 4 more keep everything but
+  their sill cell, along a level rim. The way water leaves, the level at which it first stands on a cell, and the level
+  it stands at when all is full differ on no cell. On the 30 m basin, 40 of 6022 are joined otherwise, the same way.
+- Its run on 8 ranks settles at the same cycle; the water table differs by at most 4.6e-06 m in the depressions joined
+  otherwise and by at most 0.41 mm elsewhere (median 1.8e-07 m), the solve having taken another path (3004
+  evaluations against 3144) (`benchmark/minneopa/patch_flip/dh_dump.cpp` writes a hierarchy out to hold two builds
+  against each other).
+- Of the suites' 87 fixture rasters, the hierarchies of `boundary_analytic`'s anbcD and anbcN change by the second
+  rule (land at 0 m beside the sea at 0 m, a depression of no depth before); 24 keep every leaf and sill level and change
+  a sill cell along a level rim; `fsm_fullness`, `multilake`, `regions/minneopa8` and `golden/runoff_test_hi` change
+  which of two claimers of one elevation takes a cell, or which merge comes first at a tied level. The way water
+  leaves differs on no cell of any of them. Every suite passes and fails as on fork-master but for two references on
+  `runoff_test_hi` (`tests/golden` fsm_runoff_hi, by 6.1 m; `tests/golden_in_solve` runoff_hi, by 6.9 m). Both are
+  regenerated with their fixed-step truths, which moved with them (by up to 6.8 and 6.9 m); the largest distance from
+  truth went from 0.919 to 0.821 m and from 1.030e-03 to 6.583e-04 m, and Andy accepted the new truths.
+
 **Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
 model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
 amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
@@ -199,6 +233,61 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **The extended FSM runs its big lake units with per-lake clocks** (2026-12-26, branch efsm-clocks; the clocks from
+  the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every
+  event of the unit and the rules are gone over for every lake at every turn, so a turn costs more the more lakes the
+  unit has. With per-lake clocks each lake keeps its own clock: it is brought to the unit's moment only when it is
+  read or its rate is about to change, its next event waits in a queue, and an event touches only the lakes it
+  concerns. A unit of `dev.lake_clocks_from` nodes of the depression hierarchy or more runs with clocks, a smaller one
+  by turns, unchanged: 58 by default, A PROPOSAL (the best single threshold on the Minneopa DEM watershed and HUC-10,
+  Agate jobs 11228470 and 11207246, where clocks ran the largest unit, 483 nodes, at 0.447 of its time by turns, were
+  no faster in units of under about 58, and over all units 3 % slower). A number above every unit's size runs every
+  unit by turns, as before. The run prints how many units run each way; EFSMTIME gains `clock_units`, `turn_units` and
+  the clocks' own counts, EFSMUNIT `clocks`. MEASURED on the DEM watershed at 1 m to equilibrium (job 11255477, one
+  node shared, load 47 to 106, ranks pinned, two rounds in turned order; its largest unit has 575 nodes, and at 58 13
+  of its 3405 units run with clocks, at 250 2), round 1 / round 2:
+                 evaluations   wall s      slowest rank's residual s   the chain, ms an evaluation   largest unit, ms
+    1 rank  off      3182      (*) / 462    388.327 / 402.845           17.594 / 18.392               10.454 / 10.766
+            58       3318      457 / 437    393.517 / 376.232            9.747 /  9.157                3.450 /  3.164
+            250      2991      398 / 398    342.163 / 342.739           10.593 / 10.593                3.244 /  3.240
+    16      off      3134       95 /  93     79.136 /  79.324           17.877 / 18.183               10.785 / 10.555
+            58       3127       64 /  71     50.030 /  53.431            8.921 /  9.309                3.311 /  3.472
+            250      3171       69 /  70     54.869 /  56.668           10.456 / 10.472                3.418 /  3.177
+    32      off      3199      110 / 127     77.284 /  78.328           17.712 / 17.454               10.423 / 10.217
+            58       3058       84 /  68     43.575 /  45.846            8.839 /  9.491                3.226 /  3.208
+            250      3139      228 /  73     75.526 /  51.156           10.479 / 11.002                3.216 /  3.444
+  ((*) not printed. The chain: the 156 units of the longest chain of the first one-rank run by turns, chain_sum.py.)
+  At 16 and 32 ranks the clocks at 58 take a quarter to a third off the wall, a third or more off the slowest rank's
+  residual and half off the chain; on one rank, where the chain is a small part of the work, the residual per
+  evaluation falls by 3 to 10 %. 250 is near 58 on one rank and at 16, behind it at 32. The answers differ from the
+  turns' by rounding, so the solver takes another path (2991 to 3318 evaluations on one rank); the settled tables
+  against the turns' at the same rank count and round, on 411856 land cells (median, max, cells over 1 mm): at 58,
+  2.946e-07, 4.918e-03 m, 7 (1 rank), 1.493e-08, 3.872e-04 m, 0 (16), 1.462e-08, 6.878e-04 m, 0 (32); at 250,
+  3.042e-07, 2.664e-03 m, 4; 3.466e-08, 1.687e-04 m, 0; 2.596e-07, 8.612e-04 m, 0. The same size as the turns' own
+  spread: the turns on 16 and on 1 rank are 3.012e-07, 2.131e-03 m, 2 cells apart, and a run repeated is the same to
+  the bit (job 11266450). THE IDENTITY CHECK (`WTM_EFSM_BESIDE`) holds a unit with clocks, and every unit of its part
+  that it sends to, to 1e-9 of each number (or 1e-9 below 1; A PROPOSAL), every other unit to the last bit, as before
+  (`ExtendedFsmResult::near`). On the DEM watershed at 58 every cell, lake and send of every call held, and the
+  merges, splits and stays, but not the events and the spills (lakes filling to their sill): on one rank the events
+  differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (jobs 11258496 and 11266440); on 8 ranks the
+  events in 68 to 277 calls a rank with clocked units and the spills in 130 calls on one rank, 191 more (job
+  11266440). So in a call with such a unit those two counts are logged and counted (`events_apart`), not held; why the
+  clocks count them otherwise is not measured. After the merge of fork-master, which carries the beside-241 fix: by
+  turns on one rank 0 of 3183 calls differ, at 58 on one rank 0 of 3319 (job 11266440), and on 8 ranks 0 but the 130
+  calls of the spills, which the rule now takes as it takes the events (from that run's log; not run again; the unit cases at c012bd81 pass, job 11270776). THE UNIT
+  CASES run every unit with clocks unless a case says so (`WTM_TEST_CLOCKS_FROM` sets the file's threshold), and a new
+  case mixes the modes in one network; all 195 pass at 1 to 8 ranks both ways after the merge (jobs 11266438 and
+  11266439; before it, the one failure was "Cell list: its surface network drains as the map's does", which failed the
+  same on fork-master's tree, job 11254732). Shown to bite, the lake cases on one rank: held to the last bit, 22 of 53
+  fail (job 11255157); the threshold ignored, 4 (11255158); the units fed by a unit with clocks not marked, 1
+  (11255159); a lake not brought to now before what it is sent changes, 18, caught by the tolerance (11255578). A
+  bring left out where a ground goes under changes nothing (11255160): every caller has brought the lake by then (read
+  from the code). NOW HISTORY, for units of 58 nodes or more: the unit seconds that `suggest_ranks.py`'s constants
+  were fitted on (C_LAKE, C_LAKE2, C_FLUX: units run by turns, jobs 11217093, 11245494, 11245495, 11227061) and its
+  chain figures; `benchmark/minneopa/results.txt` section 84(b) (the costliest unit and the longest chain of unit
+  seconds, HUC-10), section 90 (the DEM watershed's chain C 8.047 ms with its 483-node unit at 3.573 ms, and the
+  tool's K_bind, K_useful and knee from them) and section 91 (C of the short runs).
 
 - **A lake that gives to a flat shares out faster, with the same answer to the last bit** (2026-12-26). A lake whose
   level stands at a ground with room (cells below their surface) gives to that ground cell by cell, and shares out
@@ -1603,27 +1692,42 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
-- **The groundwater between known lakes, as one steady boundary-value solve: `run.type: steady`** (2026-12-26;
-  `config_steady.yaml`, `benchmark/STEADY_RUN_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
-  groundwater table is doing between them." The lake levels are given (`steady.lakes: raster:<path>`, a raster of
+- **The groundwater between known lakes, as one boundary-value problem: `run.type: bvp`** (2026-12-26;
+  `config_bvp.yaml`, `benchmark/BVP_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
+  groundwater table is doing between them." Named BVP, not "steady", because "'Steady' could also be the equilibrium
+  solution, and in fact, more likely could be this" (Andy, 2026-12-26). The lake levels are given (`bvp.lakes: raster:<path>`, a raster of
   mapped or lidar water surfaces; or `ground`, `spill`, `full` from the depression hierarchy), and the water table is
   solved once with no storage and no step: precipitation less the runoff ratio's share in, evaporation by the depth
   ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
   the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
   cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
-  solvers (`steady.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
-  run starts from it with `run.initial_water_table: <path>`), the seepage (`steady_seepage.tif`, m/yr), each lake
-  cell's net exchange with the groundwater (`steady_lake_exchange.tif`, m3/yr) and a table of the lakes
-  (`steady_lakes.csv`), and prints its budget. tests/steady_analytic holds it to closed forms (a parabola, a seepage
+  solvers (`bvp.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
+  run starts from it with `run.initial_water_table: <path>`), the seepage (`bvp_seepage.tif`, m/yr), each lake
+  cell's net exchange with the groundwater (`bvp_lake_exchange.tif`, m3/yr) and a table of the lakes
+  (`bvp_lakes.csv`), and prints its budget. tests/bvp_analytic holds it to closed forms (a parabola, a seepage
   face, a held lake and that lake's exchange) by all three solvers; with the cap at the ground taken out the seepage
   arm fails by 1.372 m. On Minneopa (the DEM watershed, 8 ranks): Newton converged in 10 to 12 iterations (1.3 to 3.5
   s), Anderson in 282 to 474 (1.2 to 58.5 s, a shared node), and Picard with a full step failed its linear solve in
-  every case. Given a settled run's own lakes, the steady answer matches that run's table within 1 mm at 94 % of the
+  every case. Given a settled run's own lakes, the BVP answer matches that run's table within 1 mm at 94 % of the
   cells that are not lakes; 16,608 cells near lakes stand lower, by up to 0.34 m, a source the time-stepping model
-  has there that the steady equations do not, not yet traced. As a START for an equilibrium run, `lakes: full` cut Minneopa's
+  has there that the BVP equations do not (traced on a small fixture by tests/bvp_equals_equilibrium, below). As a START for an equilibrium run, `lakes: full` cut Minneopa's
   evaluations from 3144 to 2031 (Anderson's answer) and 2059 (Newton's), 35 %, the settled tables within 0.27 mm of the
   saturated start's; `spill` and `ground` cut 12 to 18 % (every start still settles at the third 50-yr report); on
-  tests/steady_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
+  tests/bvp_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
+
+- **tests/bvp_equals_equilibrium: the time-stepping model at equilibrium against the BVP** (2026-12-26). Andy: "special
+  cases in which our time variable solution should go to equilibrium and therefore equal our boundary value problem
+  solution." With the same physics and the same lakes the two are one mathematical object, so the suite stores no
+  reference: 22 small landscapes, each run both ways, the tables held to each other in water volume (GAP_TOL 1e-7 m,
+  a proposal) and, with no lake, the books (BOOK_TOL 1e-6 of the recharge). 19 agree, to between 2.9e-14 and 8.1e-09 m
+  of water at the tight tolerances (Agate job 11269139): planes to a coast with a seepage face, evaporation and a
+  runoff ratio, a step in ksat and fdepth, cells of unequal area at 60 N, an outlet, 4 ranks and `layout: regions`;
+  lakes below their sills, two lakes, a lake on unequal cells, a lake on a shelf at its own level, and a spilling
+  lake with one sill cell at its level. Every agreeing gap falls as the tolerances tighten (`--ladder`). Four one-line
+  breaks of the BVP path (no evaporation, no runoff share, an arithmetic face mean, one cell's area) each fail it.
+  Carried as expected failures, the gap the same at every tolerance: a spilling lake whose spill side is a row of
+  cells at the lake's own level, which the time model feeds while their table stands below the ground (0.23 to 0.33
+  m of water, 0.91 to 1.30 m of head).
 
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the

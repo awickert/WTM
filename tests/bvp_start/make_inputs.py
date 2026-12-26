@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Inputs for tests/steady_start: tests/lake_in_solve's landscape (two bowls, a saddle, a channel at the sill through
+"""Inputs for tests/bvp_start: tests/lake_in_solve's landscape (two bowls, a saddle, a channel at the sill through
 a rim, an ocean ring) on cells of about 110 m instead of 11 km.
 
 WHY NOT lake_in_solve's own inputs. Its cells are 0.1 degree wide, so a cell's groundwater flow to its neighbors is
 tiny against what falls on it: every land cell's own recharge (0.35 m/yr) beats its own evaporation (0.1 m/yr), the
-table stands at the ground everywhere, and the steady answer IS the saturated start (measured, Agate job 11252630:
-the steady solve converged at its first evaluation, and the equilibrium runs from it and from saturation settled
+table stands at the ground everywhere, and the BVP answer IS the saturated start (measured, Agate job 11252630:
+the BVP solve converged at its first evaluation, and the equilibrium runs from it and from saturation settled
 to the same table). On cells of 1/1000 degree the flow down the slopes to the bowls is many times the recharge, the
-table falls below the ground on the slopes, and the steady solve has work to do.
+table falls below the ground on the slopes, and the BVP solve has work to do.
 
 Regenerate with:  python3 make_inputs.py
 """

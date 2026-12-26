@@ -18,7 +18,7 @@
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
-#include "raster_arrays.hpp"       // rank 0's fields as rasters, for GetDepressionHierarchy
+#include "raster_arrays.hpp"       // rank 0's fields as rasters, for hierarchy_of_raster
 #include "raster_fields.hpp"       // from the files to the fields, and back
 #include "share_cell_list.hpp"     // the list of cells, the same on every rank
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
@@ -371,8 +371,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                  "groundwater solve is still parallel." << std::endl;
   }
 
-  if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test" && params.run_type != "steady")
-    throw std::runtime_error("That was not a recognised run type! Please choose transient, equilibrium or steady.");
+  if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test" && params.run_type != "bvp")
+    throw std::runtime_error("That was not a recognised run type! Please choose transient, equilibrium or bvp.");
   textfile << "Initialise " << params.run_type << std::endl;
 
   // The grid's size and geometry from the topography's raster (#124), read on rank 0 and broadcast, so that all ranks build
@@ -392,7 +392,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.cells_in_a_list()) list_the_cells(params, arp);
   if (rank == 0) {
     if (params.run_type == "transient") InitialiseTransient(params, arp);
-    else if (params.run_type == "equilibrium" || params.run_type == "steady") InitialiseEquilibrium(params, arp);   // steady: the same inputs
+    else if (params.run_type == "equilibrium" || params.run_type == "bvp") InitialiseEquilibrium(params, arp);   // bvp: the same inputs
     else InitialiseTest(params, arp);
     if (params.run_type != "test") {
       InitialiseBoth(params, arp);
@@ -790,7 +790,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 // model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
 // cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
-//               (wtm::hierarchy_of_network). The raster's hierarchy (dh::GetDepressionHierarchy) is model: separate's.
+//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's.
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
 //   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
 // Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
@@ -943,15 +943,14 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
 // g_drainage and the lakes. Rank 0.
-static void build_depressions(const Parameters& params, ArrayPack& arp, richdem::dephier::DepressionHierarchy<float>& deps,
+static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::DepressionHierarchy& deps,
                               AppCtx& user_context) {
   if (params.lake_path) {
     build_lake_set(params, arp, user_context);
     return;
   }
   wtm::RasterArrays raster(arp);
-  deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(raster.topo, arp.cell_area, raster.label, raster.final_label,
-                                                             raster.flowdirs);
+  deps = wtm::hierarchy_of_raster(raster.topo, arp.cell_area, raster.label, raster.final_label, raster.flowdirs);
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
@@ -966,8 +965,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
 // model: integrated never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
 // supplied table is taken up by the extended FSM too (take_up_supplied_table).
 static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
-template <class elev_t>
-static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+static void move_surface_water(Parameters& params, wtm::DepressionHierarchy& deps, ArrayPack& arp) {
   richdem::Timer fsm_timer;
   fsm_timer.start();
   dh::FillSpillMerge(params, deps, arp);
@@ -1560,9 +1558,8 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
 // Not done for a table that carries the model's state (src/restart.hpp): that table is already
 // the model's own, and leveling it again would cost the exact continuation.
 // Rank 0 only; arp.runoff is put back as it was (the first report still reads the initial split).
-template <class elev_t>
 static void level_supplied_table(Parameters& params, ArrayPack& arp,
-                                 richdem::dephier::DepressionHierarchy<elev_t>& deps) {
+                                 wtm::DepressionHierarchy& deps) {
   if (!params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) return;
   if (params.lake_path) {
     take_up_supplied_table(params, arp);
@@ -1758,7 +1755,6 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context,
 // below (which divides by params.deltat), and the once-per-cycle arp.rech -> rech_source scatter on the
 // serial path. Doing only this one was measured and reverted; the evidence is at rech_dt_scale in
 // transient_groundwater.cpp and the decision is task #133.
-template <class elev_t>
 static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context, int mpi_rank,
                                 bool distribute_recharge) {
   if (mpi_rank == 0) arp.runoff.setAll(0);
@@ -1936,8 +1932,7 @@ static inline double record_cell(const double solve, const double due, const dou
 // borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
 // total_loss_to_ocean and total_loss_over_boundary (the spill by either way is returned, not booked as leaving). It
 // leaves the fullness census (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
-template <class elev_t>
-static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
+static double level_table_of_record(Parameters& params, wtm::DepressionHierarchy& deps,
                                     ArrayPack& arp, std::vector<double>& record) {
   const size_t n = arp.wtd.size();
   auto*        wr  = arp.wtd.data();
@@ -2025,9 +2020,8 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
 // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table
 // (the FSM/scatter parts are skipped; what the steps shed is booked step by step, in take_step).
-template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
+                                        wtm::DepressionHierarchy& deps, int mpi_rank,
                                         bool distribute_recharge) {
   // output.trace.timing: the parts of `couple` (src/solve_timing.hpp), end to end.
   using ST = wtm::SolveTiming;
@@ -3023,9 +3017,8 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
 // recharge distributed, and not under remove_after_step, which deletes standing water from the table AFTER the
 // leveling (so band 1 is not the leveled table there); elsewhere the line says it was not made and why. A mismatch is
 // reported, not refused: the run continues from what the file carries.
-template <class elev_t>
 static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
+                                        wtm::DepressionHierarchy& deps, const bool distribute_recharge) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank != 0) return;
@@ -3074,12 +3067,11 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::fflush(stdout);
 }
 
-template <class elev_t>
 void update(
     Parameters& params,
     ArrayPack& arp,
     AppCtx& user_context,
-    richdem::dephier::DepressionHierarchy<elev_t>& deps) {
+    wtm::DepressionHierarchy& deps) {
   richdem::Timer timer_overall;
   timer_overall.start();
   const double fsm_seconds_at_start = g_fsm_seconds;   // the report's FSM time is what serial FillSpillMerge adds to it
@@ -3212,7 +3204,7 @@ void update(
     set_lake_ceiling(params, user_context, std::move(stage0));
   }
   if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context))
-    continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
+    continue_books_from_restart(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
   //
@@ -3345,7 +3337,7 @@ void update(
     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
     // capturing the snapshot afterwards is what lets that booking survive the per-pass scal.restore().
-    build_step_recharge<elev_t>(params, arp, user_context, mpi_rank, distribute_recharge);
+    build_step_recharge(params, arp, user_context, mpi_rank, distribute_recharge);
     // THE STARTING GUESS FOR THIS STEP'S PLACEMENT (see FlowPlacement): the last accepted step's,
     // as a RATE, so rescaled to this attempt's length. A volume carried unscaled is wrong by the
     // step ratio whenever the step size changes, which the Newton ramp does on every step. The
@@ -4256,17 +4248,17 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
-// THE STEADY RUN (run.type: steady, stage 1; benchmark/STEADY_RUN_DESIGN.md; config_steady.yaml). A boundary-value
-// problem of its own: the lake levels are given (steady.lakes), the groundwater is solved once against them with no
-// storage (FanDarcyGroundwater::steady_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
+// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
+// problem of its own: the lake levels are given (bvp.lakes), the groundwater is solved once against them with no
+// storage (FanDarcyGroundwater::bvp_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
 // "if I know where all the lakes are, infer what [the] groundwater table is doing between them." It writes:
 //   <outfile_prefix>000000000_0yr.tif    the water table: the ordinary output raster with nothing carried
 //                                        (write_snapshot before any step), which any run can start from with
 //                                        run.initial_water_table: <that file>
-//   <outfile_prefix>steady_seepage.tif   what each cell held at its ground sheds, m/yr (0 elsewhere on land)
-//   <outfile_prefix>steady_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
+//   <outfile_prefix>bvp_seepage.tif   what each cell held at its ground sheds, m/yr (0 elsewhere on land)
+//   <outfile_prefix>bvp_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
 //                                        water to the ground; no data where the cell is not held)
-//   <outfile_prefix>steady_lakes.csv     each lake (held cells joined through their 8 neighbors): its cells, area,
+//   <outfile_prefix>bvp_lakes.csv     each lake (held cells joined through their 8 neighbors): its cells, area,
 //                                        levels and net exchange with the groundwater
 //
 // THE LEVEL OF EACH HELD CELL, on rank 0 (NaN where a cell is not held):
@@ -4281,9 +4273,9 @@ void update(
 // a flat at the lake's level), and that cell is the lake's as much as a flooded one. Holding only the cells strictly
 // below the level left those out: on Minneopa, given the levels of a settled run's lakes (the cells with water above
 // their ground), a cell whose ground is its neighbor lake's level stood at its ground in the settled run and 0.33 m
-// below it in the steady answer (Agate jobs 11253908, 11254693; benchmark/STEADY_RUN_DESIGN.md, sec. 3).
-static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                       richdem::dephier::DepressionHierarchy<float>& deps) {
+// below it in the BVP answer (Agate jobs 11253908, 11254693; benchmark/BVP_DESIGN.md, sec. 3).
+static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                       wtm::DepressionHierarchy& deps) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   std::vector<double> level;
@@ -4293,20 +4285,20 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const auto hold = [&](const size_t k, const double lvl) {
       if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl >= static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
     };
-    if (params.steady_lakes == "spill" || params.steady_lakes == "full") {
+    if (params.bvp_lakes == "spill" || params.bvp_lakes == "full") {
       build_depressions(params, arp, deps, user_context);   // the integrated model's: g_drainage and the lakes
       const auto& h = g_drainage.hierarchy;
       for (size_t k = 0; k < n; k++) {
         auto lab = h.label[k];
         if (lab == richdem::dephier::OCEAN || lab >= h.deps.size()) continue;
-        if (params.steady_lakes == "full")
+        if (params.bvp_lakes == "full")
           while (!h.deps[lab].ocean_parent && h.deps[lab].parent != richdem::dephier::NO_PARENT &&
                  h.deps[lab].parent != richdem::dephier::OCEAN && h.deps[lab].parent < h.deps.size())
             lab = h.deps[lab].parent;
         hold(k, static_cast<double>(h.deps[lab].out_elev));
       }
-    } else if (params.steady_lakes == "raster") {
-      const auto lv = wtm::read_field<double>(arp, params.steady_lakes_raster, "the lake levels of steady.lakes");
+    } else if (params.bvp_lakes == "raster") {
+      const auto lv = wtm::read_field<double>(arp, params.bvp_lakes_raster, "the lake levels of bvp.lakes");
       for (size_t k = 0; k < n; k++) hold(k, lv.data()[k]);
     }
   }
@@ -4316,7 +4308,7 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(user_context.x, &exchange_vec));
   user_context.layout->from_zero(level.data(), level_vec);
   user_context.layout->from_zero(arp.wtd.data(), user_context.starting_wtd);   // the start: saturated or supplied
-  FanDarcyGroundwater::steady_solve(params, user_context, level_vec, seepage_vec, exchange_vec);
+  FanDarcyGroundwater::bvp_solve(params, user_context, level_vec, seepage_vec, exchange_vec);
   std::vector<double> seepage, exchange;
   user_context.layout->to_zero(seepage_vec, seepage);
   user_context.layout->to_zero(exchange_vec, exchange);
@@ -4330,9 +4322,9 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const auto*  land = arp.land_mask.data();
     DoubleField  field = arp.wtd;
     for (size_t k = 0; k < n; k++) field.data()[k] = land[k] != 0 ? seepage[k] : -9999.0;
-    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "steady_seepage.tif");
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_seepage.tif");
     for (size_t k = 0; k < n; k++) field.data()[k] = (land[k] != 0 && std::isfinite(exchange[k])) ? exchange[k] : -9999.0;
-    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "steady_lake_exchange.tif");
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_lake_exchange.tif");
     // THE LAKES: the held cells joined through their 8 neighbors on the raster.
     const long cols = arp.frame.columns, rows = arp.frame.rows;
     std::vector<long> at(static_cast<size_t>(cols * rows), -1);
@@ -4342,7 +4334,7 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     };
     for (size_t k = 0; k < n; k++) if (land[k] != 0 && std::isfinite(exchange[k])) at[static_cast<size_t>(spot(k))] = static_cast<long>(k);
     std::vector<long> lake_of(n, -1);
-    std::ofstream csv(params.outfile_prefix + "steady_lakes.csv");
+    std::ofstream csv(params.outfile_prefix + "bvp_lakes.csv");
     csv << "lake,cells,area_m2,level_min_m,level_max_m,net_exchange_m3_per_yr,first_row,first_column\n";
     csv << std::setprecision(10);
     long lakes = 0;
@@ -4376,34 +4368,36 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
       lakes++;
     }
     PetscPrintf(PETSC_COMM_SELF,
-                "steady: %ld lakes held; their net exchange with the groundwater %.9e m3/yr (> 0: the lakes give water to the "
-                "ground); %ssteady_lakes.csv, steady_lake_exchange.tif and steady_seepage.tif written beside the table\n",
+                "bvp: %ld lakes held; their net exchange with the groundwater %.9e m3/yr (> 0: the lakes give water to the "
+                "ground); %sbvp_lakes.csv, bvp_lake_exchange.tif and bvp_seepage.tif written beside the table\n",
                 lakes, total, params.outfile_prefix.c_str());
   }
-  PetscPrintf(PETSC_COMM_WORLD, "steady: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
+  PetscPrintf(PETSC_COMM_WORLD, "bvp: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
               snapshot_filename(params).c_str());
   check_unconsumed_wtm_options();
 }
 
 void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
-  if (params.steady_run) {
-    richdem::dephier::DepressionHierarchy<float> deps;
-    steady_run(params, arp, user_context, deps);
+  if (params.bvp_run) {
+    wtm::DepressionHierarchy deps;
+    bvp_run(params, arp, user_context, deps);
     return;
   }
   // Set the initial depression hierarchy.
   // For equilibrium runs, this is the only time this needs to be done.
   // deps feeds only FillSpillMerge (rank 0 only), so build it on rank 0 only;
   // on other ranks it stays default-constructed and unused.
-  richdem::dephier::DepressionHierarchy<float> deps;
+  wtm::DepressionHierarchy deps;
   PetscMPIInt deps_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &deps_rank);
   // output.trace.timing: `run` is from here to the SOLVETIME lines; `hierarchy` the depression hierarchy and
   // the lake set, which rank 0 builds alone (the other ranks pass straight on and wait in the first report).
   const double run_t0 = user_context.solve_timing.clock();
+  // dev.lake_clocks_from: which lake units the extended FSM runs with per-lake clocks (wtm::ExtendedFsmClocks)
+  wtm::extended_fsm_clocks().from = params.lake_clocks_from;
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
-  // transient run, and worse: GetDepressionHierarchy THROWS "No OCEAN cells found" on an all-land
+  // transient run, and worse: the hierarchy THROWS ("water has nowhere to go") on an all-land
   // domain, so WTM could not run a closed basin at all even with the surface-water model switched off.
   // That is a legitimate configuration (and the only way to test the lateral flux operator's
   // conservation in isolation -- see tests/local_ledger arm B).
@@ -4564,7 +4558,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // sums once a call, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
-    // a cell's shedding changed in them.
+    // a cell's shedding changed in them; `clocks`: 1 if the unit runs with per-lake clocks (dev.lake_clocks_from), 0 by turns.
     if (user_context.extended_fsm_timing && user_context.extended_fsm_parts) {
       const wtm::ExtendedFsmTiming& wt = *user_context.extended_fsm_timing;
       const int                     np = wtm::ExtendedFsmTiming::NPART;
@@ -4577,9 +4571,12 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // then the windows (runs of plain moments a full lake took at once: wtm::LakeSeries) and the changes of a rate sent in
       // that they took, on one feed (the lake stands on the feed's entries) and on several (their sum written down once),
       // how often a lake did not stand on its feed's entries (the feed sends nothing somewhere in the stretch), and the
-      // stretches the windows on one feed took (the feed's pieces gone over); and the shared flat clock (wtm::LakeSheetClock):
-      // the times it started, the sharings out it made, and the times it could not start
-      const double        counts_mine[19] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
+      // stretches the windows on one feed took (the feed's pieces gone over); and the unit runs with per-lake clocks and by
+      // turns (dev.lake_clocks_from), and in the units with clocks the moments a unit was settled at, the lakes brought to
+      // a moment, the lakes whose sending was worked out again, the rules looked at, the spills made again in full, and
+      // the lakes that became or stopped being full, taken locally (wtm::ExtendedFsmTiming); and the shared flat clock
+      // (wtm::LakeSheetClock): the times it started, the sharings out it made, and the times it could not start
+      const double        counts_mine[27] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
                                             static_cast<double>(wt.shed_arrivals), static_cast<double>(wt.rate_reads),
                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes),
@@ -4587,10 +4584,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                                             static_cast<double>(wt.quiet_plain), static_cast<double>(wt.quiet_windows),
                                             static_cast<double>(wt.quiet_viewed), static_cast<double>(wt.quiet_merged),
                                             static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches),
+                                            static_cast<double>(wt.clock_units), static_cast<double>(wt.turn_units),
+                                            static_cast<double>(wt.clock_moments), static_cast<double>(wt.clock_brings),
+                                            static_cast<double>(wt.clock_sent), static_cast<double>(wt.clock_rules),
+                                            static_cast<double>(wt.clock_rebuilds), static_cast<double>(wt.clock_toggles),
                                             static_cast<double>(wt.sheet_starts), static_cast<double>(wt.sheet_steps),
                                             static_cast<double>(wt.sheet_declined)};
-      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 19, 0.0);
-      MPI_Gather(counts_mine, 19, MPI_DOUBLE, counts_all.data(), 19, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 27, 0.0);
+      MPI_Gather(counts_mine, 27, MPI_DOUBLE, counts_all.data(), 27, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "EFSMTIME rank=" + std::to_string(r);
@@ -4599,13 +4600,17 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::ExtendedFsmTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &counts_all[static_cast<std::size_t>(r) * 19];
+          const double* b = &counts_all[static_cast<std::size_t>(r) * 27];
           PetscPrintf(PETSC_COMM_WORLD, "%s shed_made_cells=%ld shed_writes=%ld shed_arrivals=%ld rate_reads=%ld rule_rounds=%ld rule_rounds_changed=%ld "
-                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld sheet_starts=%ld sheet_steps=%ld sheet_declined=%ld\n", line.c_str(), static_cast<long>(b[0]),
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld "
+                      "clock_units=%ld turn_units=%ld clock_moments=%ld clock_brings=%ld clock_sent=%ld clock_rules=%ld clock_rebuilds=%ld clock_toggles=%ld "
+                      "sheet_starts=%ld sheet_steps=%ld sheet_declined=%ld\n", line.c_str(), static_cast<long>(b[0]),
                       static_cast<long>(b[1]), static_cast<long>(b[2]), static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]),
                       static_cast<long>(b[6]), static_cast<long>(b[7]), static_cast<long>(b[8]), static_cast<long>(b[9]), static_cast<long>(b[10]),
                       static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]),
-                      static_cast<long>(b[16]), static_cast<long>(b[17]), static_cast<long>(b[18]));
+                      static_cast<long>(b[16]), static_cast<long>(b[17]), static_cast<long>(b[18]), static_cast<long>(b[19]), static_cast<long>(b[20]),
+                      static_cast<long>(b[21]), static_cast<long>(b[22]), static_cast<long>(b[23]), static_cast<long>(b[24]), static_cast<long>(b[25]),
+                      static_cast<long>(b[26]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
       // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
@@ -4630,7 +4635,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           if (ln.nodes[k].lchild < 0 && ln.nodes[k].rchild < 0) { leaves += 1.0; cells += static_cast<double>(ln.nodes[k].cells.size()); }
         rows.insert(rows.end(), {static_cast<double>(u), static_cast<double>(ln.unit_level[u]), static_cast<double>(ln.units[u].size()),
                                  leaves, cells, static_cast<double>(wt.unit_turns[u]), static_cast<double>(wt.unit_events[u]),
-                                 wt.unit_seconds[u], static_cast<double>(wt.unit_shed_writes[u])});
+                                 wt.unit_seconds[u], static_cast<double>(wt.unit_shed_writes[u]),
+                                 wtm::extended_fsm_clocks().for_unit(ln.units[u].size()) ? 1.0 : 0.0});
       }
       int              mine_n = static_cast<int>(rows.size());
       std::vector<int> counts(nrank, 0), starts(nrank, 0);
@@ -4640,10 +4646,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       MPI_Gatherv(rows.data(), mine_n, MPI_DOUBLE, rows_all.data(), counts.data(), starts.data(), MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++)
-          for (int q = 0; q < counts[r]; q += 9) {
+          for (int q = 0; q < counts[r]; q += 10) {
             const double* a = &rows_all[static_cast<std::size_t>(starts[r] + q)];
-            PetscPrintf(PETSC_COMM_WORLD, "EFSMUNIT rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f\n",
-                        r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
+            PetscPrintf(PETSC_COMM_WORLD, "EFSMUNIT rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f clocks=%.0f\n",
+                        r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
           }
     }
   }
@@ -5181,17 +5187,17 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  initial_water_table: "
     << (params.initial_wt_path.empty() ? (params.supplied_wt ? "supplied" : "saturated") : params.initial_wt_path)
     << "\n";
-  // run.type: steady reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing) and dev, and
-  // refuses them (parameters.cpp, read_steady_section); it has its own section, written here.
-  const bool steady = params.steady_run;
-  if (steady) {
-    f << "\nsteady:\n";
-    f << "  lakes: " << (params.steady_lakes == "raster" ? "raster:" + params.steady_lakes_raster : params.steady_lakes) << "\n";
-    f << "  solver: " << params.steady_solver << "\n";
-    f << "  tolerance_share: " << params.steady_tolerance_share << "\n";
-    f << "  max_iterations: " << params.steady_max_iterations << "\n";
+  // run.type: bvp reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing) and dev, and
+  // refuses them (parameters.cpp, read_bvp_section); it has its own section, written here.
+  const bool bvp = params.bvp_run;
+  if (bvp) {
+    f << "\nbvp:\n";
+    f << "  lakes: " << (params.bvp_lakes == "raster" ? "raster:" + params.bvp_lakes_raster : params.bvp_lakes) << "\n";
+    f << "  solver: " << params.bvp_solver << "\n";
+    f << "  tolerance_share: " << params.bvp_tolerance_share << "\n";
+    f << "  max_iterations: " << params.bvp_max_iterations << "\n";
   }
-  if (!steady) {
+  if (!bvp) {
   f << "  equilibrium_stop:\n";
   // THE RESOLVED tolerance, not Parameters' unset sentinel. params.eq_tol is 0.0 when the key was
   // absent, and CreateSNES then resolves it to 0.001 on an equilibrium run (uc.eq_tol). This file was
@@ -5212,7 +5218,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (params.report_interval_is_time) f << "  report_interval: \"" << cfg_num(params.report_interval_time) << "s\"\n";
   else                                f << "  report_interval: " << params.report_steps << "\n";
   f << "  save_every_n_reports: " << params.save_nreport_interval << "\n";
-  }   // !steady
+  }   // !bvp
 
   // DERIVED, not chosen. Everything above this point is a SETTING -- something a person wrote, or a
   // documented default. Everything here was READ FROM THE INPUT RASTER's geotransform. Keeping the two
@@ -5336,7 +5342,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // The coupling iteration count, printed for EVERY run rather than only when > 1. A reader of
   // full_config.yaml has to be able to tell a lagged run from an iterated one, and an absent line
   // would mean "I do not know" as readily as "1". Recorded at the decision site, like the rest.
-  if (!steady) {
+  if (!bvp) {
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
   // Each model has one of the two (resolve_defaults.cpp, THE COUPLING TOLERANCE). The meters a share resolved to
@@ -5345,10 +5351,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
   else
     f << "    tolerance: " << params.coupling_tolerance << "\n";
-  }   // !steady
+  }   // !bvp
 
   f << "\nsolver:\n";
-  if (!steady) {
+  if (!bvp) {
   if (own("solver.method")) f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";
   f << "  tolerance: " << stol << "\n";
   f << "  convergence:\n";
@@ -5414,7 +5420,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     // the same unconsumed-flag guard. Each key is emitted under the condition of the code that READS it.
     if (uc.use_dt_adaptive) f << "    norm: " << (uc.dt_norm_rms ? "rms" : "max") << "\n";
   }
-  }   // !steady
+  }   // !bvp
   // The three smoothing widths are parsed inside the SOLVE (transient_groundwater.cpp), not in
   // initialise(), so at this point the globals still hold their compile-time defaults. Read the options
   // database instead -- the bridge has already put the config's values there -- seeding each fallback
@@ -5427,7 +5433,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    storativity_surface: " << cfg_num(params.storativity_surface_smoothing) << "\n";
   // solver.newton carries only dt0 now: whether the ramp RUNS is solver.time_step.mode: ramp, one key
   // for the one question of who sizes the step.
-  if (!steady && uc.dtc_dt0 > 0.0) f << "  newton:\n";
+  if (!bvp && uc.dtc_dt0 > 0.0) f << "  newton:\n";
   // Same rule as dt_max: the ramp's starting step exists only while the ramp does, and
   // solver.time_step.mode: ramp says whether it does. Its default when in force is deltat/200.
   // WITH AN EXPLICIT `s`. dt0 is parsed by parse_time_seconds, which reads a BARE number as YEARS,
@@ -5435,20 +5441,21 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // it back multiplied dt0 by 31536000 and the continuation then failed to converge. Measured: unset
   // recorded 12096, and re-declaring that same 12096 recorded 381459456000 = 12096 * 31536000.
   // (solver.time_step.dt is a raw-seconds key and needs no suffix; dt_max already carries one.)
-  if (!steady && uc.dtc_dt0 > 0.0) f << "    dt0: \"" << cfg_num(uc.dtc_dt0) << "s\"\n";
+  if (!bvp && uc.dtc_dt0 > 0.0) f << "    dt0: \"" << cfg_num(uc.dtc_dt0) << "s\"\n";
 
-  if (!steady) {
+  if (!bvp) {
   f << "\ndev:\n";
   f << "  loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
+  if (own("dev.lake_clocks_from")) f << "  lake_clocks_from: " << params.lake_clocks_from << "\n";
   if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap
   // instead of dodging it, and the same now holds for the smoothing widths above.
   f << "  under_relaxation: " << params.under_relaxation << "\n";
-  }   // !steady
+  }   // !bvp
 
   f << "\nparallel:\n";
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";

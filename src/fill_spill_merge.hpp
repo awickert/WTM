@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ArrayPack.hpp"
-#include "dephier.hpp"
+#include "network_hierarchy.hpp"   // wtm::DepressionHierarchy, and the vendored hierarchy (src/dephier/)
 #include "parameters.hpp"
 #include "raster_arrays.hpp"
 
@@ -38,77 +38,86 @@ constexpr double FP_ERROR = 1e-4;
 // Function prototypes
 ///////////////////////////////////
 
-template <class elev_t>
-void ResetDH(DepressionHierarchy<elev_t>& deps);
+inline void ResetDH(wtm::DepressionHierarchy& deps);
 
-template <class elev_t>
-void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
+inline void FillSpillMerge(Parameters& params, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
 // The same on the model's fields, which it sees as rasters.
-template <class elev_t>
-void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+inline void FillSpillMerge(Parameters& params, wtm::DepressionHierarchy& deps, ArrayPack& arp) {
   wtm::RasterArrays rasters(arp);
   FillSpillMerge(params, deps, rasters);
 }
 
-template <class elev_t>
-static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
+static void MoveWaterIntoPits(Parameters& params, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
-template <class elev_t, class wtd_t>
+template <class wtd_t>
 static void CalculateWtdVol(
     Array2D<wtd_t>& wtd,
     const std::vector<double>& cell_area,
     const Array2D<float>& porosity,
     const Array2D<dh_label_t>& final_label,
-    DepressionHierarchy<elev_t>& deps);
+    wtm::DepressionHierarchy& deps);
 
 static double CalculateInfiltration(int cell, double distance, double h_0, wtm::RasterArrays& arp);
 
-template <class elev_t>
 static void MoveWaterInDepHier(
-    int current_depression,
-    DepressionHierarchy<elev_t>& deps,
+    dh_label_t current_depression,
+    wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
     wtm::RasterArrays& arp);
 
-template <class elev_t>
 static void MoveWaterInOverflow(
     double extra_water,
     const dh_label_t current_dep,
     const dh_label_t previous_dep,
-    DepressionHierarchy<elev_t>& deps,
+    wtm::DepressionHierarchy& deps,
     Parameters& params,
     wtm::RasterArrays& arp);
 
-template <class elev_t>
 static dh_label_t OverflowInto(
     const dh_label_t root,
     const dh_label_t previous_dep,
     const dh_label_t stop_node,
-    DepressionHierarchy<elev_t>& deps,
+    wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     double extra_water,
     Parameters& params,
     wtm::RasterArrays& arp);
 
-class SubtreeDepressionInfo;
+// When we're determining which depressions to spread standing surface water
+// across, we need to know a leaf depression to start filling from and the
+// metadepression that contains all of the water. We also need to know all the
+// depressions across which we're allowed to spread water. This data structure
+// keeps track of this information.
+class SubtreeDepressionInfo {
+ public:
+  // One of the depressions at the bottom of the meta-depression. We use this to
+  // identify a pit cell from which to start flooding.
+  dh_label_t leaf_label = NO_VALUE;
+  // The metadepression containing all of the children. This metadepression is
+  // guaranteed to be large enough to hold all of the water of its children plus
+  // whatever exists only in the metadepression itself. We use this to determine
+  // the water and depression volumes.
+  dh_label_t top_label = NO_VALUE;
+  // Here we keep track of which depressions are contained within the
+  // metadepression. This allows us to limit the spreading function to cells
+  // within the metadepression.
+  std::unordered_set<dh_label_t> my_labels;
+};
 
-template <class elev_t>
 static SubtreeDepressionInfo
-FindDepressionsToFill(const int current_depression, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
+FindDepressionsToFill(const dh_label_t current_depression, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
-template <class elev_t>
-static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
+static void FillAFullDepression(SubtreeDepressionInfo& stdi, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
-template <class elev_t>
 static void FillDepressions(
     const int pit_cell,
     const int out_cell,
     const double out_elev,
     const std::unordered_set<dh_label_t>& dep_labels,
     double water_vol,
-    DepressionHierarchy<elev_t>& deps,
+    wtm::DepressionHierarchy& deps,
     wtm::RasterArrays& arp);
 
 template <class elev_t, class wtd_t>
@@ -191,8 +200,7 @@ double DetermineWaterLevel(
 /// leaves is intentional for correctness -- a single column can drain to the deepest metadepression, so the
 /// descent cannot be pruned yet. Behavior-neutral: it only reads the volumes and sets Depression::is_full;
 /// nothing consumes it yet. Returns the count of (non-ocean) depressions marked full.
-template <class elev_t>
-static int MarkFullness(const int d, DepressionHierarchy<elev_t>& deps) {
+static int MarkFullness(const dh_label_t d, wtm::DepressionHierarchy& deps) {
   if (d == NO_VALUE)
     return 0;
   auto& dep  = deps.at(d);
@@ -206,8 +214,7 @@ static int MarkFullness(const int d, DepressionHierarchy<elev_t>& deps) {
   return nful;
 }
 
-template <class elev_t>
-void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
+inline void FillSpillMerge(Parameters& params, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp) {
   Timer timer_overall;
   timer_overall.start();
 
@@ -327,8 +334,7 @@ void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::
 ///         water contained in each LEAF depression. Modifies `wtd` to indicate
 ///         how saturated a cell is. All values in wtd will be <=0 following this
 ///         operation.
-template <class elev_t>
-static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
+static void MoveWaterIntoPits(Parameters& params, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp) {
   Timer timer;
   ProgressBar progress;
   timer.start();
@@ -547,13 +553,13 @@ static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& d
 ///
 ///@return Modifies the depression hierarchy `deps` to indicate the amount of
 ///         water storage space available (wtd_vol), including groundwater storage.
-template <class elev_t, class wtd_t>
+template <class wtd_t>
 static void CalculateWtdVol(
     Array2D<wtd_t>& wtd,
     const std::vector<double>& cell_area,
     const Array2D<float>& porosity,
     const Array2D<dh_label_t>& final_label,
-    DepressionHierarchy<elev_t>& deps) {
+    wtm::DepressionHierarchy& deps) {
   // We need to create yet another measure of volume, wtd_vol.
   // This will be the dep_vol plus the additional
   // volume allowed in the depression through storage as groundwater.
@@ -757,10 +763,9 @@ static inline double CalculateInfiltration(int cell, double distance, double h_0
 ///@return Modifies the depression hierarchy `deps` to indicate the amount of
 ///         water in each depression. This information can be used to add
 ///         standing surface water to the cells within a depression.
-template <class elev_t>
 static void MoveWaterInDepHier(
-    int current_depression,
-    DepressionHierarchy<elev_t>& deps,
+    dh_label_t current_depression,
+    wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
     wtm::RasterArrays& arp) {
@@ -790,8 +795,8 @@ static void MoveWaterInDepHier(
     return;
 
   {
-    const int lchild = this_dep.lchild;
-    const int rchild = this_dep.rchild;
+    const dh_label_t lchild = this_dep.lchild;
+    const dh_label_t rchild = this_dep.rchild;
 
     // Only if both children are full should their water make its way to this
     // parent and, then, only if water hasn't been passed to the parent by
@@ -839,7 +844,7 @@ static void MoveWaterInDepHier(
     // depression won't have extra water here any more. Any excess passed to the
     // parent will be dealt with it as we backtrack up the DH.
 
-    OverflowInto(current_depression, -1, this_dep.parent, deps, jump_table, 0, params, arp);
+    OverflowInto(current_depression, NO_VALUE, this_dep.parent, deps, jump_table, 0, params, arp);   // NO_VALUE: no depression it came from
 
     assert(fp_eq(this_dep.water_vol, 0) || fp_le(this_dep.water_vol, this_dep.wtd_vol));
 
@@ -896,21 +901,20 @@ static void MoveWaterInDepHier(
 ///@return  Modifies the wtd array to reflect infiltration which has occured.
 ///          Modifies the depression hierarchy `deps` to indicate the updated
 ///          amount of water contained in each depression.
-template <class elev_t>
 static void MoveWaterInOverflow(
     double extra_water,
     const dh_label_t current_dep,
     const dh_label_t previous_dep,
-    DepressionHierarchy<elev_t>& deps,
+    wtm::DepressionHierarchy& deps,
     Parameters& params,
     wtm::RasterArrays& arp
 
 ) {
   auto& this_dep    = deps.at(current_dep);
-  int move_to_cell  = NO_VALUE;                        // the cell that will be the next to receive the extra water
+  flat_c_idx move_to_cell = NO_VALUE;                   // the cell that will be the next to receive the extra water
   int previous_cell = deps.at(previous_dep).out_cell;  // This is the cell that the water is coming from.
 
-  int my_label;
+  dh_label_t my_label;
 
   int x, y;
   arp.topo.iToxy(previous_cell, x, y);
@@ -1032,8 +1036,8 @@ static void MoveWaterInOverflow(
       // then we can use flowdirs to move the water all the way down to this_dep's pit cell.
       nx           = x + dx[ndir];
       ny           = y + dy[ndir];
+      assert(arp.topo.inGrid(nx, ny));        // a flow direction never leads off the map
       move_to_cell = arp.topo.xyToI(nx, ny);  // get the new move_to_cell
-      assert(move_to_cell >= 0);
     }
   }
 }
@@ -1098,12 +1102,11 @@ static void MoveWaterInOverflow(
 ///@return The depression where the water ultimately ended up. This is used to
 ///         update the jump table. The water_vol of various affected
 ///         depressions is changed within the body of the function.
-template <class elev_t>
 static dh_label_t OverflowInto(
     const dh_label_t root,
     const dh_label_t previous_dep,
     const dh_label_t stop_node,
-    DepressionHierarchy<elev_t>& deps,
+    wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     double extra_water,
     Parameters& params,
@@ -1215,7 +1218,7 @@ static dh_label_t OverflowInto(
       arp.total_loss_to_ocean += extra_water;
 
     return jump_table[root] =
-               OverflowInto(jump_table.at(root), -1, stop_node, deps, jump_table, extra_water, params, arp);
+               OverflowInto(jump_table.at(root), NO_VALUE, stop_node, deps, jump_table, extra_water, params, arp);
   }
 
   // Okay, so there's extra water and we can't fit it into this depression
@@ -1262,27 +1265,6 @@ static dh_label_t OverflowInto(
              OverflowInto(this_dep.parent, this_dep.dep_label, stop_node, deps, jump_table, extra_water, params, arp);
 }
 
-// When we're determining which depressions to spread standing surface water
-// across, we need to know a leaf depression to start filling from and the
-// metadepression that contains all of the water. We also need to know all the
-// depressions across which we're allowed to spread water. This data structure
-// keeps track of this information.
-class SubtreeDepressionInfo {
- public:
-  // One of the depressions at the bottom of the meta-depression. We use this to
-  // identify a pit cell from which to start flooding.
-  int leaf_label = NO_VALUE;
-  // The metadepression containing all of the children. This metadepression is
-  // guaranteed to be large enough to hold all of the water of its children plus
-  // whatever exists only in the metadepression itself. We use this to determine
-  // the water and depression volumes.
-  int top_label = NO_VALUE;
-  // Here we keep track of which depressions are contained within the
-  // metadepression. This allows us to limit the spreading function to cells
-  // within the metadepression.
-  std::unordered_set<dh_label_t> my_labels;
-};
-
 /// This function recursively traverses the depression hierarchy until it reaches
 /// a leaf depression. It then starts climbing back up. If a leaf depression is
 /// full, it notes the leaf depression's id. This a potential place to start
@@ -1311,10 +1293,9 @@ class SubtreeDepressionInfo {
 ///
 ///@return Information about the subtree: its leaf node, depressions it
 ///         contains, and its root node.
-template <class elev_t>
 static SubtreeDepressionInfo FindDepressionsToFill(
-    const int current_depression,       // Depression we are currently in
-    DepressionHierarchy<elev_t>& deps,  // Depression hierarchy
+    const dh_label_t current_depression,  // Depression we are currently in
+    wtm::DepressionHierarchy& deps,  // Depression hierarchy
     wtm::RasterArrays& arp) {
   // Stop when we reach one level below the leaves
   if (current_depression == NO_VALUE)
@@ -1430,8 +1411,7 @@ static SubtreeDepressionInfo FindDepressionsToFill(
 ///                   being filled.
 ///
 ///@return         N/A
-template <class elev_t>
-static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
+static void FillAFullDepression(SubtreeDepressionInfo& stdi, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp) {
   // scan through all of the labels which are a part of this metadepression
   for (const auto label : stdi.my_labels) {
     // for each one, check through all of the cells contained within the
@@ -1489,14 +1469,13 @@ static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy
 ///                    to reflect the new water level within the depression
 ///                    being filled.
 ///@return         N/A
-template <class elev_t>
 static void FillDepressions(
     const int pit_cell,
     const int out_cell,
     const double out_elev,
     const std::unordered_set<dh_label_t>& dep_labels,
     double water_vol,
-    DepressionHierarchy<elev_t>& /*deps*/,
+    wtm::DepressionHierarchy& /*deps*/,
     wtm::RasterArrays& arp) {
   // Nothing to do if we have no water
   if (water_vol == 0)
@@ -1514,7 +1493,7 @@ static void FillDepressions(
   // of equal elevation the one added most recently is popped first. The ordering
   // of the cells processed by this priority queue need not match the ordering of
   // the cells processed by the depression hierarchy.
-  GridCellZk_high_pq<elev_t> flood_q;
+  GridCellZk_high_pq<float> flood_q;
 
   // Cell from which we can begin flooding the meta-depression. Which one we
   // choose is arbitrary, since we will fill all of the leaf depressions and
@@ -1805,8 +1784,7 @@ double DetermineWaterLevel(
 /// Reset water volumes in the Depression Hierarchy to zero
 ///
 ///@param deps Depression Hierarchy to reset
-template <class elev_t>
-void ResetDH(DepressionHierarchy<elev_t>& deps) {
+inline void ResetDH(wtm::DepressionHierarchy& deps) {
   for (auto& dep : deps) {
     dep.water_vol = 0;
     dep.wtd_only  = 0;  // used later in wtd_vol calculations

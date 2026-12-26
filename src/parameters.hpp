@@ -103,6 +103,14 @@ struct Parameters {
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
   bool lake_owners_by_catchment = false;
+  // dev.lake_clocks_from: a number of nodes of the depression hierarchy (EFSMUNIT's `lakes`). The extended FSM runs a
+  // lake unit of at least this many with per-lake clocks, a smaller one by turns (src/extended_fsm.hpp,
+  // wtm::ExtendedFsmClocks; 2026-12-26). 58, A PROPOSAL: the best single threshold measured on the Minneopa DEM
+  // watershed and HUC-10 (Agate jobs 11228470, 11207246), where clocks ran the largest unit (483 nodes) at 0.447 of its
+  // time by turns and were no faster in units of fewer than about 58. A number above every unit's size runs every unit
+  // by turns, the extended FSM as it was before, to the last bit; 1 runs every unit with clocks. The answers of the two
+  // differ by rounding (Minneopa HUC-10: final tables at most 9.5e-10 m apart).
+  long lake_clocks_from = 58;
   // dev.fill_spill_merge was REMOVED 2026-12-26 (refused by name in parameters.cpp). It brought back, under the
   // integrated model, a serial FillSpillMerge between solves, which only moved water the solve had already placed
   // (benchmark/minneopa/results.txt, sections 84, 86 and 88).
@@ -422,22 +430,22 @@ struct Parameters {
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
-  // run.type: steady (model: integrated; benchmark/STEADY_RUN_DESIGN.md). The steady boundary-value run, stage 1:
+  // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
   // and the section is refused under any other.
-  //   steady.lakes            raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
-  //   steady.solver           anderson | picard | newton (design, sec. 4)
-  //   steady.tolerance_share  the solve ends when no cell's equation asks for more than this share of the mean
+  //   bvp.lakes             raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
+  //   bvp.solver            anderson | picard | newton (design, sec. 4)
+  //   bvp.tolerance_share   the solve ends when no cell's equation asks for more than this share of the mean
   //                           recharge over the land, m of water per year (design, sec. 5)
-  //   steady.max_iterations   a solve that reaches it fails the run
+  //   bvp.max_iterations    a solve that reaches it fails the run
   // THE TWO NUMBERS ARE PROPOSALS (2026-12-26), not measured choices: 1e-3 of the mean recharge, and PETSc's own cap
   // for Anderson.
-  bool        steady_run               = false;
-  std::string steady_lakes             = "ground";
-  std::string steady_lakes_raster;     // the path, under steady.lakes: raster:<path>
-  std::string steady_solver            = "newton";   // Andy, 2026-12-26: Newton measured best on Minneopa (10-12 iterations; Anderson 282-474; Picard diverges)
-  double      steady_tolerance_share   = 1.0e-3;
-  int32_t     steady_max_iterations    = 10000;
+  bool        bvp_run               = false;
+  std::string bvp_lakes             = "ground";
+  std::string bvp_lakes_raster;     // the path, under bvp.lakes: raster:<path>
+  std::string bvp_solver            = "newton";   // Andy, 2026-12-26: Newton measured best on Minneopa (10-12 iterations; Anderson 282-474; Picard diverges)
+  double      bvp_tolerance_share   = 1.0e-3;
+  int32_t     bvp_max_iterations    = 10000;
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
   // The file the starting water table was actually read from, whichever way the run named it (a
   // transient run reads <region>_<time_start>_wtd; an equilibrium run a path or the starting_wt

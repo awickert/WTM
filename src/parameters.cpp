@@ -43,10 +43,10 @@ namespace {
 const std::map<std::string, std::set<std::string>>& config_schema() {
   static const std::map<std::string, std::set<std::string>> schema = {
       {"", {"model", "run", "time", "transmissivity", "surface_water", "evaporation", "boundaries", "solver",
-            "dev", "parallel", "io", "output", "derived", "steady"}},
+            "dev", "parallel", "io", "output", "derived", "bvp"}},
       {"run", {"type", "initial_water_table", "equilibrium_stop"}},
-      // run.type: steady only (benchmark/STEADY_RUN_DESIGN.md); refused under any other run type below.
-      {"steady", {"lakes", "solver", "tolerance_share", "max_iterations"}},
+      // run.type: bvp only (benchmark/BVP_DESIGN.md); refused under any other run type below.
+      {"bvp", {"lakes", "solver", "tolerance_share", "max_iterations"}},
       {"run.equilibrium_stop", {"tol", "metric", "frac"}},
       {"time", {"total", "report_interval", "save_every_n_reports"}},
       // OUTPUT-ONLY. `derived` records what the run READ FROM THE DATA rather than what anyone chose:
@@ -102,7 +102,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "lake_clocks_from", "loose_passes"}},
       {"parallel", {"threads_per_rank", "rank_cut", Parameters::kLayoutKey, Parameters::kOwnerMapKey}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -215,6 +215,7 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"dev.scaled_residual",
        {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
       {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
+      {"dev.lake_clocks_from", {"integrated", "Remove it: the separate model has no extended FSM inside the solve."}},
       {"surface_water.remove_after_step",
        {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
       {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
@@ -239,13 +240,13 @@ const std::map<std::string, ModelKey>& model_keys() {
        {"separate", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
       {"solver.newton.dt0", {"separate", "Remove it: the integrated model does not use the Newton solver."}},
       {"dev.storage_form", {"separate", "Remove it: the integrated model always uses the volume form."}},
-      {"steady",
-       {"integrated", "run.type: steady belongs to model: integrated: its evaporation is the integrated model's, taken "
+      {"bvp",
+       {"integrated", "run.type: bvp belongs to model: integrated: its evaporation is the integrated model's, taken "
                       "where the stored water stands still. Remove the section, or state model: integrated."}},
-      {"steady.lakes", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
-      {"steady.solver", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
-      {"steady.tolerance_share", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
-      {"steady.max_iterations", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
+      {"bvp.lakes", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.solver", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.tolerance_share", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.max_iterations", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
   };
   return keys;
 }
@@ -315,23 +316,23 @@ static void refuse_duplicate_keys(const std::string& config_file) {
                              "discarded without a word. Delete the duplicate and state the value once.");
 }
 
-// run.type: steady (benchmark/STEADY_RUN_DESIGN.md, sec. 7). Its own section, and the keys nothing in a steady run
-// reads REFUSED BY NAME: a steady run has no step, no clock, no coupling passes and no transient solver, so a key of
-// theirs written into its file would read as a setting and be none. The `steady` section is refused under any other
-// run type for the same reason. Called before anything else is read, so the time keys a steady run has no use for
+// run.type: bvp (benchmark/BVP_DESIGN.md, sec. 7). Its own section, and the keys nothing in a BVP run
+// reads REFUSED BY NAME: a BVP run has no step, no clock, no coupling passes and no transient solver, so a key of
+// theirs written into its file would read as a setting and be none. The `bvp` section is refused under any other
+// run type for the same reason. Called before anything else is read, so the time keys a BVP run has no use for
 // are given here the values that let the rest of the parse go through: one report of one nominal year, which
-// nothing in a steady run reads.
-static void read_steady_section(Parameters& p, const YAML::Node& root) {
-  const bool steady = root["run"]["type"] && root["run"]["type"].as<std::string>() == "steady";
-  if (!steady) {
-    if (root["steady"])
-      throw std::runtime_error("config: the `steady` section is read under run.type: steady only, and this file says run.type: " +
+// nothing in a BVP run reads.
+static void read_bvp_section(Parameters& p, const YAML::Node& root) {
+  const bool bvp = root["run"]["type"] && root["run"]["type"].as<std::string>() == "bvp";
+  if (!bvp) {
+    if (root["bvp"])
+      throw std::runtime_error("config: the `bvp` section is read under run.type: bvp only, and this file says run.type: " +
                                (root["run"]["type"] ? root["run"]["type"].as<std::string>() : std::string("(none)")) +
-                               ". Remove the section, or state run.type: steady.");
+                               ". Remove the section, or state run.type: bvp.");
     return;
   }
   if (p.model != "integrated")
-    throw std::runtime_error("config: run.type: steady belongs to model: integrated (its evaporation is the integrated model's, "
+    throw std::runtime_error("config: run.type: bvp belongs to model: integrated (its evaporation is the integrated model's, "
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
   // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
@@ -342,59 +343,59 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
   const auto refuse_section = [&](const YAML::Node& n, const std::string& name) {
     if (n) refused.push_back(name);
   };
-  refuse_section(root["time"], "time (a steady run has no clock: it solves once)");
-  refuse_section(child(root["run"], "equilibrium_stop"), "run.equilibrium_stop (steady.tolerance_share ends the solve)");
+  refuse_section(root["time"], "time (a BVP run has no clock: it solves once)");
+  refuse_section(child(root["run"], "equilibrium_stop"), "run.equilibrium_stop (bvp.tolerance_share ends the solve)");
   refuse_section(child(root["surface_water"], "coupling"), "surface_water.coupling (the lakes are held, and nothing is passed between solves)");
   refuse_section(root["dev"], "dev (every key of it is about the time-stepping solve)");
   if (const auto s = root["solver"])
     for (const auto& kv : s) {
       const std::string k = kv.first.as<std::string>();
       if (k != "smoothing")
-        refused.push_back("solver." + k + " (steady.solver, steady.tolerance_share and steady.max_iterations are the steady solve's; "
+        refused.push_back("solver." + k + " (bvp.solver, bvp.tolerance_share and bvp.max_iterations are the BVP solve's; "
                           "of solver only smoothing applies)");
     }
   for (const char* ch : {"dt", "water_step", "budget", "fsm", "timing"})
     if (const auto t = child(child(root["output"], "trace"), ch); t && t.as<bool>())
-      refused.push_back(std::string("output.trace.") + ch + ": true (it is written per step, and a steady run takes none; it prints "
-                        "STEADYITER every iteration instead)");
+      refused.push_back(std::string("output.trace.") + ch + ": true (it is written per step, and a BVP run takes none; it prints "
+                        "BVPITER every iteration instead)");
   if (const auto pg = child(child(root["output"], "extra_rasters"), "post_groundwater"); pg && pg.as<bool>())
     refused.push_back("output.extra_rasters.post_groundwater: true (there is no routing after the solve)");
   if (!refused.empty()) {
-    std::string msg = "config: run.type: steady does not read these, so they are refused rather than ignored:\n";
+    std::string msg = "config: run.type: bvp does not read these, so they are refused rather than ignored:\n";
     for (const auto& r : refused) msg += "  " + r + "\n";
-    msg += "See the steady section of config_integrated.yaml and benchmark/STEADY_RUN_DESIGN.md.";
+    msg += "See the bvp section of config_integrated.yaml and benchmark/BVP_DESIGN.md.";
     throw std::runtime_error(msg);
   }
-  p.steady_run = true;
-  if (const auto s = root["steady"]) {
+  p.bvp_run = true;
+  if (const auto s = root["bvp"]) {
     if (auto n = s["lakes"]) {
       const std::string v = n.as<std::string>();
       if (v.rfind("raster:", 0) == 0) {
-        p.steady_lakes        = "raster";
-        p.steady_lakes_raster = v.substr(7);
-        if (p.steady_lakes_raster.empty())
-          throw std::runtime_error("config: steady.lakes: raster:<path> needs the path of a raster of lake levels after the colon.");
+        p.bvp_lakes        = "raster";
+        p.bvp_lakes_raster = v.substr(7);
+        if (p.bvp_lakes_raster.empty())
+          throw std::runtime_error("config: bvp.lakes: raster:<path> needs the path of a raster of lake levels after the colon.");
       } else {
-        p.steady_lakes = require_enum(v, "steady.lakes", {"ground", "spill", "full", "raster:<path>"});
-        if (p.steady_lakes == "raster:<path>")
-          throw std::runtime_error("config: steady.lakes: raster:<path> takes the path itself after the colon.");
+        p.bvp_lakes = require_enum(v, "bvp.lakes", {"ground", "spill", "full", "raster:<path>"});
+        if (p.bvp_lakes == "raster:<path>")
+          throw std::runtime_error("config: bvp.lakes: raster:<path> takes the path itself after the colon.");
       }
     }
-    if (auto n = s["solver"]) p.steady_solver = require_enum(n.as<std::string>(), "steady.solver", {"anderson", "picard", "newton"});
+    if (auto n = s["solver"]) p.bvp_solver = require_enum(n.as<std::string>(), "bvp.solver", {"anderson", "picard", "newton"});
     if (auto n = s["tolerance_share"]) {
-      p.steady_tolerance_share = std::stod(n.as<std::string>());
-      if (!(p.steady_tolerance_share > 0.0))
-        throw std::runtime_error("config: steady.tolerance_share must be a positive share of the mean recharge.");
+      p.bvp_tolerance_share = std::stod(n.as<std::string>());
+      if (!(p.bvp_tolerance_share > 0.0))
+        throw std::runtime_error("config: bvp.tolerance_share must be a positive share of the mean recharge.");
     }
     if (auto n = s["max_iterations"]) {
-      p.steady_max_iterations = n.as<int32_t>();
-      if (p.steady_max_iterations < 1) throw std::runtime_error("config: steady.max_iterations must be at least 1.");
+      p.bvp_max_iterations = n.as<int32_t>();
+      if (p.bvp_max_iterations < 1) throw std::runtime_error("config: bvp.max_iterations must be at least 1.");
     }
   }
-  if (child(root["surface_water"], "routing") && p.steady_lakes != "ground")
-    throw std::runtime_error("config: steady.lakes: " + p.steady_lakes + " holds lakes, and surface_water.routing: off runs the model "
-                             "without lakes, so the steady answer would start a run that has none. Use steady.lakes: ground there.");
-  // The clock the rest of the parse expects, which nothing in a steady run reads (see above).
+  if (child(root["surface_water"], "routing") && p.bvp_lakes != "ground")
+    throw std::runtime_error("config: bvp.lakes: " + p.bvp_lakes + " holds lakes, and surface_water.routing: off runs the model "
+                             "without lakes, so the BVP answer would start a run that has none. Use bvp.lakes: ground there.");
+  // The clock the rest of the parse expects, which nothing in a BVP run reads (see above).
   p.deltat                = 31536000.0;
   p.total_time            = p.deltat;
   p.report_steps          = 1;
@@ -481,7 +482,7 @@ Parameters::Parameters(const std::string& config_file) {
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
   // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
   validate_config_keys(root, model, config_file);
-  read_steady_section(*this, root);   // run.type: steady: its section, and the keys it refuses
+  read_bvp_section(*this, root);   // run.type: bvp: its section, and the keys it refuses
 
   // Each key is read only if present; an absent key keeps the member's default, and check() below enforces
   // the ones that must be set (matching the previous parser's behavior). Chained operator[] on an absent
@@ -567,6 +568,13 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); }
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
+  // dev.lake_clocks_from: see parameters.hpp. A whole number of nodes, at least 1.
+  if (auto n = root["dev"]["lake_clocks_from"]) {
+    lake_clocks_from = n.as<long>();
+    if (lake_clocks_from < 1)
+      throw std::runtime_error("config: dev.lake_clocks_from must be at least 1 (a number of nodes of the depression hierarchy; a number above every "
+                               "unit's size runs every unit by turns)");
+  }
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.
@@ -1253,11 +1261,11 @@ void Parameters::print() const {
   std::cout << "c total_time (s)         = " << total_time << std::endl;
   std::cout << "c total_reports          = " << total_reports << std::endl;
   std::cout << "c save_nreport_interval  = " << save_nreport_interval << std::endl;
-  if (steady_run) {   // run.type: steady (benchmark/STEADY_RUN_DESIGN.md); the time lines above are not read by it
-    std::cout << "c steady.lakes           = " << steady_lakes << (steady_lakes == "raster" ? ":" + steady_lakes_raster : std::string()) << std::endl;
-    std::cout << "c steady.solver          = " << steady_solver << std::endl;
-    std::cout << "c steady.tolerance_share = " << steady_tolerance_share << std::endl;
-    std::cout << "c steady.max_iterations  = " << steady_max_iterations << std::endl;
+  if (bvp_run) {   // run.type: bvp (benchmark/BVP_DESIGN.md); the time lines above are not read by it
+    std::cout << "c bvp.lakes          = " << bvp_lakes << (bvp_lakes == "raster" ? ":" + bvp_lakes_raster : std::string()) << std::endl;
+    std::cout << "c bvp.solver         = " << bvp_solver << std::endl;
+    std::cout << "c bvp.tolerance_share = " << bvp_tolerance_share << std::endl;
+    std::cout << "c bvp.max_iterations = " << bvp_max_iterations << std::endl;
   }
   // Grid geometry, ALL DERIVED from the topography's geotransform (#124) -- none of it is a config key.
   // ns/ew_deg_per_cell are what the run actually uses; cells_per_degree is the nominal 1/ns_deg_per_cell,

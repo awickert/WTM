@@ -1,0 +1,52 @@
+# tests/bvp_start -- THE BVP RUN whose answer starts an equilibrium run (run.type: bvp).
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @LAKES@.
+
+model: integrated
+run:
+  type: bvp
+  initial_water_table: saturated
+bvp:
+  lakes: @LAKES@   # PER-ARM: spill (the lakes full to their sills), or ground (no lakes)
+  solver: anderson   # stated: this suite measured Anderson (the default is newton since 2026-12-26)
+  tolerance_share: 1.0e-3   # default
+  max_iterations: 10000   # default
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # default
+surface_water:
+  runoff_ratio: 0   # default
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  smoothing:
+    ksat_surface: 0   # default
+    ksat_soilbottom: 0   # default
+    storativity_surface: 0.01   # default
+parallel:
+  threads_per_rank: 1   # default
+  rank_cut: work   # default
+  layout: rectangles   # default
+evaporation:
+  extinction_depth: 8   # default
+io:
+  source: '@INPUTS@'
+  region: 'twobasin1k'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # default
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

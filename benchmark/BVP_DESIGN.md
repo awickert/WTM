@@ -1,4 +1,9 @@
-# A steady boundary-value run: `run.type: steady`, stage 1
+# The boundary-value problem (BVP): `run.type: bvp`
+
+THE GROUNDWATER SOLVED ONCE AS A BOUNDARY-VALUE PROBLEM, against lake levels that are given. Called the BVP, and not
+the "steady" run it was first named: Andy, 2026-12-26, "'Steady' could also be the equilibrium solution, and in fact,
+more likely could be this. Why not 'BVP'?" The equilibrium run is the model's steady state; this run is a different
+way to reach a table, and tests/bvp_equals_equilibrium holds the two to each other.
 
 Andy Wickert, 2026-12-26: a spin-up that "know[s] where the water level is in the lakes, and then solve[s]
 Laplace's equation with a precipitation minus evapotranspiration source term everywhere, and so solve[s]
@@ -6,16 +11,18 @@ everything as a boundary value problem"; "a different kind of run, with its own 
 for the boundary value problem"; on the solver, "perhaps start out with the Anderson iteration and move from
 there."
 
-This file is the design, written before the code. Stage 1 is what is built here: the lake levels are GIVEN,
-and the groundwater is solved once, with no storage, against them. Stage 2 (not built) would solve the lake
-levels too, from each lake's own budget.
+This file is the design, written before the code. The BVP is defined by its boundaries: the lake levels are
+PRESCRIBED, and the groundwater is solved once, with no storage, against them. A BVP has known boundaries (Andy,
+2026-12-26), so solving the lake levels from their budgets is not part of it: the time-stepping equilibrium run finds
+the lake levels. (A separate tool that would, a "direct equilibrium solver (lake levels unknown)", was not adopted;
+its design notes are on branch direct-equilibrium (benchmark/DIRECT_EQUILIBRIUM_DESIGN.md).)
 
 TWO USES, AND THE FIRST IS FIRST-CLASS (Andy, through the coordinator, 2026-12-26: "I also would love for there to be
 a completely separate runnable boundary value problem solver. Something I'd like to do is, if I know where all the
 lakes are, infer what [the] groundwater table is doing between them."):
 
-1. KNOWN LAKES. `steady.lakes: raster:<path>`, a raster of mapped or lidar lake water surfaces, is the primary
-   use. The run stands on its own, from its own reference config (`config_steady.yaml`), with no transient machinery,
+1. KNOWN LAKES. `bvp.lakes: raster:<path>`, a raster of mapped or lidar lake water surfaces, is the primary
+   use. The run stands on its own, from its own reference config (`config_bvp.yaml`), with no transient machinery,
    and writes the inferred water table between the lakes, the seepage cells, and each lake's net exchange with the
    groundwater (section 6).
 2. A START for an equilibrium run (`lakes: ground | spill | full`), whose answer any run takes with
@@ -26,13 +33,13 @@ A RASTER OF LEVELS, NOT A MASK AND ONE LEVEL A LAKE. A raster of levels says eve
 extent, carries a lake that is not flat where the mapping says so, and is what a lidar water surface already is.
 The lakes are recovered for the outputs (cells held, joined through their 8 neighbors).
 
-ONE BINARY. The steady run is `run.type: steady` of `wtm.x`, not a separate executable: the residual calls the same
+ONE BINARY. The BVP run is `run.type: bvp` of `wtm.x`, not a separate executable: the residual calls the same
 face flux, transmissivity, boundary faces and evaporation as the time-stepping solve, which is what makes "the
 model's equilibrium for those lakes" true by construction, and a separate executable would have to link all of that
 anyway (the layout, the face table, the inputs and the restart file). No structural reason for a second executable
-was found: what a steady run does not need is refused in its config, not compiled out.
+was found: what a BVP run does not need is refused in its config, not compiled out.
 
-## 1. What the steady run solves
+## 1. What the BVP run solves
 
 For every land cell c that is not a held lake cell (section 3), with h the head and w = h - z the depth of the
 water table (z the ground):
@@ -61,12 +68,12 @@ Storage is dropped: no storedVolume difference, no step length, no TR-BDF2 stage
 
 ## 2. Is this the model's own equilibrium? The recharge term by term
 
-The steady answer is meant to be the integrated model's equilibrium for the given lake levels. What the
+The BVP answer is meant to be the integrated model's equilibrium for the given lake levels. What the
 integrated model adds to and takes from a land cell's ground water, and whether any of it depends on time or on
 the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_step_recharge`; and
 `src/transient_groundwater.cpp` `FormFunctionLocal`, `tr_stage` 1 and 2):
 
-| term | in the transient model | depends on the step? | in the steady run |
+| term | in the transient model | depends on the step? | in the BVP run |
 |---|---|---|---|
 | precipitation P | `precip / yr * dt`, rasters constant in an equilibrium run | the depth scales with dt; the RATE does not | the rate P |
 | runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the integrated model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
@@ -77,15 +84,16 @@ the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_s
 | storage | (V(w) - V(w^n)) and the stage weights | yes | dropped |
 | transmissivity | instantaneous, or T-bar under `solver.t_bar` | T-bar only | instantaneous; t_bar refused |
 
-No term the steady run keeps depends on the step. So stage 1 can be made consistent with the model's
+No term the BVP run keeps depends on the step. So the BVP can be made consistent with the model's
 equilibrium, and the build goes ahead.
 
-What stage 1 does NOT reproduce is the lake budget: a held lake supplies or takes whatever the ground asks, and
-its evaporation and runoff are not balanced against that. That is stage 2. The steady answer is therefore the
+What the BVP does NOT reproduce is the lake budget: a held lake supplies or takes whatever the ground asks, and
+its evaporation and runoff are not balanced against that. The time-stepping equilibrium run finds the lake levels
+from their budgets. The BVP answer is therefore the
 model's equilibrium for the ground water AROUND the lakes, given lakes at the stated levels, and a start for an
 equilibrium run, which then finds the lake levels.
 
-## 3. The lakes: `steady.lakes`
+## 3. The lakes: `bvp.lakes`
 
     raster:<path>   a level per cell from a raster on the inputs' grid; a cell whose level is at or above its
                     ground is held there, and every other cell is capped at its ground
@@ -107,7 +115,7 @@ at `out_elev(label[c])` when `label[c]` is not the ocean, that level is finite, 
 AT OR ABOVE, not above (changed after the first Minneopa measurements, 2026-12-26): a lake can stand ON a ground at its
 own level at no depth (the extended FSM's "stays on that ground"; the DEM's flats), and such a cell is the lake's.
 Given the levels of a settled run's lakes taken as the cells with water above their ground, a cell whose ground is its
-neighbor lake's level stood at its ground in the settled run and 0.33 m below it in the steady answer (Agate jobs
+neighbor lake's level stood at its ground in the settled run and 0.33 m below it in the BVP answer (Agate jobs
 11253908, 11254693).
 
 A cell of a leaf's catchment below the leaf's spill level is a cell the leaf's lake covers when full, because the
@@ -122,10 +130,10 @@ depression that spills to the sea or an outlet and takes its sill.
 `raster:` reads the raster with the model's own reader (`wtm::read_field<double>`), on the inputs' grid, like
 `run.initial_water_table: <path>`.
 
-`surface_water.routing: off` (no lakes in the model) takes `lakes: ground` only: a steady answer with lakes would
+`surface_water.routing: off` (no lakes in the model) takes `lakes: ground` only: a BVP answer with lakes would
 start a run that has none. `spill` and `raster:` are refused there.
 
-## 4. The solvers: `steady.solver`
+## 4. The solvers: `bvp.solver`
 
 One residual serves all three, so the three are measured on the same function.
 
@@ -149,14 +157,14 @@ D_c = 1/yr instead; that is a guard, and it is counted and printed.
   (dD/dh) F / D^2, which vanishes at the root). The rows of pinned and held cells are the identity, as the
   transient Newton Jacobian writes them (semismooth Newton). The 2026-08 record (CHANGELOG, "Analytic-Jacobian
   Newton solver"; `benchmark/EQUILIBRIUM_ROBUSTNESS.md`) says plain Newton DIVERGED from cold starts on the
-  transient residual and dt-continuation fixed it. The steady residual has no step to continue in, so the
+  transient residual and dt-continuation fixed it. The BVP residual has no step to continue in, so the
   measurement will say whether the line search alone is enough; if it is not, that is reported, not hidden.
 * `picard`: the same Jacobian without the transmissivity's derivative (T frozen at the iterate), with a full
   step (`basic` line search): A(h_k) h_{k+1} = b(h_k), the evaporation and the active set as in Newton.
 
 Each solver's PETSc options can still be overridden on the command line (`-snes_*`, `-ksp_*`, `-pc_*`).
 
-## 5. When the solve is done: `steady.tolerance_share`, `steady.max_iterations`
+## 5. When the solve is done: `bvp.tolerance_share`, `bvp.max_iterations`
 
 THE TEST is on water, per cell: e_c = |f_c| * D_c, in m of water per year. On a free cell this is exactly
 |F_c|, the cell's imbalance; on a cell pinned at its ground or held at its level it is the imbalance its own
@@ -171,7 +179,7 @@ A domain whose mean R is not positive is refused (the share would be of nothing)
 PROPOSALS, mine, for Andy to decide: `tolerance_share: 1.0e-3` and `max_iterations: 10000` (PETSc's Anderson
 cap). A solve that reaches the cap says so and the run fails; it does not write an answer it did not reach.
 
-Every iteration prints one `STEADYITER` line: the iteration, the largest e_c (m/yr) and its share of mean R,
+Every iteration prints one `BVPITER` line: the iteration, the largest e_c (m/yr) and its share of mean R,
 the cells over the tolerance, the cells pinned at their ground. The end of the run prints the reason, the
 iterations, the residual evaluations, the wall time, and the guards that acted.
 
@@ -183,59 +191,59 @@ is the table-alone file (not a restart file: it carries no state, because there 
 starts from it with `run.initial_water_table: <that path>`; the integrated model then takes the standing water
 up with the extended FSM before its first step (`take_up_supplied_table`), so held lakes become lakes.
 
-It also prints the steady budget, m3/yr: recharge in, evaporation, seepage at pinned cells, the net flow into
+It also prints the BVP budget, m3/yr: recharge in, evaporation, seepage at pinned cells, the net flow into
 held lakes, and the flow out through coasts, outlets and edges, with their sum. The sum is the solve's own
 residual summed, so it is a check the solve was not fitted to.
 
 FOR THE KNOWN-LAKES USE, beside the table:
 
-    <outfile_prefix>steady_seepage.tif        what each cell held at its ground sheds, m/yr (0 elsewhere on land)
-    <outfile_prefix>steady_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
+    <outfile_prefix>bvp_seepage.tif        what each cell held at its ground sheds, m/yr (0 elsewhere on land)
+    <outfile_prefix>bvp_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
                                               water to the ground), no data off the lakes
-    <outfile_prefix>steady_lakes.csv          one line a lake (held cells joined through their 8 neighbors): cells,
+    <outfile_prefix>bvp_lakes.csv          one line a lake (held cells joined through their 8 neighbors): cells,
                                               area, lowest and highest level, net exchange (m3/yr), first row/column
 
 A lake's net exchange is the sum of its cells' net groundwater outflows; flow between two of its own cells cancels in
-the sum. tests/steady_analytic holds it to the closed form for a lake in a strip.
+the sum. tests/bvp_analytic holds it to the closed form for a lake in a strip.
 
 ## 7. Configuration
 
-`run.type: steady` under `model: integrated`. Its own section:
+`run.type: bvp` under `model: integrated`. Its own section:
 
-    steady:
-      lakes: ground             # raster:<path> | ground | spill | full   (config_steady.yaml documents each)
+    bvp:
+      lakes: ground             # raster:<path> | ground | spill | full   (config_bvp.yaml documents each)
       solver: anderson          # anderson | picard | newton
       tolerance_share: 1.0e-3   # proposal
       max_iterations: 10000     # proposal
 
-Refused under `run.type: steady`, by name, because nothing in a steady run reads them: the `time` section,
+Refused under `run.type: bvp`, by name, because nothing in a BVP run reads them: the `time` section,
 `run.equilibrium_stop`, `solver.*` other than `solver.smoothing` (and `solver.t_bar: true`),
-`surface_water.coupling`, `dev`, and the trace channels and extra rasters that are made per step. The `steady`
-section is refused under any other run type. `solver.time_step.dt` is not required: a steady run has no step.
-The `steady` keys belong to `model: integrated` (`model_keys`), because its evaporation is the integrated
+`surface_water.coupling`, `dev`, and the trace channels and extra rasters that are made per step. The `bvp`
+section is refused under any other run type. `solver.time_step.dt` is not required: a BVP run has no step.
+The `bvp` keys belong to `model: integrated` (`model_keys`), because its evaporation is the integrated
 model's.
 
 ## 8. Cost and blast radius
 
-Files: `src/transient_groundwater.cpp` (the steady residual, Jacobian, convergence test and driver, beside the
+Files: `src/transient_groundwater.cpp` (the BVP residual, Jacobian, convergence test and driver, beside the
 transient ones, so that T, the faces and the boundary rules have one definition), `src/transient_groundwater.hpp`,
 `src/evaporation_path.hpp` (the path's stationary rate as a function, and its identity test in
 `src/test_evaporation_path.cpp`), `src/WTM.cpp` (the dispatch in `run()`, the run-type check in `initialise()`,
 the lake levels on rank 0, the output), `src/parameters.{hpp,cpp}` (the keys, the refusals, the defaults),
 `config_integrated.yaml` (the section, commented, with every option and default), `CHANGELOG.md`, and two new
-suites: `tests/steady_analytic` (a 1-D strip with uniform recharge between two coasts, the parabola; and with a
-plateau that the parabola would rise above, the seepage face) and `tests/steady_start` (a lake fixture: an
-equilibrium run from the steady answer with `lakes: spill` against one from saturated, in residual evaluations).
+suites: `tests/bvp_analytic` (a 1-D strip with uniform recharge between two coasts, the parabola; and with a
+plateau that the parabola would rise above, the seepage face) and `tests/bvp_start` (a lake fixture: an
+equilibrium run from the BVP answer with `lakes: spill` against one from saturated, in residual evaluations).
 
 Shared with other agents' branches: `src/WTM.cpp` (dispatch and a lake-level function that READS
 `g_drainage.hierarchy`; nothing in `src/extended_fsm*.hpp` or `src/network_hierarchy.hpp` is edited).
 `src/transient_groundwater.cpp` gains functions and changes none of the transient ones.
 
-No test's answer can move: the steady run is a new run type, and no existing path reads anything it adds.
+No test's answer can move: the BVP run is a new run type, and no existing path reads anything it adds.
 
 ## 9. What was measured (2026-12-26, Agate; numbers pasted from the job logs named)
 
-THE CLOSED FORMS (tests/steady_analytic; jobs 11253907, 11255166): parabola within 4.9e-10 m, the discrete obstacle
+THE CLOSED FORMS (tests/bvp_analytic; jobs 11253907, 11255166): parabola within 4.9e-10 m, the discrete obstacle
 problem (seepage face, 9 of 21 cells at the ground) within 1.1e-10 m, two parabolas to a held lake within 2.3e-10 m
 and that lake's exchange within 1.4e-9 of the closed form, by Anderson, Picard and Newton alike. With the cap at the
 ground taken out (job 11252621) the seepage arm fails by 1.372 m and the others pass.
@@ -271,15 +279,22 @@ AS A START (equilibrium runs, the same config, each settled by the third 50-yr r
     (Python prototype, same config: poisson_spill 2161, full 2503)
 
 Every start still took its steps the same way (each step length three times, then doubled from the first step of 60
-days), and every run stopped at the third report; the start shortens the first report only. On tests/steady_start's
+days), and every run stopped at the third report; the start shortens the first report only. On tests/bvp_start's
 110-m fixture (324 land cells) the starts cut 1342 evaluations to 770 (spill) and 181 (ground).
 
 IS IT THE MODEL'S EQUILIBRIUM FOR THOSE LAKES? (jobs 11253908, 11254842, 11255308; Newton, tolerance_share 1e-6.)
-Given the saturated start's settled lakes, the steady answer against that settled table, at the cells not held:
+Given the saturated start's settled lakes, the BVP answer against that settled table, at the cells not held:
   the cells with water above their ground held: 27,336 of 294,652 over 1 mm, max 0.375 m, every one LOWER;
   with the cells at a lake's own level held too (the hold rule became `at or above`): 17,003 over 1 mm;
   with every cell at or above its ground held (121,015): median 2.3e-07 m, 16,608 of 290,841 over 1 mm (5.7 %),
   2,016 over 1 cm, max 0.343 m, all lower, in 85 patches within 30 cells of a lake, the settled depth there about 1 m.
 The settled run is settled there (last report's change, median 2.2e-08 m). So the time-stepping model has a source of
-water near its lakes that these steady equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the steady
+water near its lakes that these BVP equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the BVP
 cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
+
+LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region svspill; Agate jobs 11258885, 11269139):
+a spilling bowl whose spill side is a column of cells with the ground exactly at the lake's level. The time run leaves
+those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equation at its settled table is out by
++5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
+holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
+water. Whether that mechanism is Minneopa's is not measured.

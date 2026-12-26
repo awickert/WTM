@@ -20,6 +20,7 @@ cd "$(dirname "$0")"
 exempt_reason() {
     case "$1" in
         boundary_analytic/run.sh) echo "compares the table against a closed-form PARABOLA, which is a head solution" ;;
+        bvp_analytic/run.sh)      echo "compares the BVP table against closed-form HEAD solutions (parabolas, the discrete obstacle problem, two parabolas to a held lake)" ;;
         fsm_conservation/run.sh)  echo "differences run-log budget values, which are already volumes" ;;
         fsm_cascade/run.sh)       echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
         fsm_fullness/run.sh)      echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
@@ -130,14 +131,15 @@ fi
 # entirety; in ../src/WTM.cpp the range starts at couple_surface_and_recharge, because the per-step
 # COUNTERS (solves_done, rejects_done) live in the step LOOPS and Amendment 6 decided they describe
 # the accepted pass rather than roll back.
-# THE RANGE IS SLIGHTLY WIDER THAN THAT NAME SUGGESTS: it ends at the next `template <class elev_t>`,
+# THE RANGE IS SLIGHTLY WIDER THAN THAT NAME SUGGESTS: it ends at continue_books_from_restart (until
+# 2026-12-26 at the `template <class elev_t>` line above that function, which went when the template did),
 # so it also covers budget_trace_step and budget_trace_before, which sit between. Harmless -- both
 # only READ params -- but stated, because a range that scans more than its comment claims is how a
 # check comes to be trusted for the wrong reason.
 # hand_over_infiltration_excess is scanned by name: it was split out of the coupling on 2026-12-24 and took the
 # runoff_booked_upto_s write with it, and take_step now calls it too.
 body=$( { awk '/^static void hand_over_infiltration_excess/,/^}/' ../src/WTM.cpp; \
-          awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; } )
+          awk '/^static void couple_surface_and_recharge/,/^static void continue_books_from_restart/' ../src/WTM.cpp; } )
 muts=$( { printf '%s\n' "$body"; cat ../src/transient_groundwater.cpp; } \
         | grep -vE '^\s*//' \
         | grep -oE 'params\.[a-z_]+\s*(=[^=]|\+=|-=|\+\+)' \
@@ -194,7 +196,7 @@ fi
 # build_step_recharge later must still be caught, so the range follows the code.
 r0=$( { awk '/^static void build_step_recharge/,/^\/\/ Per-timestep surface-water coupling/' ../src/WTM.cpp; \
         awk '/^static void hand_over_infiltration_excess/,/^}/' ../src/WTM.cpp; \
-        awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; \
+        awk '/^static void couple_surface_and_recharge/,/^static void continue_books_from_restart/' ../src/WTM.cpp; \
         cat ../src/transient_groundwater.cpp; } \
       | grep -vE '^\s*//' \
       | grep -oE 'arp\.[a-z_]+\([^)]*\) *(=[^=]|\+=|-=)|arp\.[a-z_]+ *(=[^=]|\+=)|arp\.[a-z_]+\.setAll' \

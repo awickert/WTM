@@ -24,16 +24,16 @@
 model: integrated              # integrated | separate -- REQUIRED in every file
 
 run:
-  type: equilibrium            # test | equilibrium | transient | steady
-                               # steady: THE STEADY BOUNDARY-VALUE RUN (benchmark/STEADY_RUN_DESIGN.md). The lake
-                               # levels are given (steady.lakes, below), and the groundwater is solved ONCE against
+  type: equilibrium            # test | equilibrium | transient | bvp
+                               # bvp: THE BOUNDARY-VALUE PROBLEM (BVP), a run of its own (benchmark/BVP_DESIGN.md). The lake
+                               # levels are given (bvp.lakes, below), and the groundwater is solved ONCE against
                                # them with no storage: precipitation less the runoff ratio's share in, evaporation by
                                # the depth ramp out, the table capped at the ground with what it sheds seeping out,
                                # and the same boundaries as an equilibrium run. Its answer is written as the ordinary
                                # water-table raster, <outfile_prefix>000000000_0yr.tif, and any run starts from it
                                # with initial_water_table: <that path>. A start, not the model's full equilibrium:
                                # the lakes stand where they were given, whatever their own budgets say.
-                               # It reads its own section, steady:, and REFUSES what a steady run does not read:
+                               # It reads its own section, bvp:, and REFUSES what a BVP run does not read:
                                # time, equilibrium_stop, surface_water.coupling, dev, every solver key but
                                # solver.smoothing, and the per-step traces and extra rasters.
   initial_water_table: saturated   # saturated (wtd = 0) | supplied (the input layer: starting_wt for an
@@ -61,8 +61,8 @@ run:
     metric: frac               #   how the change is judged (all water-based): max | rms | frac
     frac: 0.001                #   for metric: frac -- fraction of cells still above tol (0.001 = 0.1%)
 
-# steady:                      # run.type: steady only, and refused under any other run type. Shown at its defaults.
-                               # config_steady.yaml is the steady run's own reference file (its outputs, every key).
+# bvp:                         # run.type: bvp only, and refused under any other run type. Shown at its defaults.
+                               # config_bvp.yaml is the BVP's own reference file (its outputs, every key).
                                # lakes also takes `full`: every depression full, merged neighbors at their parent's sill.
 #   lakes: ground              # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is
                                # fixed there: the lake is a boundary of the groundwater.
@@ -86,7 +86,7 @@ run:
                                # PETSc's options (-snes_*, -ksp_*, -pc_*) on the command line still override.
 #   tolerance_share: 1.0e-3    # THE SOLVE ENDS when no land cell's equation asks for more water than this share of
                                # the mean recharge over the land (m of water per year at one cell). Every iteration
-                               # prints a STEADYITER line with the largest, and the end of the run prints the steady
+                               # prints a BVPITER line with the largest, and the end of the run prints the BVP
                                # budget. A PROPOSAL (2026-12-26), not a measured choice.
 #   max_iterations: 10000      # a solve that reaches it fails the run, and nothing is written. PETSc's cap for
                                # Anderson; a proposal too.
@@ -125,9 +125,10 @@ output:
                                # DISCRETELY between runs, so this is the first thing to compare when two
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
-                               # FillSpillMerge still runs at every coupling
-                               # pass, for the runoff of cells no lake of the solve follows, so the lines
-                               # still print; the lakes they count are then the solve's.
+                               # IN THIS MODEL IT PRINTS NOTHING: no FillSpillMerge runs (since 2026-12-26;
+                               # the lakes are the extended FSM's, in the solve). The lines are the separate
+                               # model's. Here output.trace.timing's EFSMTIME and LAKEREACH say what the
+                               # extended FSM did, and the run's lake report counts its calls and events.
     budget: false              # BUDGETTRACE: the per-step water-budget terms. Also
                                # LINKTRACE after every accepted step: the water (m3) the lake units handed
                                # each other across rank links, counted where it was sent and where it was
@@ -185,16 +186,12 @@ output:
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.
-    post_groundwater: false    # the table AFTER the groundwater solve and BEFORE FillSpillMerge, as
-                               # <outfile_prefix>postgw_<n>_<T>yr.tif, matched step-for-step with the
-                               # ordinary snapshot beside it. THE TWO ANSWER DIFFERENT QUESTIONS, and
-                               # mixing them is how a comparison invents a difference that is not there:
-                               #   ordinary snapshot -> the model's answer  -> "WTM error"
-                               #   this one          -> the solve's answer  -> "post-groundwater error"
-                               # Turn it on to separate solve error from routing error. Off by default
-                               # because it doubles raster volume. In this model the lakes are
-                               # placed inside the solve, and the two rasters differ only by what
-                               # FillSpillMerge still routes: the runoff of cells no lake follows.
+    post_groundwater: false    # the solve's own table, as <outfile_prefix>postgw_<n>_<T>yr.tif, beside the
+                               # ordinary snapshot. Under model: separate the two answer different questions
+                               # (the solve's answer, and the model's after FillSpillMerge has routed). IN
+                               # THIS MODEL THEY ARE THE SAME TABLE: the lakes are placed inside the solve,
+                               # nothing routes after it, and the snapshot is the solve's table with nothing
+                               # laid on. Off by default because it doubles raster volume.
 
 boundaries:
   land: neumann_toposlope      # Land at the raster's own edge: neumann_toposlope (terrain-following no-flow) |
@@ -233,52 +230,33 @@ surface_water:
                                # It takes coupling.iterations: 1 or no such key, since there is nothing to iterate.
   # Every lake of the depression hierarchy is followed through each stage of the step, event by event: its level
   # reaching new ground, reaching its sill and running into its neighbor, two full neighbors becoming one lake, a
-  # lake going over the last sill to the ocean. FillSpillMerge moves no lake water; it routes the runoff of the
-  # cells no lake follows.
+  # lake going over the last sill to the ocean. No FillSpillMerge runs in this model (since 2026-12-26): the solve
+  # moves all the surface water. Every cell of a depression is a lake's, and its runoff reaches that lake inside the
+  # stage; what a cell in no depression sheds leaves the model by its way out, and is booked there. A supplied water
+  # table is taken up before the first step by the extended FSM too.
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   coupling:
-    iterations: unlimited      # how many times a step may solve against its OWN surface-water exchange
-                               # (#112). `unlimited`, THE DEFAULT (since 2026-12-22): no cap. The passes
-                               # of a step end when the exchange between the surface and the ground
-                               # stops changing (tolerance, below), and otherwise the run waits. A step
-                               # still iterating says so at pass 25, 50, 100, ... A NUMBER k is a CAP:
-                               # a step that reaches it is accepted as it stands, and the run counts
-                               # and reports every such step. (The default was 12 from 2026-12-19, and
-                               # 4 before.)
-                               # WHAT THE PASSES ITERATE. The lakes are followed inside each solve; the passes
-                               # iterate what FillSpillMerge still routes, the skim and the runoff of the cells
-                               # no lake of the solve follows. A pass snapshots the state, solves, runs
-                               # FillSpillMerge, rolls back everything EXCEPT its volume change, and solves
-                               # the SAME step again with that as its source.
-                               #   1  the LAGGED scheme -- a step uses the PREVIOUS step's routed water.
-                               # There is no 0 -- a step that never solves is not a mode, and it is refused.
-                               # Measured 2026-12-24 on two small fixtures over 6 yr: one pass instead of
-                               # the default moves the table by 1.5e-03 m and 6.7e-04 m.
-                               # COST: each pass is a FULL GROUNDWATER RE-SOLVE, not an extra FSM call. FSM
-                               # itself is 0.142% of a cycle at 384,703 cells (benchmark/esquibel/FSM_COST.md);
-                               # the solve is ~99.7%. So k passes cost about k times the step.
-                               # CHANGES THE ANSWER during transients -- which is the point, since a spin-up
-                               # is all transient. At EQUILIBRIUM it changes nothing by construction: there
-                               # w_{n+1} = w_n, so FSM(w_n) and FSM(w_{n+1}) are the same array and the lag is
-                               # identically zero. Measured on tests/fsm_cascade: iterations 1, 2 and 3 give a
-                               # BIT-IDENTICAL final water table (max|dwtd| = 0.000e+00 m over 900 cells) by
-                               # three different paths -- 70, 184 and 212 solver calls over 4, 15 and 7 steps.
-                               # See benchmark/FSM_COUPLING_ITERATION.md for the design and its amendments.
-    tolerance_share: 0.1       # THE COUPLING TOLERANCE (the default; 0.01 until 2026-12-24),
-                               # as a share of the accuracy the run asks for: the step's error tolerance
-                               # (solver.time_step.error_tol), or the equilibrium stop's where that is
-                               # tighter, the same number solver.convergence.residual_water_share is a share
-                               # of. Both are m of water, so the tolerance is share x that accuracy, m of
-                               # water at one cell: on a run asking for 0.001 m, 1e-4 m. The run prints what
-                               # it resolved to. The passes of a step stop when the water exchanged between
-                               # the surface and the ground (routing, skim, evaporation) changes by less
-                               # than this at every cell from one pass to the next; `iterations` is the cap.
-                               # The first pass is measured the same way, against the recharge grid the step
-                               # was built with, and a step whose first pass (a full solve) changes it by
-                               # less than this is accepted at one pass: what it leaves is under this at
-                               # every cell, and the next step delivers it. The run says how many steps were
-                               # and the largest such change at the end. What each share costs and moves on
-                               # Minneopa: benchmark/minneopa/results.txt, sections 56 and 68.
+    # NOTHING PASSES BETWEEN COUPLING PASSES IN THIS MODEL (since 2026-12-25, 99d05143; the serial FillSpillMerge
+    # removed 2026-12-26, 6d0bc210). The lakes are followed inside each solve, and the solve books what any cell
+    # sheds; nothing is routed between solves, so a pass hands the next no placement, the step's recharge grid stays
+    # as it was built, and no water is in transit. So the two keys below, which set the coupling passes, decide
+    # almost nothing here (tests/lake_in_solve_ranks, PASS RULE, holds what follows).
+    iterations: unlimited      # How many passes a step may take. `unlimited` (the default) or any number of 2 or
+                               # more: the first step of a new run solves loosely once and then in full (under
+                               # dev.loose_passes, the default; without it, once in full), and every later step,
+                               # and the first of a run continued from a snapshot, is one full solve, accepted at
+                               # once. No step takes a third pass, so no cap is ever reached, and every such value
+                               # runs the same. `1`: every step is one full solve. That is all the key does here.
+                               # There is no 0: it is refused.
+                               # (Under model: separate a pass re-solves the step against its own FillSpillMerge
+                               # output, and the passes are the iteration: see config_separate.yaml.)
+    tolerance_share: 0.1       # The coupling tolerance (the default share): the passes of a step stop when the
+                               # recharge grid changes, from one pass to the next, by less than this share of
+                               # the accuracy the run asks for (solver.time_step.error_tol, or the equilibrium
+                               # stop's where that is tighter) at every cell; the run prints the m of water it
+                               # resolved to. HERE IT CHANGES NOTHING: the grid's change at every pass is
+                               # exactly 0, which every positive tolerance accepts, and the skim it also
+                               # limits is not taken in this model. The key is accepted, and must be > 0.
 
 solver:
   tolerance: 1e-8              # per-solve step tolerance (-> snes_stol). RELATIVE and in HEAD: stop the
@@ -520,12 +498,19 @@ parallel:
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).
-#   loose_passes: true         # every coupling pass but the one expected to be accepted stops its solve early,
-#                              # which is what makes the passes cheap. `false` solves every pass fully: more solver
-#                              # iterations, and nothing a run needs (on two small fixtures over 6 yr it moves the table
-#                              # by 1.2e-03 m and 1.1e-03 m, about the step's own error tolerance, and which is nearer
-#                              # the truth is not measured). It is there so that a test or a diagnosis can compare one
-#                              # pass with the next without the solver's own early stop in between.
+#   lake_clocks_from: 58       # The extended FSM runs a lake unit of at least this many nodes of the
+#                              # depression hierarchy with per-lake clocks (each lake brought to the moment
+#                              # only when an event concerns it), a smaller unit by turns (every lake moved to
+#                              # every event of its unit). Clocks pay in big units: on the Minneopa DEM watershed
+#                              # they ran the largest unit (483 nodes) in 0.447 of its time and were no faster
+#                              # below about 58 nodes; 58 adopted 2026-12-26. The two differ by rounding only
+#                              # (about 1e-9 m); a number above every unit's size runs every unit by turns.
+#   loose_passes: true         # a coupling pass that is not expected to be accepted stops its solve early. In this
+#                              # model that is one solve in a run: the first pass of a new run's first step, which is
+#                              # then solved again in full (surface_water.coupling.iterations says why). `false` solves
+#                              # that pass in full and accepts it. (Before 2026-12-25, when passes still handed water
+#                              # on and most steps took several, `false` moved the table by 1.2e-03 m and 1.1e-03 m on
+#                              # two small fixtures over 6 yr.)
 #   under_relaxation: 1.0      # 1.0 = off. Damps the committed step: w <- a*w_solve + (1-a)*w_prev,
 #                              # over the WHOLE grid. Built to damp free-boundary flicker, which was
 #                              # later diagnosed as largely a per-sub-step vs per-cycle metric artifact

@@ -109,22 +109,22 @@ for ref in "$REF_INT" "$REF_SEP"; do
     fi
 done
 
-# ---- STEADY: config_steady.yaml, the steady run's own reference, passes the schema and its refusals ----------
+# ---- BVP: config_bvp.yaml, the BVP's own reference, passes the schema and its refusals ----------
 # It must get PAST the config: the run then stops on the inputs this checkout does not have, after printing its
 # git commit line (`c WTM git commit`, printed once the config is read). Passing on the absence of a config message alone let a parse that threw
 # ("invalid node") read as a pass (2026-12-26).
-OUT=$(msg "$ROOT/config_steady.yaml")
+OUT=$(msg "$ROOT/config_bvp.yaml")
 if echo "$OUT" | grep -q "does not take\|config: \|does not say which model\|invalid node" || ! echo "$OUT" | grep -q "c WTM git commit"; then
-    echo "  FAIL  STEADY     config_steady.yaml is REJECTED:"; echo "$OUT" | grep -A6 "does not take\|config: " | sed 's/^/        /'; fail=1
+    echo "  FAIL  BVP        config_bvp.yaml is REJECTED:"; echo "$OUT" | grep -A6 "does not take\|config: " | sed 's/^/        /'; fail=1
 else
-    echo "  PASS  STEADY     config_steady.yaml passes the schema and the steady run's refusals"
+    echo "  PASS  BVP        config_bvp.yaml passes the schema and the BVP's refusals"
 fi
-python3 -c "import yaml; c=yaml.safe_load(open('$ROOT/config_steady.yaml')); c['time']={'total':'10yr'}; yaml.safe_dump(c,open('$WORK/steady_time.yaml','w'))"
-OUT=$(msg "$WORK/steady_time.yaml")   # captured first: under pipefail, `msg | grep -q` fails when grep closes the pipe early
-if echo "$OUT" | grep -q "run.type: steady does not read these"; then
-    echo "  PASS  STEADY     a time section under run.type: steady is refused by name"
+python3 -c "import yaml; c=yaml.safe_load(open('$ROOT/config_bvp.yaml')); c['time']={'total':'10yr'}; yaml.safe_dump(c,open('$WORK/bvp_time.yaml','w'))"
+OUT=$(msg "$WORK/bvp_time.yaml")   # captured first: under pipefail, `msg | grep -q` fails when grep closes the pipe early
+if echo "$OUT" | grep -q "run.type: bvp does not read these"; then
+    echo "  PASS  BVP        a time section under run.type: bvp is refused by name"
 else
-    echo "  FAIL  STEADY     a time section under run.type: steady was not refused"; fail=1
+    echo "  FAIL  BVP        a time section under run.type: bvp was not refused"; fail=1
 fi
 
 # ---- MODEL: every file says which model it runs ----------------------------------------------------

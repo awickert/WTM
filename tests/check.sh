@@ -134,7 +134,7 @@ fi
 areas_for_file() {
     case "$1" in
         src/irf.cpp|src/irf.hpp|src/grid_geometry.cpp)                       echo "inputs" ;;
-        src/fill_spill_merge.hpp|src/dephier.hpp|src/run_dephier.cpp|src/DisjointDenseIntSet.hpp|src/radix_heap.hpp) echo "fsm" ;;
+        src/fill_spill_merge.hpp|src/run_dephier.cpp)                       echo "fsm" ;;
         src/parameters.cpp|src/parameters.hpp|src/resolve_defaults.cpp|src/resolved_config.hpp) echo "config" ;;
         src/fill_vectors.cpp|src/fill_vectors.hpp|src/dmda_gather.hpp) echo "mpi" ;;
         src/coupling_snapshot.hpp)                                           echo "coupling timestep" ;;

@@ -38,7 +38,6 @@
 //
 // Usage: hierarchy_export.x <topography.tif> <mask.tif> <outdir>
 
-#include "../../src/dephier.hpp"
 #include "../../src/extended_fsm.hpp"
 #include "../../src/extended_fsm_from_hierarchy.hpp"
 #include "../../src/network_of_study_area.hpp"
