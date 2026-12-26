@@ -1,0 +1,181 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 0b7c167c..a128ec13 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -55,10 +55,33 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <unistd.h>
++#include <string>
+ #include <vector>
+ 
+ namespace wtm {
+ 
++// TRIAL, NOT FOR MERGING (benchmark/minneopa/trial_chain_trace.patch, 2026-12-26): with WTM_CHAINTRACE=<directory>
++// every rank keeps the moments of its evaluations and walks (one clock for all ranks of a node: steady_clock) and
++// writes them at exit to chaintrace_rank<r>.bin as (tag, id, seconds) records.
++struct ChainTrace {
++  enum { RESID_IN = 1, GHOSTS_DONE, CELLS_DONE, LAKE_IN_DONE, UNITS_BEGIN, UNIT_START, UNIT_END, POST, MSG_SIZE, PROBED,
++         GOT, WAIT_IN, WAIT_OUT, FINISH_IN, FINISH_OUT, UNITS_END, LAKE_OUT_DONE, RESID_OUT, UNIT_FEED };
++  struct Rec { int tag, id; double t; };
++  std::vector<Rec> recs;
++  int              rank = -1;
++  std::string      dir;
++  bool             on = false;
++  ChainTrace() { const char* d = std::getenv("WTM_CHAINTRACE"); if (d && *d) { dir = d; on = true; recs.reserve(1 << 24); } }
++  static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
++  void put(const int tag, const int id) { if (on) recs.push_back({tag, id, now()}); }
++  ~ChainTrace() {
++    if (!on || rank < 0) return;
++    const std::string name = dir + "/chaintrace_rank" + std::to_string(rank) + ".bin";
++    if (FILE* f = std::fopen(name.c_str(), "wb")) { std::fwrite(recs.data(), sizeof(Rec), recs.size(), f); std::fclose(f); }
++  }
++};
++inline ChainTrace& chain_trace() { static ChainTrace t; return t; }
++
+ // One depression of the hierarchy, as the network needs it. Indices are into LakeNetwork::nodes.
+ struct LakeNode {
+   int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
+@@ -2141,6 +2164,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+   };
+   for (std::size_t step = 0; step < nwalk; step++) {
+   const std::size_t ui = piped ? next_unit() : step;
++  if (piped) chain_trace().put(ChainTrace::UNIT_START, static_cast<int>(ui));
+   walking = static_cast<long>(ui);
+   const std::vector<int>& U = walk_units[ui];
+   const int nU = static_cast<int>(U.size());
+@@ -2156,6 +2180,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+   for (const int k : U) groups_all += run[k].ng == 0 ? 0 : static_cast<long>(run[k].ng) - 1;
+   long turns_from_outside = 0;
+   for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.changes() + sd.lump.size());
++  if (piped) chain_trace().put(ChainTrace::UNIT_FEED, static_cast<int>(std::min<long>(turns_from_outside, 2000000000L)));
+   long cells_all = 0;
+   for (const int k : U) if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) cells_all += static_cast<long>(net.nodes[k].cells.size());
+   const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
+@@ -3070,6 +3095,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+   }
+   finished = finished && finished_unit;
+   if (piped) {
++    chain_trace().put(ChainTrace::UNIT_END, static_cast<int>(ui));
+     send_unit(U);
+     for (const int v : below[ui]) if (--ahead[static_cast<std::size_t>(v)] == 0) free_units.insert(static_cast<std::size_t>(v));
+     lap(LakeWalkTiming::EXCHANGE);
+@@ -3082,6 +3108,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+     for (int k = 0; k < nn; k++) if (far_used[k]) left.push_back(k);
+     if (!left.empty()) send_unit(left);
+     pipe->finish();
++    chain_trace().put(ChainTrace::UNITS_END, 0);
+   }
+   lap(LakeWalkTiming::EXCHANGE);
+   res.ran_out = !finished;
+diff --git a/src/lake_parts.hpp b/src/lake_parts.hpp
+index 418213f7..42cef208 100644
+--- a/src/lake_parts.hpp
++++ b/src/lake_parts.hpp
+@@ -372,6 +372,8 @@ class LakePartsPipe : public LakePipe {
+       : P_(parts), tau_(tau), tally_(tally), arrived_(parts.in_links.size(), 0), taken_(parts.in_links.size(), 0),
+         got_(parts.in_links.size()), out_done_(parts.out_rank.size(), 0) {
+     const int nr = parts.comm == MPI_COMM_NULL ? 0 : [&] { int n = 0; MPI_Comm_size(parts.comm, &n); return n; }();
++    if (chain_trace().on && chain_trace().rank < 0) { int me = 0; MPI_Comm_rank(MPI_COMM_WORLD, &me); chain_trace().rank = me; }
++    chain_trace().put(ChainTrace::UNITS_BEGIN, 0);
+     left_.assign(static_cast<std::size_t>(nr), 0);
+     for (const LakeParts::InLink& a : parts.in_links) left_[static_cast<std::size_t>(a.rank)]++;
+   }
+@@ -432,6 +434,8 @@ class LakePartsPipe : public LakePipe {
+   }
+   void wait() override {
+     const long before = arrivals_;
++    chain_trace().put(ChainTrace::WAIT_IN, 0);
++    struct Out { ~Out() { chain_trace().put(ChainTrace::WAIT_OUT, 0); } } out_;
+     while (arrivals_ == before) {
+       bool any = false;
+       for (const int src : P_.in_sources) any = any || left_[static_cast<std::size_t>(src)] > 0;
+@@ -458,6 +462,7 @@ class LakePartsPipe : public LakePipe {
+     return coming;
+   }
+   void finish() override {
++    chain_trace().put(ChainTrace::FINISH_IN, 0);
+     std::vector<int> left;
+     for (std::size_t k = 0; k < out_done_.size(); k++) if (P_.out_rank[k] >= 0 && !out_done_[k]) left.push_back(static_cast<int>(k));
+     std::vector<LakeFar> none;
+@@ -471,6 +476,7 @@ class LakePartsPipe : public LakePipe {
+     if (!reqs_.empty()) MPI_Waitall(static_cast<int>(reqs_.size()), reqs_.data(), MPI_STATUSES_IGNORE);
+     reqs_.clear(); bufs_.clear();
+     seconds += MPI_Wtime() - t1;
++    chain_trace().put(ChainTrace::FINISH_OUT, 0);
+   }
+   double seconds = 0.0;          // in the pipe, waits included
+   long   refused_records = 0, late = 0;
+@@ -487,6 +493,8 @@ class LakePartsPipe : public LakePipe {
+     bufs_.push_back(std::move(b));
+     reqs_.emplace_back();
+     MPI_Isend(bufs_.back().data(), static_cast<int>(bufs_.back().size()), MPI_DOUBLE, dest, TAG, P_.comm, &reqs_.back());
++    chain_trace().put(ChainTrace::POST, dest);
++    chain_trace().put(ChainTrace::MSG_SIZE, static_cast<int>(bufs_.back().size()));
+   }
+   void receive_from(const int src) {
+     if (left_[static_cast<std::size_t>(src)] <= 0)
+@@ -494,6 +502,7 @@ class LakePartsPipe : public LakePipe {
+     MPI_Status st;
+     int        n = 0;
+     MPI_Probe(src, TAG, P_.comm, &st);
++    chain_trace().put(ChainTrace::PROBED, src);
+     MPI_Get_count(&st, MPI_DOUBLE, &n);
+     std::vector<double> all(static_cast<std::size_t>(n));
+     MPI_Recv(all.data(), n, MPI_DOUBLE, src, TAG, P_.comm, MPI_STATUS_IGNORE);
+@@ -518,6 +527,7 @@ class LakePartsPipe : public LakePipe {
+       arrivals_++;
+       left_[static_cast<std::size_t>(src)]--;
+     }
++    chain_trace().put(ChainTrace::GOT, src);
+   }
+   const LakeParts&               P_;
+   const double                   tau_;
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 743eeaab..84ab884d 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -3357,9 +3357,11 @@ static bool evaluated_at_accepted(AppCtx& uc) {
+ }
+ 
+ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx) {
++  wtm::chain_trace().put(wtm::ChainTrace::RESID_IN, 0);   // TRIAL (trial_chain_trace.patch)
+   AppCtx*            user_context = static_cast<AppCtx*>(ctx);
+   const wtm::Layout& layout       = *user_context->layout;
+   layout.update_ghosts(x_vec, user_context->head_local);
++  wtm::chain_trace().put(wtm::ChainTrace::GHOSTS_DONE, 0);
+   const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
+   const auto   head    = layout.read_local(user_context->head_local);   // the SNES variable IS the head
+   {   // where this evaluation is made (see evaluated_at_accepted)
+@@ -3726,6 +3728,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
+   // so the parts add up to the evaluation and none of them is a difference.
+   const double rank_t_cells = MPI_Wtime();
+   user_context->rank_time_cells += rank_t_cells - rank_t0;
++  wtm::chain_trace().put(wtm::ChainTrace::CELLS_DONE, 0);
+   double rank_t_tail = rank_t_cells;   // where the part after the lakes begins
+   if (lakes_on) {
+     for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
+@@ -3742,6 +3745,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
+     parts.to_local(user_context->lake_own_at_vec, own_at);
+     const double rank_t_walk = MPI_Wtime();
+     user_context->rank_time_lake_in += rank_t_walk - rank_t_cells;
++    wtm::chain_trace().put(wtm::ChainTrace::LAKE_IN_DONE, 0);
+     {
+       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
+       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
+@@ -3793,6 +3797,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
+       walk_space.take_back(r);                              // the result's arrays, for the next walk
+       rank_t_tail = MPI_Wtime();
+       user_context->rank_time_lake_out += rank_t_tail - rank_t_out;
++      wtm::chain_trace().put(wtm::ChainTrace::LAKE_OUT_DONE, 0);
+     }
+     {
+       const auto target    = layout.read_own(user_context->lake_target_vec);
+@@ -3849,6 +3854,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
+   user_context->rank_time_residual += rank_t_end - rank_t0;
+   user_context->rank_evaluations++;
+   PetscLogFlops(layout.own() * (72.0));
++  wtm::chain_trace().put(wtm::ChainTrace::RESID_OUT, 0);
+   return 0;
+ }
+ 
