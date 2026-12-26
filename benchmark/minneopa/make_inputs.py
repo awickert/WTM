@@ -54,11 +54,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
 
-# --overview=<AUTO | n>: the old warp, gdalwarp's own choice of overview (AUTO) or overview n, with its default transform
+# --overview=<n | AUTO>: the old warp, overview n of the mosaic (or gdalwarp's own choice, AUTO) under the default
+# transform; --overview=3 is the overview that the inputs made before 2026-12-26 averaged, under their names
 OVR = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--overview=")), None)
 sys.argv = [a for a in sys.argv if not a.startswith("--overview=")]
 WARP = ["-ovr", "NONE", "-et", "0"] if OVR is None else [] if OVR == "AUTO" else ["-ovr", OVR]
-TAG = "_1m" if OVR is None else "" if OVR == "AUTO" else f"_ovr{OVR}"   # in the names of the rasters and inputs made
+TAG = "_1m" if OVR is None else "" if OVR == "3" else f"_ovr{OVR}"   # in the names of the rasters and inputs made
 DEM = sys.argv[-1] == "dem"
 OUTLET = DEM or sys.argv[-1] == "outlet"
 BASIN = OUTLET or sys.argv[-1] == "basin"

@@ -26,11 +26,13 @@ import glob, math, os, subprocess, sys
 import numpy as np, rasterio
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# --overview=<AUTO | n>: make_inputs.py's old warp (its header), against the outlet inputs made with it
+# --overview=<n | AUTO>: the old warp, overview n of the mosaic (or gdalwarp's own choice, AUTO) under the default
+# transform; --overview=3 is the overview that the inputs made before 2026-12-26 averaged, under their names; the outlet
+# inputs made with it give the outlet and the overlap's ground
 OVR = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--overview=")), None)
 sys.argv = [a for a in sys.argv if not a.startswith("--overview=")]
 WARP = ["-ovr", "NONE", "-et", "0"] if OVR is None else [] if OVR == "AUTO" else ["-ovr", OVR]
-TAG = "_1m" if OVR is None else "" if OVR == "AUTO" else f"_ovr{OVR}"   # make_inputs.py's names
+TAG = "_1m" if OVR is None else "" if OVR == "3" else f"_ovr{OVR}"   # make_inputs.py's names
 TOOL, OUT = sys.argv[1], sys.argv[2]
 CW, CE, CS, CN = map(int, sys.argv[3:7])
 TILEDIRS = sys.argv[7:]

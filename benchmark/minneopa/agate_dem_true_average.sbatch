@@ -6,7 +6,7 @@
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
 # THE 30 m INPUTS FROM THE AVERAGE OF THE 1 m CELLS (make_inputs.py's header), from the tiles, in the tree at ROOT:
-#   1. the old warp again (--overview=AUTO), into inputs_3600 and inputs_3600_basin_outlet: every file must be the
+#   1. the old warp again (--overview=3), into inputs_3600 and inputs_3600_basin_outlet: every file must be the
 #      committed one to the byte (git status lists none)
 #   2. make_inputs.py 3600 outlet: the 1 m average on the HUC-10 box (inputs_3600_basin_outlet_1m), the two warps
 #      against each other, and check_true_average.py, the warp against the plain mean of the 1 m cells by center
@@ -36,8 +36,8 @@ done
 step() { local t0=$SECONDS; echo "=== $*"; "$@"; local c=$?; echo "=== exit $c, wall $((SECONDS - t0)) s"; return $c; }
 
 echo "STEP 1: the old warp again"
-MINNEOPA_DATA=$D/data_legacy step python3 $M/make_inputs.py 3600 --overview=AUTO || exit 1
-MINNEOPA_DATA=$D/data_legacy step python3 $M/make_inputs.py 3600 --overview=AUTO outlet || exit 1
+MINNEOPA_DATA=$D/data_legacy step python3 $M/make_inputs.py 3600 --overview=3 || exit 1
+MINNEOPA_DATA=$D/data_legacy step python3 $M/make_inputs.py 3600 --overview=3 outlet || exit 1
 echo "LEGACY files of inputs_3600 and inputs_3600_basin_outlet that differ from the commit: $(git status --porcelain $M/inputs_3600 $M/inputs_3600_basin_outlet | wc -l)"
 git status --porcelain $M/inputs_3600 $M/inputs_3600_basin_outlet
 for f in inputs_3600 inputs_3600_basin_outlet; do
