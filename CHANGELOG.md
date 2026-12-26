@@ -58,33 +58,36 @@ Two neighboring depressions with sills at the same height can be joined in anoth
 
 **One depression hierarchy, vendored, that breaks ties by the ground beyond the sill** (2026-12-26). Every hierarchy WTM
 builds now comes from a pinned, unedited copy of the depression hierarchy repository (Barnes2019-DepressionHierarchy,
-branch `network-hierarchy`, commit `897297e`) in `src/dephier/` (`VENDORED.md` there; changes go upstream first). It
+branch `network-hierarchy`, commit `114326d`) in `src/dephier/` (`VENDORED.md` there; changes go upstream first). It
 replaces `src/dephier.hpp`, WTM's 2022 copy of richdem's, and the body of `src/network_hierarchy.hpp`, which is now
 WTM's adapter: the kinds of exit, WTM's record of a depression (`wtd_vol`, `wtd_only`, `is_full` on the network's), and
 the hint about outlets and closed outlines. A full depression spills over its lowest sill and, where sills tie, toward
 the lower ground beyond, then by cell number; before, the tie went to whichever link a hash table happened to read out
-first, and that depended on the size of the box the ground was cut with. `model: separate` builds its hierarchy as the
-network of its raster (`wtm::hierarchy_of_raster`), so the two models share one flood and one rule. Depression labels
-are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as UInt32). What changed in answers, all at exact ties:
+first, and that depended on the size of the box the ground was cut with. Cells of one elevation are taken in a stated
+order (`flood_order.hpp`): exits, then cells the flood has reached, those reached from the higher ground first (as the
+old queue did, and as Andy confirmed), then ocean cells, then pits it has not reached, by cell number among what is
+still equal; so no depression is without depth, and land at sea level beside the sea drains to it (confirmed too).
+`model: separate` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
+share one flood and one rule. Depression labels are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as
+UInt32). What changed in answers, all at exact ties:
 - The Minneopa Creek DEM watershed found by `watershed_of_outlet.x` on the twelve boxes of the patch-flip census is the
   same on every box, 411856 cells, cell for cell; before, six boxes gave 411856 cells and six 411932.
-- On the DEM watershed's study area (`inputs_3600_dem_outlet_1m`), 154 of 9858 depressions differ, each an exact tie
-  found by brute force on the ground: 101 where a depression has two or more ways out at its sill level, 52 from the
-  flood's order among cells of one elevation, 1 that follows from those. The way water leaves differs on no cell. The
-  heap now takes cells of one level by cell number, not last in first out, and so two flats became leaves of their own
-  that hold nothing (6618 leaves against 6616). On the 30 m basin, 87 of 6039 differ, the same way.
-- Its run on 8 ranks settles at the same cycle; the water table differs by at most 0.61 mm, in the depressions that
-  tie, and elsewhere by at most 0.13 mm (median 1.7e-09 m), the solve's path having moved
-  (`benchmark/minneopa/patch_flip/dh_dump.cpp` writes a hierarchy out to hold two builds against each other).
-- Many of the suites' synthetic fixtures are built on exact flats at a sill's level (a plateau around a pit, a bowl
-  with a level rim), which is where the order of the flood decides. Of the 87 fixture rasters, 41 build another
-  hierarchy, as model: separate's raster and as the integrated model's map alike, and every difference is an exact
-  tie (cells of one elevation, or ways out at one level); the way water leaves the model differs on no cell of any of
-  them. But a cell on such a flat can now drain first into another depression than before, and so the answers move: every reference of `tests/golden` but below_ground's (by 2.5 cm to
-  14 m) and three of `tests/golden_in_solve` (0.8 to 1.7 m) no longer match, `lake_in_solve_sills` finds 3 leaves and 2
-  merged depressions on its nested basin where it asserts 2 and 1, and `coupling_iteration`, `restart_continues`,
-  `xrank_growth` and `fsm_exit_path` move past a bound (the last one the good way: its centre case is now left-right
-  symmetric). The references and assertions are not changed here.
+- On the DEM watershed's study area (`inputs_3600_dem_outlet_1m`) every cell keeps its leaf (the leaf raster is
+  byte-identical) and 87 of 9834 depressions are joined otherwise, each where a depression has two or more ways out at
+  its sill's level, found by brute force on the ground (86, and 1 that follows from them); 4 more keep everything but
+  their sill cell, along a level rim. The way water leaves, the level at which it first stands on a cell, and the level
+  it stands at when all is full differ on no cell. On the 30 m basin, 40 of 6022 are joined otherwise, the same way.
+- Its run on 8 ranks settles at the same cycle; the water table differs by at most 4.6e-06 m in the depressions joined
+  otherwise and by at most 0.41 mm elsewhere (median 1.8e-07 m), the solve having taken another path (3004
+  evaluations against 3144) (`benchmark/minneopa/patch_flip/dh_dump.cpp` writes a hierarchy out to hold two builds
+  against each other).
+- Of the suites' 87 fixture rasters, the hierarchies of `boundary_analytic`'s anbcD and anbcN change by the second
+  rule (land at 0 m beside the sea at 0 m, a depression of no depth before); 24 keep every leaf and sill level and change
+  a sill cell along a level rim; `fsm_fullness`, `multilake`, `regions/minneopa8` and `golden/runoff_test_hi` change
+  which of two claimers of one elevation takes a cell, or which merge comes first at a tied level. The way water
+  leaves differs on no cell of any of them. Every suite passes and fails as on fork-master but for two references on
+  `runoff_test_hi` (`tests/golden` fsm_runoff_hi, by 6.1 m; `tests/golden_in_solve` runoff_hi, by 6.9 m). They are not
+  regenerated here: their fixed-step truths move with them, and golden.py leaves a change of a case's accuracy to Andy.
 
 **Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
 model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
