@@ -234,6 +234,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A flat shared by several lakes runs on one clock and takes water as an even sheet** (2026-12-26, branch
+  even-sheet). Where lakes give to a flat and come to rest on it, the flat's cells were shed one write at a time; the
+  flat now keeps one shared clock and a lump handed to it spreads as an even sheet, the rule `relevel` already used.
+  A clocked unit is held by the identity check to one tolerance, 1e-9 relative with a floor scaled to the unit (its
+  water, level range, area, and stage length), and its events, spills and stays are counted, not held exactly; a unit
+  run by turns still holds every count. MEASURED on the Minneopa DEM watershed from 2 m below ground, 1 yr, 8 ranks
+  (job 11274831, node shared, load 66 to 98): the dominant flat 340.7 -> 10.7 s and 1.69e9 -> 1.17e6 shedding
+  writes, wall 485 -> 308 s at 3857 and 3856 evaluations; settled table at 150 yr within 7.7e-06 m (from below) and
+  5.1e-05 m (from saturated). Identity check 0 calls differ (job 11283758).
 - **The extended FSM runs its big lake units with per-lake clocks** (2026-12-26, branch efsm-clocks; the clocks from
   the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every
   event of the unit and the rules are gone over for every lake at every turn, so a turn costs more the more lakes the
