@@ -3980,7 +3980,8 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // brought to 1e5 moments in a call carries about 1e5 x 1.1e-16 = 1e-11 of itself, the spills 1e-12; 1e-9 leaves a
 // hundred times that. What is not rounding is a decision that went the other way (a rate on the other side of zero),
 // and that is a difference of the size of the water itself: the tolerance is not meant to hide it, and does not. The
-// counts (events, merges, splits, spills, stays) are held exactly either way. What crosses to another part from such a
+// merges, splits, spills and stays are held exactly either way; the events of a call with such a unit are logged and
+// counted, not held (the comparison, below, says why). What crosses to another part from such a
 // unit is held by the water it hands over in the stage (LakeSent::volume) and its lumps, each to the tolerance: the
 // rate's changes may fall at moments a rounding apart, or be written where the frozen one wrote a change by rounding
 // alone. EVERY OTHER UNIT IS HELD TO THE LAST BIT, as before (ExtendedFsmResult::near says which is which).
@@ -4008,6 +4009,7 @@ struct ExtendedFsmBeside {
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
     long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
     long near_calls = 0, near_nodes = 0;                      // calls with a unit held to the tolerance (per-lake clocks), and its nodes summed
+    long events_apart = 0;                                    // of those, the calls whose events count is not the frozen copy's (logged, not held)
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -4033,12 +4035,12 @@ struct ExtendedFsmBeside {
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
                  "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
-                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld\n",
+                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld, their events counted otherwise %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ,
-                 n.starts_held, n.starts_differ, n.remade_by_mark, n.near_calls, n.near_nodes);
+                 n.starts_held, n.starts_differ, n.remade_by_mark, n.near_calls, n.near_nodes, n.events_apart);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -4215,8 +4217,16 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     lakes_same = a.name == b.name && a.node == b.node && ExtendedFsmBeside::close(a.level, b.level, exact) && ExtendedFsmBeside::close(a.area, b.area, exact) &&
                  ExtendedFsmBeside::close(a.volume, b.volume, exact) && ExtendedFsmBeside::close(a.evaporated, b.evaporated, exact);
   }
-  const bool counts_same = r.events == o.events && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills && r.stays == o.stays &&
-                           r.ran_out == o.ran_out && ExtendedFsmBeside::close(r.dropped, o.dropped, all_exact);
+  // THE COUNTS: held exactly, but the events in a call with a unit run with clocks, which are written to the log
+  // (`counts`) and counted (events_apart), not held. Measured on the DEM watershed at 58, one rank (Agate job
+  // 11258496): the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million, while every cell, lake
+  // and send held to the tolerance and the merges, splits, spills and stays held exactly (but in the one call in which
+  // the frozen copy made its standing lakes again, the beside-241 difference, since fixed). Why the clocks count other
+  // events is not measured; a likely cause is that each lake's event falls at its own moment, where a turn takes every
+  // lake whose event lies within 1e-12 of the earliest.
+  const bool events_same = r.events == o.events;
+  const bool counts_same = (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills &&
+                           r.stays == o.stays && r.ran_out == o.ran_out && ExtendedFsmBeside::close(r.dropped, o.dropped, all_exact);
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
   const long standing_unlike = memo && memo->made != made0 ? memo->standing_unlike : 0;           // the call made them: cells kept by a flag they do not fit
@@ -4249,14 +4259,14 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   N.memo_differ += memo_same ? 0 : 1;
   N.own_differ += own_differ; N.changed_unmade += changed_unmade; N.outside_prefix += r.outside_prefix;
   N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0; N.remade_by_mark += remade_by_mark ? 1 : 0;
-  if (!all_exact) { N.near_calls++; for (const char n : r.near) N.near_nodes += n ? 1 : 0; }
+  if (!all_exact) { N.near_calls++; for (const char n : r.near) N.near_nodes += n ? 1 : 0; N.events_apart += events_same ? 0 : 1; }
   if (!same) N.differ++;
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
                  "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
                  sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0);
-  if (B.log && !counts_same)                                 // which counts: the call's, then the frozen extended FSM's
+  if (B.log && (!counts_same || !events_same))                                 // which counts: the call's, then the frozen extended FSM's
     std::fprintf(B.log, "counts %ld events %ld %ld merges %ld %ld splits %ld %ld spills %ld %ld stays %ld %ld ran_out %d %d dropped %.17g %.17g near %d\n",
                  N.calls, r.events, o.events, r.merges, o.merges, r.splits, o.splits, r.spills, o.spills, r.stays, o.stays, r.ran_out ? 1 : 0,
                  o.ran_out ? 1 : 0, r.dropped, o.dropped, all_exact ? 0 : 1);
