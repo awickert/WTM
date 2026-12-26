@@ -36,9 +36,13 @@
 #   REST    : every lake's final level is the ground rest_level() names: rise 58.7481 m (one lake), fall
 #             and two 53.3941 m (A) and 55.3941 m (B). Same objects as TRACK; a separate check because it
 #             holds even where TRACK does not (below).
-#   STILL   : the lakes are at rest: the last two reports hold the same water over both catchments, and
-#             the last four steps store nothing. Without it REST could pass on a lake passing through
-#             that level. (1) storage; (2) the snapshots and BUDGETTRACE d_stor_acc; (3) yes.
+#   STILL   : the lakes are at rest: the last two reports hold the same water over both catchments, cell by
+#             cell, and over the last report the catchments together store nothing, as a share of the rain on
+#             them. Without it REST could pass on a lake passing through that level. (1) storage; (2) the
+#             snapshots, over `basin` (the catchments: the rim left out) in both measures; (3) yes. (The
+#             second measure read BUDGETTRACE d_stor_acc over all land, rim included, until 2026-12-26; LEDGER
+#             holds d_stor_acc to the state, so the snapshots read the same object, and they can be taken over
+#             the catchments alone.)
 #   PARTIAL : at rest the ground the lake stands on evaporates at a partial rate: the evaporation per
 #             year (BUDGETTRACE d_evap) lies strictly inside that ground's span [F(k-1), F(k)]. (1) the
 #             stage's booked evaporation, the sum of the extended FSM's two parts (transient_groundwater.cpp);
@@ -117,9 +121,14 @@ run_arm two_dt0p25   7884000 16
 export TRACK_TOL=1e-5
 # REST_TOL: |final level - the ground rest_level() names| (m). Measured 2.8e-14.
 export REST_TOL=1e-6
-# STILL_TOL: stored water (m) over both catchments between the last two reports, and |d_stor_acc| / d_rech over
-#   the last four steps. Measured 0.0 and 7.2e-09. (The rim, outside the catchments, is drawn down by the ocean at
-#   1e-10 m/s: 1.5e-08 m between the last two reports, which is why the rim is left out of the first.)
+# STILL_TOL: stored water (m) over both catchments between the last two reports, cell by cell; and the stored water
+#   the catchments gained or lost over the last report, summed, as a share of the rain on them. Measured 0.0 and 7.2e-09
+#   (the second as |d_stor_acc| / d_rech over the last four steps, rim included, before 2026-12-26). THE RIM IS LEFT OUT
+#   OF BOTH, by the one mask `basin`: it is drawn down by the ocean at 1e-10 m/s, 1.5e-08 m between the last two
+#   reports. Under the deficit ramp (2026-12-26) it has no depth at which it balances that draw: the fixture's rim has
+#   P = L, so it evaporates L at every depth and drains to the ocean at the lateral rate, 4.3e-06 m of water per 4 yr
+#   at the corners, the same every 40 yr to 400 yr (Agate job 11274997), while the catchments moved by 1e-14 m. Read
+#   over all land the second measure called that 2.5e-07 to 3.5e-07 and failed on the rim, not on the lakes.
 export STILL_TOL=1e-7
 # SAME_TOL: largest difference in stored water (m) at any land cell between an arm and its 0.25-yr arm, at
 #   every report. Measured 9.2e-10 (rise), 1.2e-09 (two) and 1.1e-09 (fall, after the repair; job 11059917).
@@ -232,8 +241,12 @@ bt = {a: trace(a) for a in arms}
 # ---- STILL ----
 stol = float(os.environ["STILL_TOL"])
 moved = {a: apart(snap[a][-1], snap[a][-2], basin) for a in arms}
-stored = {a: max(abs(d["d_stor_acc"]) / abs(d["d_rech"]) for d in bt[a][-4:]) for a in arms}
-check("STILL (the last two reports hold the same water; the last four steps store nothing)",
+def basin_share(a, k=-1):   # stored water the catchments' cells gained or lost over report k, summed without sign, / the rain on them in it
+    Pr = tif(f"inputs/{region(a)}_t0_precipitation.tif")
+    dv = VOL.stored_volume(snap[a][k], poro, taper=True) - VOL.stored_volume(snap[a][k - 1], poro, taper=True)
+    return float(np.sum((np.abs(dv) * area)[basin])) / float(np.sum((Pr * 4.0 * area)[basin]))   # Pr m/yr; one report is 4 yr (run_arm)
+stored = {a: basin_share(a) for a in arms}
+check("STILL (the last two reports hold the same water; over the last report the catchments store nothing)",
       all(v < stol for v in moved.values()) and all(v < stol for v in stored.values()),
       ", ".join(f"{a}: {moved[a]:.1e} m, {stored[a]:.1e}" for a in arms) + f" (tol STILL_TOL={stol})")
 
