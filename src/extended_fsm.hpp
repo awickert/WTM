@@ -1269,17 +1269,19 @@ class LakeEvenSheet {
 // ground, 590,814 sharings over flats of 3,519 cells on average, 2.08e9 cell plans in one unit in the first year
 // (benchmark/minneopa/results.txt, section 94).
 //   Under the even sheet every cell with room is given the same depth per time, s, beside what it lacks. A cell's
-// stored water, as x = V - its surface, then moves by its own inflow and by s alone (LineRamp; T = span / land):
-//     below the extinction depth   x' = Q + s                Q = inflow + what it lacks: no evaporation there
-//     on the ramp                  x' = (Q - land) + s - x/T
-// linear in s, with a coefficient that is the same for every cell of one land rate and porosity. So the sheet
-// reaches every cell through ONE NUMBER for each part of the path: D, the depth the sheet has given (D' = s), below
-// the extinction depth, and beta, that depth as the ramp's evaporation answers it (beta' = s - beta/T), on the ramp.
-// Each cell is its own path, which does not depend on the lake, plus that number:
-//     x(t) = x0 + Q (t - t0) + D(t)                       below (since the clock started at t0)
-//     x(t) = beta(t) + bT + K e^{-(t - t0)/T},  b = Q - land   on the ramp
+// stored water, as x = V - its surface, then moves by its own inflow and by s alone. Below ground it evaporates by
+// the July rule, wtm::land_rate(land, precip): the part M its precipitation meets at any depth, and the deficit D
+// times the line ramp A = 1 - x/x_d (LineRamp; x_d the extinction depth as x). So, with T = span / D:
+//     below the extinction depth   x' = (Q - M) + s          Q = inflow + what it lacks: it evaporates M there
+//     on the ramp                  x' = (Q - M - D) + s - x/T
+// linear in s, with a coefficient that is the same for every cell of one land rate, one met part and one porosity.
+// So the sheet reaches every cell through ONE NUMBER for each part of the path: D_s, the depth the sheet has given
+// (D_s' = s), below the extinction depth, and beta, that depth as the ramp's evaporation answers it
+// (beta' = s - beta/T), on the ramp. Each cell is its own path, which does not depend on the lake, plus that number:
+//     x(t) = x0 + (Q - M) (t - t0) + D_s(t)               below (since the clock started at t0)
+//     x(t) = beta(t) + bT + K e^{-(t - t0)/T},  b = Q - (M + D)   on the ramp
 // with K fixed where the cell entered the ramp (the clock's start, or the moment it crossed the extinction depth).
-// A change of the sheet changes D and beta from then on and touches no cell. When each cell arrives is then a
+// A change of the sheet changes D_s (the member D) and beta from then on and touches no cell. When each cell arrives is then a
 // closed form (a straight line to the extinction depth and one logarithm), and the earliest is found by going over
 // them (next): no cell is planned, and nothing is written but the arrival of the next.
 //   EXACT, NOT APPROXIMATE: the same path as evaporation_path takes, written another way, so the same arrivals to
@@ -1290,12 +1292,20 @@ class LakeEvenSheet {
 //   It runs while the lake covers what its losing cells lack and has room to give to; the stage's own extended FSM
 // starts it at the end of a sharing out (partition) and stops it, bringing every cell it carries to now as its own
 // state and plan, wherever anything else is to read those cells (a lump handed to the lake, the end of the unit's
-// run) or the lake no longer covers what they lack. It needs the line ramp and one land rate and porosity over the
-// cells with room (one T); where they differ the sharing goes on the old way, and that is counted.
+// run) or the lake no longer covers what they lack. It needs the line ramp and one land rate, met part and porosity over the
+// cells with room (one T); where they differ the sharing goes on the old way, and that is counted. It needs a
+// deficit too (D > 0, a ramp to fade): where precipitation meets the whole land rate the path is a straight line,
+// which the old way takes, and that is counted with the rest.
+// UNTIL 2026-12-26 (branch clock-july) THE CLOCK CARRIED ITS OWN RULE, the one of 2026-12-19: T = span / land and no
+// evaporation below the extinction depth, L A. With precipitation that is not the path's (evaporation_path, the
+// frozen extended FSM, every other piece of this one): on the flat of the unit case with precipitation 0.04 against
+// a land rate 0.1, 3 of 3 clocked calls differed from the frozen extended FSM, and a cell below the extinction depth
+// evaporated nothing where the rule takes 0.04 a unit of time. It now takes M and D from wtm::land_rate, the one
+// definition, with the precipitation the network carries (ExtendedFsm::precip, wtm::split_rain's met).
 struct LakeSheetClock {
   struct Cell {
     std::size_t c;
-    double      area, lacks, Q, b;   // lacks: what the lake makes up for it; Q = its inflow + lacks; b = Q - land
+    double      area, lacks, Q, b;   // lacks: what the lake makes up for it; Q = its inflow + lacks; b = Q - (M + D)
     double      x0;                  // its stored water less its surface when the clock started
     double      K;                   // on the ramp: x = beta + bT + K u (u below)
     char        ramp;                // on the ramp (1) or below the extinction depth (0)
@@ -1303,7 +1313,8 @@ struct LakeSheetClock {
   int                      k = -1;   // the lake whose ground it carries; -1: off
   double                   t0 = 0.0, t = 0.0, s = 0.0, D = 0.0, beta = 0.0;   // started; brought to; the sheet since t; D and beta at t
   double                   u = 1.0;     // e^{-(t - t_u)/T}, from a moment t_u the clock chose (rebase)
-  double                   T = 0.0, xd = 0.0, land = 0.0, surf = 0.0;          // the ground's one time constant, extinction depth (as x), land rate, surface
+  double                   T = 0.0, xd = 0.0, surf = 0.0;                      // the ground's one time constant (span / D), extinction depth (as x), surface
+  LandRate                 lr{0.0, 0.0};                                       // the ground's one land rate below ground, M and D (wtm::land_rate)
   double                   lack = 0.0;                                         // what the ground's losing cells lack (m^3 per time), fixed while it runs
   double                   gas = 0.0;   // the ground's gaining cells at their surface: area x (inflow - land), summed
   LakeEvenSheet            room;        // the area of the cells with room (rate)
@@ -1313,8 +1324,9 @@ struct LakeSheetClock {
   // ON THE RAMP each cell is x = beta + bT + K u: its own exponential, e^{-(t - te)/T} from where it entered the ramp,
   // is K u with one u for every cell, so that bringing a cell to now is a multiplication and no cell needs an
   // exponential of its own. (u is made 1 again, and every K multiplied by it, when it falls below 1e-150: rebase.)
-  // BELOW THE EXTINCTION DEPTH a cell has been there since the clock started: x = x0 + Q (t - t0) + D.
-  double x_now(const Cell& e) const { return e.ramp ? beta + e.b * T + e.K * u : e.x0 + e.Q * (t - t0) + D; }
+  // BELOW THE EXTINCTION DEPTH a cell has been there since the clock started: x = x0 + (Q - M) (t - t0) + D_s.
+  double below(const Cell& e) const { return e.Q - lr.met; }   // x' below the extinction depth, but the sheet
+  double x_now(const Cell& e) const { return e.ramp ? beta + e.b * T + e.K * u : e.x0 + below(e) * (t - t0) + D; }
   // what reached the cell since the clock started, beside its storage (m of water): its inflow, what it lacks, the sheet
   double water_in(const Cell& e) const { return e.Q * (t - t0) + D; }
   void start(const double now) { t0 = t = now; D = 0.0; beta = 0.0; u = 1.0; for (Cell& e : cells) e.K = e.x0 - e.b * T; }
@@ -1327,7 +1339,7 @@ struct LakeSheetClock {
     const double sT = s * T;
     for (Cell& e : cells) {
       if (e.ramp) continue;
-      const double x = x_now(e), up = e.Q + s;
+      const double x = x_now(e), up = below(e) + s;
       if (!(up > 0.0) || x + up * dt < xd) continue;
       const double tc = std::max(0.0, (xd - x) / up);        // from t
       const double uc = u * std::exp(-tc / T), bc = sT + (beta - sT) * std::exp(-tc / T);
@@ -1364,7 +1376,7 @@ struct LakeSheetClock {
     for (std::size_t at = 0; at < cells.size(); at++) {      // below: each in full
       const Cell& e = cells[at];
       if (e.ramp) continue;
-      const double up = e.Q + s, kk = (s + e.b) * T;
+      const double up = below(e) + s, kk = (s + e.b) * T;
       if (!(up > 0.0) || !(kk > 0.0)) continue;
       const double when = t + std::max(0.0, (xd - x_now(e)) / up) + T * std::log1p(-xd / kk);
       if (when < best) { best = when; fronts.assign(1, at); }
@@ -2398,7 +2410,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // THE CLOCK STARTS at the end of a sharing out by the old way that leaves the lake covering what its losing cells lack
   // and giving the sheet s to cells with room: those cells are taken from their state now, every other cell of the
   // ground keeps the plan the sharing gave it, and only the next arrival stays written. It needs the line ramp and one
-  // land rate and porosity over the cells with room; otherwise it does not start, and that is counted.
+  // land rate (wtm::land_rate: met part and deficit, D > 0) and porosity over the cells with room; otherwise it does not start, and that is counted.
   const auto sheet_start = [&](const int k, const double s, const double lack, const double gas) {
     if constexpr (!std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
       (void)k; (void)s; (void)lack; (void)gas;
@@ -2410,13 +2422,15 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       if (i < 0) { sheets.emplace_back(); i = static_cast<int>(sheets.size()) - 1; }
       LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
       sc.cells.clear(); sc.fronts.clear(); sc.room.clear();
-      double land = NaN, por = NaN;
-      bool   one = true;
+      double   por = NaN;
+      LandRate lr{NaN, NaN};                                 // wtm::land_rate of the first cell with room: one for all of them
+      bool     one = true;
       group(k, run[k].mg, [&](const std::size_t c) {
         const LakeCellState& cs = open(c);
         if (!LakeEvenSheet::has_room(cs.S, cs.surf)) return;
-        if (sc.cells.empty()) { land = net.land[c]; por = net.porosity[c]; }
-        else if (!(net.land[c] == land && net.porosity[c] == por)) one = false;
+        const LandRate mine = land_rate(net.land[c], net.precip[c]);
+        if (sc.cells.empty()) { lr = mine; por = net.porosity[c]; }
+        else if (!(mine.met == lr.met && mine.deficit == lr.deficit && net.porosity[c] == por)) one = false;
         LakeSheetClock::Cell e;
         e.c = c; e.area = net.area[c]; e.lacks = lake_cell_lacks(net, c, inflow[c]); e.Q = inflow[c] + e.lacks; e.b = 0.0;
         e.x0 = cs.S - cs.surf; e.K = 0.0;
@@ -2424,7 +2438,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         sc.cells.push_back(e);
         sc.room.add(c, net.area[c], cs.S, cs.surf);
       });
-      if (sc.cells.empty() || !one || !(land > 0.0) || !(ramp.extinction_depth > 0.0)) {
+      if (sc.cells.empty() || !one || !(lr.deficit > 0.0) || !(ramp.extinction_depth > 0.0)) {
         sc.cells.clear();
         if (timing) timing->sheet_declined++;
         res.sheet_declined++;
@@ -2432,14 +2446,14 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       }
       const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
       sc.k = k; sc.s = s;
-      sc.T = (surf - dry) / land; sc.xd = dry - surf; sc.land = land; sc.surf = surf; sc.lack = lack; sc.gas = gas;
+      sc.T = (surf - dry) / lr.deficit; sc.xd = dry - surf; sc.lr = lr; sc.surf = surf; sc.lack = lack; sc.gas = gas;
       if (!(sc.T > 0.0)) {                                   // (no ramp to speak of: a porosity of nothing)
         sc.k = -1; sc.cells.clear();
         if (timing) timing->sheet_declined++;
         res.sheet_declined++;
         return;
       }
-      for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - land;
+      for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - lr.at(1.0);   // Q - (M + D)
       sc.start(t);
       // A cell the old sharing planned as not yet full that comes out as arriving now (they differ by rounding): the
       // clock does not start, and the old sharing's plans stand.
