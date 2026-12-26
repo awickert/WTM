@@ -12,6 +12,7 @@
 
 #include "doctest.h"
 #include "evaporation_path.hpp"
+#include "runoff_split.hpp"
 
 #include "et_access_ramp.hpp"
 
@@ -425,17 +426,18 @@ TEST_CASE("deficit ramp: with precipitation, the written path is still the stepp
 }
 
 // ---- THE MET PART IS THE RAIN THAT REACHES THE GROUND (Andy, 2026-12-26: "ET should apply only to what
-// infiltrates"; wtm::precip_reaching_ground) ----
+// infiltrates"; wtm::split_rain under runoff_ratio_of: precipitation) ----
 // A cell below the extinction depth with a runoff ratio r > 0 and L > (1 - r) P: its met part is (1 - r) P, not
 // min(L, P), and on exactly that inflow its path stands still and evaporates it. The model-level check of the same
 // rule, through the model's own call, is tests/met_below_extinction.
 TEST_CASE("deficit ramp: below the extinction depth the met part is (1 - r) P, the rain that reaches the ground") {
   SharpSurface sharp;
   const double P = 0.5, L = 0.4, r = 0.5, por = POR;   // (1 - r) P = 0.25 < L < P
-  const double Pg = wtm::precip_reaching_ground(P, r);
+  const auto   by_rain = wtm::RunoffOf::precipitation;
+  const double Pg = wtm::split_rain(P, L, r, by_rain).met;
   CHECK(Pg == doctest::Approx(0.25).epsilon(1e-15));
-  CHECK(wtm::precip_reaching_ground(P, 0.0) == P);          // no runoff ratio: all of it
-  CHECK(wtm::precip_reaching_ground(-0.1, r) == -0.1);      // no rain: nothing is split off (as build_cell)
+  CHECK(wtm::split_rain(P, L, 0.0, by_rain).met == P);          // no runoff ratio: all of it
+  CHECK(wtm::split_rain(-0.1, L, r, by_rain).met == -0.1);      // no rain: nothing is split off (as build_cell)
   const wtm::LandRate lr = wtm::land_rate(L, Pg);
   CHECK(lr.met == doctest::Approx((1.0 - r) * P).epsilon(1e-15));
   CHECK(lr.met < wtm::land_rate(L, P).met);                 // guard: the raw P would meet more (0.4)
