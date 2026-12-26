@@ -3,7 +3,8 @@
 // can be held against each other on the same raster. The same file builds against either: which one is chosen by what
 // the tree holds. Outside the model: nothing in src/ is changed.
 //
-// The ocean is where the mask is 0, as src/irf.cpp has it; every row has an area of 1 (the tree does not depend on it).
+// The ground as src/irf.cpp reads it: the ocean, where the mask is 0, at 0 m, and a land cell without a value (at or
+// below UNDEF, -1e7, or not a number) at 0 m too. Every row has an area of 1 (the tree does not depend on it).
 // OUTPUT, in <outdir>: cells.tsv and deps.tsv as dh_dump.x writes them, every cell of the raster listed (an ocean cell
 // has label 0); exit_kind, exit_level and leaves_by are 0, and receiver is the cell that flowdirs points to.
 //
@@ -55,8 +56,11 @@ int main(int argc, char** argv) {
   const std::vector<double> area(static_cast<std::size_t>(ny), 1.0);
   rd::Array2D<dh::dh_label_t> label(nx, ny, dh::NO_DEP), final_label(nx, ny, dh::NO_DEP);
   rd::Array2D<rd::flowdir_t>  flowdirs(nx, ny, rd::NO_FLOW);
-  for (std::size_t c = 0; c < topo.size(); c++)
-    if (mask(c) == 0) { label(c) = dh::OCEAN; final_label(c) = dh::OCEAN; }
+  constexpr float UNDEF = -1.0e7f;   // src/irf.cpp:31
+  for (std::size_t c = 0; c < topo.size(); c++) {
+    if (mask(c) == 0) { label(c) = dh::OCEAN; final_label(c) = dh::OCEAN; topo(c) = 0; }
+    else if (!(topo(c) > UNDEF)) topo(c) = 0;
+  }
 #if VENDORED
   const auto deps = wtm::hierarchy_of_raster(topo, area, label, final_label, flowdirs);
 #else
