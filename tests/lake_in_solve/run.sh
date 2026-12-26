@@ -110,7 +110,8 @@ DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
             # $6 runoff ratio (default 0), $7 start (default saturated)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "$(ratio_of_sed "${6:-0}" precipitation)" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "$(ratio_of_sed "${6:-0}" "$( [ "${5:-lake}" = shipped ] && echo surplus || echo precipitation )")" \
+      -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the separate model: surplus)
   if [ "${5:-lake}" = shipped ]; then
     mv "$WORK/$1.yaml" "$WORK/$1.integrated"
     python3 ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
