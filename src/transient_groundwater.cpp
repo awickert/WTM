@@ -4546,7 +4546,7 @@ static PetscErrorCode BvpResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx
   const auto level    = layout.read_own(sc.level);
   const auto R        = layout.read_own(sc.recharge);
   const auto L        = layout.read_own(sc.land_et);
-  const auto P        = layout.read_own(sc.precip);
+  const auto Prain    = layout.read_own(sc.precip);
   const auto residual = layout.write_own(f_vec);
   for (const wtm::LocalCell at : cells.read())
     inv_T[at] = 1.0 / interblockTransmissivity(head[at] - topo[at], 0.0, fdepth[at], ksat[at], sc.smooth_T);
@@ -4560,7 +4560,7 @@ static PetscErrorCode BvpResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx
     const wtm::LocalCell here = layout.local_of(c);
     const auto [net, D0]      = bvp_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
     const double w = head[here] - topo[here];
-    const double E = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], P[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate;
+    const double E = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate;
     const double F = net / face_table.area(c) + E - R[c];
     double       D = D0;
     if (!(D > 0.0)) { D = 1.0 / SECONDS_IN_A_YEAR; guard++; }   // A GUARD: no face conducts. Counted, and said at the end.
@@ -4602,7 +4602,7 @@ static PetscErrorCode BvpJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* c
   const auto level    = layout.read_own(sc.level);
   const auto R        = layout.read_own(sc.recharge);
   const auto L        = layout.read_own(sc.land_et);
-  const auto P        = layout.read_own(sc.precip);
+  const auto Prain    = layout.read_own(sc.precip);
   for (const wtm::LocalCell at : uc.pass_cells.read())
     inv_T[at] = 1.0 / interblockTransmissivity(head[at] - topo[at], 0.0, fdepth[at], ksat[at], sc.smooth_T);
   const auto set_row = [&](const PetscInt row, const PetscInt n, const PetscInt* cols, const PetscScalar* vals) {
@@ -4624,7 +4624,7 @@ static PetscErrorCode BvpJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* c
     const double w   = head[here] - topo[here];
     const double A_j = face_table.area(c);
     const double V   = storedVolume(w, porosity[c]);
-    const wtm::SteadyEvaporation e = wtm::steady_evaporation(V, L[c], P[c], porosity[c], wtm::LineRamp{sc.d_ext});
+    const wtm::SteadyEvaporation e = wtm::steady_evaporation(V, L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext});
     const double F = net / A_j + e.rate - R[c];
     const double D = (D0 > 0.0) ? D0 : 1.0 / SECONDS_IN_A_YEAR;
     if (w >= F / D) { set_row(row, 1, &row, &one); continue; }   // the pin branch wins: pinned at its ground
@@ -4853,7 +4853,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
     const auto porosity = layout.read_own(uc.porosity_vec);
     const auto R        = layout.read_own(sc.recharge);
     const auto L        = layout.read_own(sc.land_et);
-    const auto P        = layout.read_own(sc.precip);
+    const auto Prain    = layout.read_own(sc.precip);
     const auto seep_out = layout.write_own(seepage);
     const auto lake_out = layout.write_own(lake_exchange);
     for (int n = 0; n < layout.own(); n++) {
@@ -4870,7 +4870,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
       if (sc.state[k] == 3) { b[4] += net; lake_out[c] = net * SECONDS_IN_A_YEAR; continue; }
       const double w = head[here] - topo[here];
       b[0] += R[c] * A;
-      b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], P[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
+      b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
       b[3] += net;
       if (sc.state[k] == 2) {
         b[2] += std::max(0.0, -sc.F[k]) * A;
