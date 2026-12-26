@@ -25,7 +25,8 @@ ROOT="${ROOT:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_outlet}/$SLURM_JOB_ID"
 RANKS="${RANKS:-$SLURM_NTASKS}"
 source "$ROOT/scripts/msi_env.sh" test
-source "$ROOT/benchmark/minneopa/step_path.sh"
+TOOLS="${TOOLS:-$ROOT}"   # a tree holding benchmark/minneopa/step_path.sh (2026-12-26 on), if ROOT is older
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 INPUTS="${INPUTS:-inputs_3600_basin_outlet}"

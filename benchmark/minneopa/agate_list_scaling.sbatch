@@ -23,7 +23,8 @@ BIND=${BIND:-cores}
 TREE="${TREE:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_list_scaling}/$SLURM_JOB_ID"
 source "$TREE/scripts/msi_env.sh" test
-source "$TREE/benchmark/minneopa/step_path.sh"
+TOOLS="${TOOLS:-$TREE}"   # a tree holding benchmark/minneopa/step_path.sh (2026-12-26 on), if TREE is older
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 IN=$TREE/benchmark/minneopa/inputs_3600_basin

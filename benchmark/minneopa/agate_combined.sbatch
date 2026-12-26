@@ -12,7 +12,8 @@
 # (false, section 86). NEW must be a tree before 2026-12-26, when the key was removed (a later tree refuses it by name). The same owner maps for all, made by NEW's partition tool. Section 79's config, rule on, saturated
 # start to equilibrium. At 64 and then 16 ranks, in the order old, new_with, new_without, new_with, old; the final water
 # tables of each arm are compared with old's on land.
-#     sbatch --export=ALL,OLD=<old tree>,NEW=<new tree>,RUNS=<folder> benchmark/minneopa/agate_combined.sbatch
+#     sbatch --export=ALL,OLD=<old tree>,NEW=<new tree>,TOOLS=<tree with step_path.sh>,RUNS=<folder> \
+#         benchmark/minneopa/agate_combined.sbatch
 # STEP: the step path, new (the default: 60 days, grow 2, error_tol 0.5 stated) or old (20 days, grow 1.5, error_tol 1.0, for
 # comparisons with sections before 95); step_path.sh, and the header line says which.
 set -uo pipefail
@@ -23,7 +24,8 @@ OLD="${OLD:?the tree at 2025acdd, built}"
 NEW="${NEW:?the tree to measure, built}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$NEW/scripts/msi_env.sh" test
-source "$NEW/benchmark/minneopa/step_path.sh"
+TOOLS="${TOOLS:-$NEW}"   # a tree holding benchmark/minneopa/step_path.sh (2026-12-26 on); NEW, from before the key went, has none
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 IN=$NEW/benchmark/minneopa/inputs_3600_basin

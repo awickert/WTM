@@ -22,7 +22,7 @@ RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 INPUTS=${INPUTS:-inputs_3600_dem_outlet}
 IN=$TOOLS/benchmark/minneopa/$INPUTS
 source "$TOOLS/scripts/msi_env.sh" test
-source "$TOOLS/benchmark/minneopa/step_path.sh"
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 if [ "$STEP" = old ]; then
     TOTALS=${TOTALS:-1728000 8208000 195840000}     # about 1, 3 and 10 steps of 20 days growing by 1.5
 else

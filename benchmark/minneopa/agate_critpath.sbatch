@@ -39,7 +39,7 @@ TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, s
 UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (EFSMUNIT lines, UNITWORK before 2026-12-26); the cut, sland and swork arms need it
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TOOLS/scripts/msi_env.sh" test
-source "$TOOLS/benchmark/minneopa/step_path.sh"
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 # REFDIR: a folder holding the REF run's rasters, linked here so that every run is compared with that one run
