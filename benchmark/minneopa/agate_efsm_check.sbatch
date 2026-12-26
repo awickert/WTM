@@ -46,11 +46,15 @@ for w in base new; do
     echo "EFSM $w unit_tests exit $code: $(grep -a 'n=\|PASSED\|FAILED' "$RUNS/unit_tests_$w.log" | head -8 | tr '\n' ' ' | cut -c1-400)"
 done
 ( cd "$NEW" && python3 benchmark/minneopa/margin_frozen_check.py 2>&1 ) | sed 's/^/EFSM frozen walk: /'
+# each suite on BASE and on NEW: a check that fails on both is not the rename's; the FAIL lines of each are printed
 for s in "$NEW"/tests/lake_in_solve*/; do
     s=$(basename "$s"); [ -f "$NEW/tests/$s/run.sh" ] || continue
-    t0=$SECONDS
-    ( cd "$NEW/tests" && "./$s/run.sh" "$NEW/build/wtm.x" > "$RUNS/suite_$s.log" 2>&1 ); code=$?
-    echo "EFSM suite $s exit $code ($((SECONDS - t0)) s); $(grep -aiE 'PASS|FAIL' "$RUNS/suite_$s.log" | tail -1 | cut -c1-200)"
+    for w in base new; do
+        [ $w = base ] && tree=$BASE || tree=$NEW
+        t0=$SECONDS
+        ( cd "$tree/tests" && "./$s/run.sh" "$tree/build/wtm.x" > "$RUNS/suite_${s}_$w.log" 2>&1 ); code=$?
+        echo "EFSM suite $s $w exit $code ($((SECONDS - t0)) s); failing checks: $(grep -aE '^ *FAIL +[A-Z]' "$RUNS/suite_${s}_$w.log" | awk '{print $2}' | sort | tr '\n' ' ')"
+    done
 done
 
 # (b) BASE and NEW, one config, every raster byte for byte
