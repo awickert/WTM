@@ -1108,8 +1108,10 @@ class LakeCells {
     if (stamp_[c] != call_) { stamp_[c] = call_; opened_.push_back(c); make(st_[c]); }
     return st_[c];
   }
-  // The cell's state if this call has made it, and nothing otherwise (to read, never to make).
+  // The cell's state if this call has made it, and nothing otherwise (to read, never to make; the second, for the
+  // end's finish, lake_end_finish, which adds to a made cell's evaporation).
   const LakeCellState* made(const std::size_t c) const { return stamp_[c] == call_ ? &st_[c] : nullptr; }
+  LakeCellState*       made(const std::size_t c) { return stamp_[c] == call_ ? &st_[c] : nullptr; }
   // The cells this call has made, in the order it made them.
   const std::vector<std::size_t>& opened() const { return opened_; }
   // For unit cases and the identity check: not-a-number in every state, and 2 in each flag, sized for `ncell`.
@@ -1126,6 +1128,61 @@ class LakeCells {
   std::vector<std::size_t>   opened_;
   std::uint32_t              call_ = 0;
 };
+
+// WHAT A CELL UNDER A LAKE EVAPORATES, A UNIT OF AREA AND OF TIME: as open water, or as land on ground at the lake's
+// sill (the one ground the level never rises above: no water stands on it). One definition, for the extended FSM's
+// rates and for what its cells under water are given (came_out, and the end's finish, lake_end_finish).
+inline double lake_over_rate(const ExtendedFsm& net, const int k, const std::size_t c) {
+  return net.z[c] >= net.nodes[k].sill - net.tie ? net.land[c] : net.open[c];
+}
+
+// WHAT THE END OF A CALL LEAVES TO ITS FINISH (2026-12-26). The end of a call answers for every cell a lake reached:
+// its stored water, its lake, what it evaporated and what it shed. The residual reads only the first two. What a cell
+// under water evaporated is the lake's time over its ground times its rate, added to the cell at the end (came_out),
+// one cell at a time: on the DEM watershed at one rank about 30 of the residual's 439 s (benchmark/minneopa, job
+// 11227006), at every evaluation, while what it gives is read only after a solve (the stage's evaporation and
+// shedding, and the books). So the end keeps what those adds are made from, and the FINISH makes them, once, when
+// the answer is read (lake_end_finish): for each lake that stands at the end, in the end's order, the time each of
+// its grounds under water has been under (`time_under`, from `under0`) and the share of what it sent to the ocean
+// that each of its cells under water sheds (`share`), and the lakes with nothing under water that sent to the
+// ocean (`sent_off_dry`, on their first cell). The finish adds to the same cells' states (LakeCells, kept until the
+// next call begins) in the same order, so the answer is the one the end made before, to the last bit.
+// `on`: the call's end has not been finished.
+struct LakeEndPending {
+  struct Lake { int k; std::size_t mg, wet_end, under0; double share; };
+  bool                                        on = false;
+  std::vector<Lake>                           lakes;
+  std::vector<double>                         time_under;
+  std::vector<std::pair<std::size_t, double>> sent_off_dry;
+  void begin() { on = true; lakes.clear(); time_under.clear(); sent_off_dry.clear(); }
+};
+// THE FINISH: what the cells a call made evaporated and shed, into `evaporated` and `shed` (one entry a cell of the
+// network): its cells under water from the kept times (each cell lies in the grounds of exactly one lake that stands),
+// and the cells it made that are not under water from their states. Every other cell's answer is its own (lake_hand).
+// It finishes once: then `on` is false and a second call does nothing (and says so: false).
+inline bool lake_end_finish(const ExtendedFsm& net, LakeCells& cells, LakeEndPending& end, std::vector<double>& evaporated, std::vector<double>& shed) {
+  if (!end.on) return false;
+  for (const LakeEndPending::Lake& L : end.lakes) {
+    const LakeNode& nd = net.nodes[static_cast<std::size_t>(L.k)];
+    const auto&     cl = nd.cells;
+    for (std::size_t g = 0; g < L.mg; g++) {
+      const double time_under = end.time_under[L.under0 + g];
+      if (time_under > 0.0)
+        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) cells.made(cl[q])->E += lake_over_rate(net, L.k, cl[q]) * time_under;
+    }
+    for (std::size_t q = 0; q < L.wet_end; q++) { evaporated[cl[q]] = cells.made(cl[q])->E; shed[cl[q]] = L.share; }
+  }
+  for (const std::size_t c : cells.opened()) {
+    const LakeCellState& cs = *cells.made(c);
+    if (cs.wet) continue;                                    // (its lake's, above)
+    const LakeCellAnswer a = cs.held ? LakeCellAnswer{cs.S, cs.E} : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E);
+    double shed_c = 0.0;
+    for (const auto& s : end.sent_off_dry) if (s.first == c) shed_c += s.second;   // (a lake's first cell is not under water when nothing of it is: cells have area)
+    evaporated[c] = a.evaporated; shed[c] = shed_c;
+  }
+  end.on = false;
+  return true;
+}
 
 // THE EXTENDED FSM'S ARRAYS, KEPT FROM ONE CALL TO THE NEXT (2026-12-23). A call works on its cells (LakeCells) and two
 // arrays with one entry a cell in LakeShedding, on three with one entry a GROUND of every node (a cell is a
@@ -1155,6 +1212,12 @@ struct ExtendedFsmSpace {
   std::vector<double> ground_in, under_water, under_since;        // per ground of every node
   std::vector<double> stored_end, evaporated, shed_out;           // the result's, between two calls
   std::vector<int>    lake;
+  // THE END'S FINISH, LEFT TO THE CALLER (2026-12-26; LakeEndPending). With `defer_end` set, a call answers for its
+  // cells' stored water and lakes, and leaves what the cells a lake reached evaporated and shed to the finish, which
+  // the caller makes when it reads them (extended_fsm_finish), on the arrays it handed back (take_back). Without it a
+  // call finishes at its end, as always. `end`: what the last call left to its finish.
+  bool                defer_end = false;
+  LakeEndPending      end;
   void take_back(ExtendedFsmResult& r) {
     stored_end = std::move(r.stored_end); evaporated = std::move(r.evaporated); shed_out = std::move(r.shed); lake = std::move(r.lake);
   }
@@ -1332,9 +1395,9 @@ inline void lake_hand(const ExtendedFsm& net, const std::vector<double>& stored0
   if (timing) timing->part[ExtendedFsmTiming::START] += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 // WHAT A CALL HANDS BACK: the lakes, the counts, and the answer of every cell the call made (which a lake reached):
-// its stored water at the end, what it evaporated and shed, and the name of the lake it is under (-1: none). Every
-// other cell keeps its own answer (lake_hand). `trace`: each node as the call left it, with WTM_TRACE_SPLIT only.
-struct LakeCellAnswerAt { std::size_t cell; double stored_end, evaporated, shed; int lake; };
+// its stored water at the end and the name of the lake it is under (-1: none); what it evaporated and shed is left
+// to the end's finish (LakeEndPending). Every other cell keeps its own answer (lake_hand). `trace`: each node as the call left it, with WTM_TRACE_SPLIT only.
+struct LakeCellAnswerAt { std::size_t cell; double stored_end; int lake; };   // (what it evaporated and shed: LakeEndPending)
 struct LakeAnswer {
   std::vector<LakeCellAnswerAt> cells;
   std::vector<Lake>             lakes;
@@ -1375,6 +1438,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // or written before it is read.
   LakeCells& cells = sp.cells;                             // no cell is made yet (LakeCells, below)
   cells.begin(ncell);
+  sp.end.begin();                                          // nothing is left to the finish of an earlier call (LakeEndPending)
   LakeAnswer res;
   // A CELL A LAKE REACHES (ExtendedFsmTiming::reached): noted wherever the extended FSM makes a cell's state differ from
   // its plain own path. Nothing without `timing`, and it changes no answer with it.
@@ -1475,9 +1539,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // by the model's rule (open water where water stands, land elsewhere) it evaporates as land.
   // (With the open-water rate there, 50 sill cells on Corsica added 3.4e+08 m^3 in 100 years,
   // 2 % of all evaporation: benchmark/marginal_lake_evaporation/path_in_solve/results_corsica_sill.txt.)
-  const auto over_rate = [&](const int k, const std::size_t c) {
-    return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
-  };
+  const auto over_rate = [&](const int k, const std::size_t c) { return lake_over_rate(net, k, c); };
   const auto standing = [&](const std::size_t c, const double h) {
     return h > net.z[c] ? h - net.z[c] : 0.0;               // the plain rule: the depth standing on the cell
   };
@@ -1629,14 +1691,20 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
   under_since.resize(grounds_in_all);                      // (not filled: ExtendedFsmSpace)
   const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
-  const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
+  // The ground's part (the lake's own total; its clock), and the time it was under. At the end of the call the cells'
+  // part is left to the finish (LakeEndPending, lake_end_finish), which adds what came_out adds here.
+  const auto came_out_ground = [&](const int k, const std::size_t g) {
     const double time_under = clock[k] - under_since[first_ground[k] + g];
     if (time_under > 0.0) {
-      group(k, g, [&](const std::size_t c) { reach(c); open(c).E += over_rate(k, c) * time_under; });
       const LakeNode& nd = net.nodes[k];
       lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
     }
     under_since[first_ground[k] + g] = clock[k];
+    return time_under;
+  };
+  const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
+    const double time_under = came_out_ground(k, g);
+    if (time_under > 0.0) group(k, g, [&](const std::size_t c) { reach(c); open(c).E += over_rate(k, c) * time_under; });
   };
   std::vector<std::size_t>* settle_log = nullptr;   // the standing-water phase notes the cells it brings up to date
   // Bring a dry cell to now; true up what it shed. THE ONE PLACE A CELL IS BROUGHT TO NOW, whatever it was doing: a
@@ -3173,12 +3241,16 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // ends as its state says (held at its ground, or on its plan). That the cells under water are those first
   // grounds is counted, not assumed in silence: a cell under water outside them, or one of them not under water,
   // is counted in res.outside_prefix, and said at the end of the call.
+  // WHAT THE CELLS A LAKE REACHED EVAPORATED AND SHED IS LEFT TO THE FINISH (2026-12-26; LakeEndPending): the end keeps
+  // each standing lake's times under water and its share of what it sent to the ocean, and lake_end_finish adds them
+  // to the cells, when the answer is read.
+  LakeEndPending& end = sp.end;                            // (begun with the call)
   long wet_in_prefix = 0, dry_in_prefix = 0;
-  std::vector<std::pair<std::size_t, double>> sent_off_dry;   // a lake with nothing under water: what it sent to the ocean, on its first cell
   for (int k = 0; k < nn; k++) {
     if (!run[k].active) continue;
     Run& r = run[k];
-    for (std::size_t g = 0; g < r.mg; g++) came_out(k, g);
+    const std::size_t under0 = end.time_under.size();
+    for (std::size_t g = 0; g < r.mg; g++) end.time_under.push_back(came_out_ground(k, g));
     const auto& cl = net.nodes[k].cells;
     double h = NaN, awet = 0.0;
     if (r.mg > 0) {
@@ -3194,8 +3266,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       if (cs.wet) wet_in_prefix++; else dry_in_prefix++;
       reach(c);
       if (timing) timing->wet_cells++;
-      res.cells.push_back({c, cs.surf + standing(c, h), cs.E, awet > 0.0 ? r.to_ocean / awet : 0.0, net.nodes[k].deepest_leaf});   // (the lake's name)
+      res.cells.push_back({c, cs.surf + standing(c, h), net.nodes[k].deepest_leaf});   // (the lake's name)
     }
+    end.lakes.push_back({k, r.mg, wet_end, under0, awet > 0.0 ? r.to_ocean / awet : 0.0});
     if (r.mg > 0) {                                          // the lake, as one object (its cells' tags: above)
       const LakeNode& nd = net.nodes[k];
       Lake lake;
@@ -3206,17 +3279,14 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     }
     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) {
       reach(cl.front()); (void)open(cl.front());
-      sent_off_dry.push_back({cl.front(), r.to_ocean / net.area[cl.front()]});
+      end.sent_off_dry.push_back({cl.front(), r.to_ocean / net.area[cl.front()]});
     }
   }
   for (const std::size_t c : cells.opened()) {
     const LakeCellState& cs = *cells.made(c);
     if (cs.wet) continue;                                    // (its lake's, above)
     if (cs.held) reach(c);
-    const LakeCellAnswer a = cs.held ? LakeCellAnswer{cs.S, cs.E} : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E);
-    double shed_c = 0.0;
-    for (const auto& s : sent_off_dry) if (s.first == c) shed_c += s.second;   // (a lake's first cell is not under water when nothing of it is: cells have area)
-    res.cells.push_back({c, a.stored_end, a.evaporated, shed_c, -1});
+    res.cells.push_back({c, cs.held ? cs.S : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E).stored_end, -1});
   }
   // (every cell of a lake's first grounds is made by now; a cell under the standing water taken up that is still
   // not made is under water outside them)
@@ -3256,7 +3326,11 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   LakeHanded handed;
   lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
   LakeAnswer a = extended_fsm_events(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
-  for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.evaporated[e.cell] = e.evaporated; res.shed[e.cell] = e.shed; res.lake[e.cell] = e.lake; }
+  for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.lake[e.cell] = e.lake; }
+  // What the cells a lake reached evaporated and shed: made now, or left to the caller's finish (defer_end). The
+  // instruments below print every cell's evaporation and shedding, so with one of them on the call finishes now (the
+  // caller's finish then has nothing left to do, and the numbers are the same).
+  if (!sp.defer_end || lake_ledger_trace_on() || lake_split_trace_on()) lake_end_finish(net, sp.cells, sp.end, res.evaporated, res.shed);
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
   res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix;
@@ -3331,7 +3405,11 @@ struct ExtendedFsmBeside {
     long f1 = 0, standing_unlike = 0, taken = 0;              // F1; cells kept by a flag they do not fit; calls that took the standing lakes up
     long cells = 0, opened = 0, wet = 0;                      // the cells of the networks run, made, and under water at the end, summed over the calls
     long units_held = 0, units_differ = 0;                    // turns of the units' order held against the scan, and those that differ
+    long finishes = 0, finish_differ = 0;                     // a caller's finishes held against its last call's answer, and those that differ
   } n;
+  // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
+  // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
+  std::map<const ExtendedFsmSpace*, std::pair<std::vector<double>, std::vector<double>>> finish_want;
   all_cells::ExtendedFsmSpace                                    old_space;   // the frozen extended FSM's arrays
   std::map<const LakeStandingMemo*, all_cells::LakeStandingMemo> old_memos;   // its standing lakes, one for each memo of a caller
   void from_environment() {
@@ -3351,11 +3429,11 @@ struct ExtendedFsmBeside {
                  "lakes %ld, counts %ld, sends %ld, standing lakes taken %ld | cells not made whose answer is not their own %ld, cells changed but "
                  "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells run %ld, made %ld "
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
-                 "the scan %ld, that differ %ld\n",
+                 "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
-                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ);
+                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3439,6 +3517,19 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   ExtendedFsmResult r = extended_fsm_margin(net, stored0, inflow, tau, ramp, own, direct, together, recording ? &*recording : nullptr, memo,
                                           timing, check, &sp);
   const long        units_differ = B.n.units_differ - units_differ0;   // turns at which the ready units' heap and the scan took different units
+  // A call whose finish is left to the caller (defer_end): its answer finished now, on copies of what the finish works
+  // on, is the answer compared here, and is kept, so that the caller's own finish, made later, can be held against it.
+  std::vector<double> evaporated_now, shed_now;
+  const bool          deferred = sp.end.on;
+  if (deferred) {
+    LakeCells      cells_now = sp.cells;
+    LakeEndPending end_now   = sp.end;
+    evaporated_now = r.evaporated; shed_now = r.shed;
+    lake_end_finish(net, cells_now, end_now, evaporated_now, shed_now);
+    B.finish_want[&sp] = {evaporated_now, shed_now};
+  }
+  const std::vector<double>& r_evaporated = deferred ? evaporated_now : r.evaporated;
+  const std::vector<double>& r_shed       = deferred ? shed_now : r.shed;
   // the frozen extended FSM: what came in is handed to it again; what it hands out is held against what the call did
   const int          far_levels = pipe ? pipe->levels() : 0;
   int                call = 0;
@@ -3461,12 +3552,12 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   if (call != far_levels) sends_differ++;
   // the comparison
   long cells_differ = 0;
-  const bool sized = r.stored_end.size() == o.stored_end.size() && r.evaporated.size() == o.evaporated.size() && r.shed.size() == o.shed.size() &&
+  const bool sized = r.stored_end.size() == o.stored_end.size() && r_evaporated.size() == o.evaporated.size() && r_shed.size() == o.shed.size() &&
                      r.lake.size() == o.lake.size();
   if (!sized) cells_differ = static_cast<long>(net.z.size()) + 1;
   else
     for (std::size_t c = 0; c < r.stored_end.size(); c++)
-      if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r.evaporated[c], o.evaporated[c]) || !lake_same_bits(r.shed[c], o.shed[c]) ||
+      if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
           r.lake[c] != o.lake[c]) cells_differ++;
   bool lakes_same = r.lakes.size() == o.lakes.size();
   for (std::size_t i = 0; lakes_same && i < r.lakes.size(); i++) {
@@ -3491,7 +3582,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   for (std::size_t c = 0; c < ncell && sized; c++) {
     if (r.lake[c] >= 0) wet++;
     if (made[c] || net.leaf_of[c] < 0) continue;
-    if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r.evaporated[c], o.evaporated[c]) || !lake_same_bits(r.shed[c], o.shed[c]) ||
+    if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
         r.lake[c] != o.lake[c]) own_differ++;
     if (!old_sized) { changed_unmade++; continue; }
     LakeCellPlanned      pl;
@@ -3527,6 +3618,27 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     std::fprintf(stderr, "%s\n", what);
   }
   return r;
+}
+
+// THE CALLER'S FINISH (2026-12-26; LakeEndPending): what the cells its last call made evaporated and shed, into the
+// result's arrays it handed back to `sp` (ExtendedFsmSpace::take_back): sp.evaporated and sp.shed_out. Made after a
+// solve, before anything reads them, on the state the last call left. With the identity check on, held against that
+// call's answer as it finished at once, to the last bit (`finishes`, `finish_differ`). True if it finished now.
+inline bool extended_fsm_finish(const ExtendedFsm& net, ExtendedFsmSpace& sp) {
+  if (!lake_end_finish(net, sp.cells, sp.end, sp.evaporated, sp.shed_out)) return false;
+  ExtendedFsmBeside& B = extended_fsm_beside();
+  if (!B.on) return true;
+  const auto want = B.finish_want.find(&sp);
+  const bool same = want != B.finish_want.end() && lake_same_bits(sp.evaporated, want->second.first) && lake_same_bits(sp.shed_out, want->second.second);
+  B.n.finishes++;
+  if (!same) {
+    B.n.finish_differ++;
+    const char* what = "EXTENDED FSM BESIDE: a caller's finish DIFFERS from its last call's answer finished at once (what the cells evaporated and shed)";
+    if (B.strict) throw std::logic_error(what);
+    std::fprintf(stderr, "%s\n", what);
+  }
+  if (B.log) std::fprintf(B.log, "finish %ld same %d\n", B.n.finishes, same ? 1 : 0);
+  return true;
 }
 
 // THE LAKES OF A LANDSCAPE THROUGH ONE STAGE (extended_fsm_margin: lake_hand, the extended FSM, every cell's answer),

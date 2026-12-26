@@ -15,6 +15,7 @@
 #include "extended_fsm_from_hierarchy.hpp"
 #include "extended_fsm_parts.hpp"
 #include "extended_fsm_one_lake.hpp"
+#include "left_to_finish.hpp"
 #include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"
 
@@ -2700,6 +2701,65 @@ TEST_CASE("lake network: the units are run in the order of the scan, from a heap
     b.on = was;
     CHECK(p.asked == static_cast<long>(N));                // once a unit, at the start of the call
   }
+}
+
+TEST_CASE("lake network: what the cells a lake reached evaporated and shed, left to the caller's finish, is what the call finished at once gives") {
+  // THE END'S FINISH (wtm::LakeEndPending, 2026-12-26). The model reads what the cells a lake reached evaporated and
+  // shed only after a solve, so its calls leave that to a finish (ExtendedFsmSpace::defer_end, extended_fsm_finish),
+  // made once on the state the last call left. A call so made answers for the stored water and the lakes at once, and
+  // the finish gives every cell's evaporation and shedding as a call that finishes at its end gives them, to the last
+  // bit; and it finishes once. Held over the cases of the identity check: merges and splits, standing lakes kept from
+  // the call before, and units run one after another. (The identity check, on in every case of this file, also holds
+  // each such call finished at once on copies against the frozen extended FSM, and the finish against that.)
+  Sharp sharp;
+  long calls = 0, left = 0;
+  const auto held = [&](const wtm::ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau,
+                        wtm::LakeStandingMemo* memo_at_once, wtm::LakeStandingMemo* memo_left) {
+    const wtm::ExtendedFsmResult at_once = wtm::extended_fsm_stage(net, stored0, inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, memo_at_once);
+    wtm::ExtendedFsmSpace sp;
+    sp.defer_end = true;
+    wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(net, stored0, inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, memo_left, nullptr, nullptr, &sp);
+    CHECK(sp.end.on);
+    CHECK(wtm::lake_same_bits(r.stored_end, at_once.stored_end));
+    CHECK(r.lake == at_once.lake);
+    left += !(wtm::lake_same_bits(r.evaporated, at_once.evaporated) && wtm::lake_same_bits(r.shed, at_once.shed));
+    sp.take_back(r);
+    CHECK(wtm::extended_fsm_finish(net, sp));
+    CHECK_FALSE(sp.end.on);
+    CHECK(wtm::lake_same_bits(sp.evaporated, at_once.evaporated));
+    CHECK(wtm::lake_same_bits(sp.shed_out, at_once.shed));
+    CHECK_FALSE(wtm::extended_fsm_finish(net, sp));      // once
+    calls++;
+  };
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (int k = 0; k <= 20; k += 4) {
+        const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.2 * k, k % 2 ? 0.7 : -0.6);
+        held(w.net, w.stored0, w.inflow, 5.0, nullptr, nullptr);
+        wtm::LakeStandingMemo memo_at_once, memo_left;     // the standing lakes kept, and taken up by the second call
+        for (const double q : {0.3, 1.1}) {
+          std::vector<double> inflow = w.inflow;
+          for (double& v : inflow) v *= q;
+          held(w.net, w.stored0, inflow, 1.0, &memo_at_once, &memo_left);
+        }
+        CHECK(memo_left.taken == 1);
+      }
+  for (const double q01 : {0.3, 2.6, 4.0}) {
+    const Chain w = chain_of_units(q01, 3.0, 2.2, 0.6, 6.8);
+    held(w.net, w.stored0, w.inflow, 4.0, nullptr, nullptr);
+  }
+  CHECK(calls > 50);
+  CHECK(left > 0);                                         // (a guard: the calls left something to the finish)
+}
+
+TEST_CASE("lake fields left to the finish: a read after an evaluation and before the finish throws") {
+  wtm::LeftToFinish f;
+  CHECK_NOTHROW(f.read("before any evaluation"));
+  f.left();
+  CHECK(f.is_left());
+  CHECK_THROWS_AS(f.read("between an evaluation and the finish"), std::logic_error);
+  f.done();
+  CHECK_NOTHROW(f.read("after the finish"));
 }
 
 TEST_CASE("lake network: the margin version is the extended FSM of every cell, to the last bit, at every call of these cases") {

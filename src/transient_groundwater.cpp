@@ -52,6 +52,7 @@ static PetscErrorCode FormRHS(AppCtx*, Vec);
 static PetscErrorCode FormInitialGuess(AppCtx*, Vec);
 static PetscErrorCode FormFunctionLocal(SNES, Vec, Vec, void*);
 static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
+static void           finish_lake_fields(AppCtx& uc);      // defined beside FormFunctionLocal
 
 // THE FIRST STAGE STARTS FROM A LINE THROUGH THE STARTS OF THE LAST TWO STEPS (2026-12-21).
 //
@@ -1523,6 +1524,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     user_context.dtc_trial_stopped = false;   // set by VolumeStepConverged if the trial stops this solve
     SNESSolve(user_context.snes, rhs, user_context.x);
     timing.in_snes = false;
+    finish_lake_fields(user_context);   // what the lake cells evaporated and shed, at the solve's last evaluation
     if (timing.on) {
       PetscInt n = 0;
       SNESGetIterationNumber(user_context.snes, &n);
@@ -2201,9 +2203,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       if (g_active_set) {
         if (!user_context.tr_exfil_stage1) VecDuplicate(user_context.x, &user_context.tr_exfil_stage1);
         if (!user_context.tr_fwork) VecDuplicate(user_context.x, &user_context.tr_fwork);
-        if (!evaluated_at_accepted(user_context))
+        if (!evaluated_at_accepted(user_context)) {
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
+          finish_lake_fields(user_context);
+        }
         ledger_stage_trace(user_context, 1);   // WTM_LEDGER_TRACE only
+        user_context.lake_fields.read("stage 1's exfiltration and evaporation, taken for stage 2");
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // model: integrated: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
@@ -2233,9 +2238,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       if (g_active_set) {
         // E2 at the accepted w^{n+1}, then combine into the STEP multiplier the commit block transfers to
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.
-        if (!evaluated_at_accepted(user_context))
+        if (!evaluated_at_accepted(user_context)) {
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
+          finish_lake_fields(user_context);
+        }
         ledger_stage_trace(user_context, 2);   // WTM_LEDGER_TRACE only
+        user_context.lake_fields.read("the step's exfiltration, stage 2's and stage 1's");
         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
         user_context.link_stage[1] = user_context.link_eval;   // stage 2's water across rank links, at w^{n+1}
       }
@@ -2710,6 +2718,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       (over_boundary && over_boundary[c] != 0.0 ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) += depth * face_table.area(c);
     };
     // -wtm_active_set: captured exfiltration depth from the converged residual eval
+    user_context.lake_fields.read("the step's books (exfiltration and evaporation along the path)");
     const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
     // model: integrated: which cells the lake path answered for
     const auto lake_target = g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec
@@ -3356,6 +3365,54 @@ static bool evaluated_at_accepted(AppCtx& uc) {
   return all != 0;
 }
 
+// What the residual keeps from one evaluation to the next for the lakes, this rank's: the standing lakes
+// (wtm::LakeStandingMemo), and the extended FSM's arrays (wtm::ExtendedFsmSpace), which also hold what the last call
+// left to its finish (finish_lake_fields).
+static wtm::LakeStandingMemo& standing_lakes_of_run() {
+  static wtm::LakeStandingMemo standing;
+  return standing;
+}
+static wtm::ExtendedFsmSpace& efsm_space_of_run() {
+  static wtm::ExtendedFsmSpace space;
+  return space;
+}
+
+// WHAT THE LAKE CELLS EVAPORATED AND SHED, FINISHED ONCE A SOLVE (2026-12-26). The extended FSM answers at every
+// evaluation for its cells' stored water, which the residual reads, and leaves what the cells a lake reached
+// evaporated and shed to its finish (wtm::LakeEndPending): those are read only after a solve (stage 1's evaporation
+// and exfiltration taken for stage 2, and the step's books). This is that finish, made after every SNESSolve and
+// after every evaluation made outside one, before anything reads them: it completes the last call's answer on the
+// state that call left (wtm::extended_fsm_finish), takes it to the model's fields (lake_evap_vec, lake_shed_vec), and
+// writes the lake cells' evaporation along the path and exfiltration from them, as the residual wrote them at every
+// evaluation until this finish. The same numbers as the last evaluation made them, to the last bit. A reader that
+// comes after an evaluation and before this finish throws (AppCtx::lake_fields). Nothing to do when no evaluation
+// has left anything.
+static void finish_lake_fields(AppCtx& uc) {
+  if (!uc.lake_fields.is_left()) return;
+  const double               t0     = MPI_Wtime();
+  const wtm::Layout&         layout = *uc.layout;
+  const wtm::ExtendedFsmParts& parts = *uc.extended_fsm_parts;
+  wtm::ExtendedFsmSpace&     sp     = efsm_space_of_run();
+  wtm::extended_fsm_finish(parts.local, sp);
+  parts.from_local(sp.evaporated, uc.lake_evap_vec, 0.0);
+  parts.from_local(sp.shed_out, uc.lake_shed_vec, 0.0);
+  {
+    const auto target       = layout.read_own(uc.lake_target_vec);
+    const auto lake_evap    = layout.read_own(uc.lake_evap_vec);
+    const auto shed         = layout.read_own(uc.lake_shed_vec);
+    const auto evap_path    = layout.write_own(uc.evap_path_vec);
+    const auto exfiltration = g_active_set ? layout.write_own(uc.exfiltration_vec) : wtm::OwnView<double>();
+    for (const wtm::OwnCell c : uc.pass_cells.computed()) {
+      if (!extended_fsm_follows(target[c])) continue;
+      evap_path[c] = lake_evap[c];
+      if (exfiltration) exfiltration[c] = shed[c];
+    }
+  }
+  uc.lake_fields.done();
+  uc.lake_finishes++;
+  uc.rank_time_lake_finish += MPI_Wtime() - t0;
+}
+
 static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx) {
   AppCtx*            user_context = static_cast<AppCtx*>(ctx);
   const wtm::Layout& layout       = *user_context->layout;
@@ -3766,9 +3823,11 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       }
       // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
       // as long as the starting water of its lake cells and the network are the same.
-      static wtm::LakeStandingMemo standing;
-      // And so are the extended FSM's arrays (wtm::ExtendedFsmSpace): made once, filled again at every call.
-      static wtm::ExtendedFsmSpace efsm_space;
+      wtm::LakeStandingMemo& standing = standing_lakes_of_run();
+      // And so are the extended FSM's arrays (wtm::ExtendedFsmSpace): made once, filled again at every call. What the
+      // cells a lake reached evaporated and shed is left to the finish after the solve (finish_lake_fields).
+      wtm::ExtendedFsmSpace& efsm_space = efsm_space_of_run();
+      efsm_space.defer_end = true;
       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the extended FSM hands a unit's
       // records to the pipe, received as it takes them as its feeds. A record the pipe has no link for, or one that
       // came after the extended FSM ran on the unit it was for, is REFUSED: counted in this evaluation's tally and in the run's,
@@ -3788,16 +3847,13 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
       user_context->lake_dropped += r.dropped;
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
-      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
-      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
-      efsm_space.take_back(r);                              // the result's arrays, for the next call
+      efsm_space.take_back(r);                              // the result's arrays, for the finish and the next call
+      user_context->lake_fields.left();                     // what the lake cells evaporated and shed: finish_lake_fields
       rank_t_tail = MPI_Wtime();
       user_context->rank_time_lake_out += rank_t_tail - rank_t_out;
     }
     {
       const auto target    = layout.read_own(user_context->lake_target_vec);
-      const auto lake_evap = layout.read_own(user_context->lake_evap_vec);
-      const auto shed      = layout.read_own(user_context->lake_shed_vec);
       for (const wtm::OwnCell c : computed) {
         const wtm::LocalCell here = layout.local_of(c);
         if (!extended_fsm_follows(target[c])) continue;
@@ -3806,8 +3862,6 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         residual[c] = (storedVolume(w_c, poro) - target[c]) / specificYield(w_c, poro);
         if (led_u) { led_u[c.v] = storedVolume(w_c, poro) - target[c]; led_cls[c.v] = 3.0; }
         if (scaled) residual[c] /= cell_scale[static_cast<std::size_t>(c.v)];
-        evap_path[c] = lake_evap[c];
-        if (exfiltration) exfiltration[c] = shed[c];
       }
     }
     const double rank_t_written = MPI_Wtime();
