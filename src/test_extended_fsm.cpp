@@ -676,6 +676,68 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
     }
 }
 
+TEST_CASE("lake even sheet: a lump is the same depth on every cell with room, the cells with less room fill first, and all of it is given") {
+  // Andy, 2026-12-26: "The lake needs a continuous even surface." Five cells of one ground with room 0.05, 0.1
+  // (area 2), 0.4, 0.8 and none, handed 0.6 m^3: the first two fill (0.05 + 0.2), and the 0.35 left is the same
+  // depth, 0.175, on the two that remain. Divided by need, as a lump was until 2026-12-26, the cell with room 0.8
+  // took 0.6 x 0.8 / 1.45 and the cell with room 0.05 was not full.
+  wtm::LakeEvenSheet sheet;
+  const std::vector<double> room{0.4, 0.05, 0.8, 0.1, 0.0}, area{1.0, 1.0, 1.0, 2.0, 1.0};
+  for (std::size_t c = 0; c < room.size(); c++) sheet.add(c, area[c], -room[c], 0.0);
+  CHECK(sheet.rooms() == 4);                                  // the cell at its surface has no room
+  CHECK(sheet.room_area() == 5.0);
+  CHECK(sheet.rate(0.6) == 0.6 / 5.0);
+  std::vector<double>      got(room.size(), -1.0);
+  std::vector<std::size_t> order;
+  std::vector<char>        full(room.size(), 0);
+  const double left = sheet.lump(0.6, [&](const std::size_t c, const bool f, const double d) { order.push_back(c); full[c] = f; got[c] = f ? room[c] : d; });
+  CHECK(left == 0.0);
+  CHECK(order == std::vector<std::size_t>{1, 3, 0, 2});      // by room, least first
+  CHECK(full[1] == 1); CHECK(full[3] == 1); CHECK(full[0] == 0); CHECK(full[2] == 0);
+  CHECK(got[0] == doctest::Approx(0.175).epsilon(1e-15));
+  CHECK(got[2] == got[0]);                                    // the same depth on every cell that is not full
+  CHECK(got[4] == -1.0);                                      // a cell with no room is given nothing
+  double given = 0.0;
+  for (std::size_t c = 0; c < 4; c++) given += area[c] * got[c];
+  CHECK(given == doctest::Approx(0.6).epsilon(1e-15));        // all of it is given
+  // a lump that fills every cell: the rest is handed back
+  wtm::LakeEvenSheet all;
+  for (std::size_t c = 0; c < room.size(); c++) all.add(c, area[c], -room[c], 0.0);
+  CHECK(all.lump(2.0, [](std::size_t, bool f, double) { CHECK(f); }) == doctest::Approx(2.0 - 1.45).epsilon(1e-14));
+}
+
+TEST_CASE("lake network: a lake that reaches a ground it cannot fill lays one even sheet on it, and no water is made or lost") {
+  // Basin A: a pit at 0 holding 1 + `over` m of standing water, and a flat ground at 1 of five cells with room
+  // 0.05, 0.1, 0.1, 0.4 and 0.8 (stored water below their surface). The lake rises to the flat at once with `over`
+  // to spare, which cannot fill it. Over a stage too short for anything else to happen, the three cells with least
+  // room are full and the other two have risen by the same depth (0.175 of 0.6): the even sheet. Divided by need,
+  // the cell with room 0.4 rose by 0.1655 and the one with room 0.8 by 0.331. Over a long stage the lake goes on
+  // giving the same depth per time to every cell with room, and the cells reach their surface in the order of
+  // their room: at the end a cell that had less room never has less water than one that had more.
+  Sharp sharp;
+  const std::vector<double> room{0.05, 0.1, 0.4, 0.8, 0.1};
+  for (const double over : {0.6, 0.1})
+    for (const double tau : {1e-7, 0.5, 3.0}) {
+      Two w = two_basins({0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0 + over, 0.8, 0.02, 0.3);
+      const std::size_t pit = w.a[0];
+      w.inflow[pit] = 3.0;                                    // the lake gains 1.0 a unit of time over open water
+      for (std::size_t i = 0; i < room.size(); i++) w.stored0[w.a[1 + i]] = -room[i];   // losing cells (0.02 < 0.1)
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
+      CAPTURE(over); CAPTURE(tau);
+      CHECK_FALSE(r.ran_out);
+      CHECK(r.dropped == 0.0);
+      CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-12).scale(1.0));
+      if (over == 0.6 && tau < 1e-6) {
+        for (const std::size_t i : {0, 1, 4}) CHECK(r.stored_end[w.a[1 + i]] == 0.0);   // full, at their surface
+        CHECK(r.stored_end[w.a[3]] == doctest::Approx(-0.4 + 0.175).epsilon(1e-5).scale(1.0));
+        CHECK(r.stored_end[w.a[4]] == doctest::Approx(-0.8 + 0.175).epsilon(1e-5).scale(1.0));
+      }
+      for (std::size_t i = 0; i < room.size(); i++)
+        for (std::size_t j = 0; j < room.size(); j++)
+          if (room[i] < room[j]) CHECK(r.stored_end[w.a[1 + i]] >= r.stored_end[w.a[1 + j]]);
+    }
+}
+
 TEST_CASE("lake network: a lake is one object with a level and an area, named by its deepest leaf; cells are tagged by leaf") {
   // THE TAG ARRAY is the hierarchy's own: leaf_of[cell] is the leaf depression the cell lies in. A
   // cell's lake is not stored per cell; it is the lake that holds the cell's leaf, and a lake is
