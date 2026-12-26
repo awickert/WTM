@@ -8,8 +8,9 @@
 #
 # THE SOLVER'S COMMUNICATION AT 8 AND 16 RANKS, COUNTED AND TIMED (2026-12-26; first used in Agate job 11222823). Section 90's
 # runs again (its configs and owner maps, the DEM watershed on hierarchy ranks, saturated start to equilibrium, build
-# 962871db), each with PETSc's log (-log_view) and with libmpi_calls.so in front of MPI (mpi_calls.c: every collective
-# with its clock and call site, so the time in it can be split into waiting for the last rank and the call's own cost),
+# 962871db; the step path STEP's, set on its configs: STEP=old is section 90's own), each with PETSc's log (-log_view)
+# and with libmpi_calls.so in front of MPI (mpi_calls.c: every collective with its clock and call site, so the time in
+# it can be split into waiting for the last rank and the call's own cost),
 # and the node's own cost of a global sum with no model around it (allreduce_latency.c) before and after. Arms:
 #   lat         allreduce_latency at 8 and 16 ranks, srun's default binding and --cpu-bind=cores
 #   ip_n<N>     the model with the interposer and -log_view, default binding
@@ -19,14 +20,18 @@
 # on (ps psr), so another job's process on one of this job's cores can be seen.
 #     sbatch --export=ALL,TREE=<built tree>,SRC=<folder with mpi_calls.c ...>,S90=<section 90's run folder>,RUNS=<folder> \
 #         agate_solver_comm.sbatch
+# STEP: the step path, new (the default: 60 days, grow 2, error_tol 0.5 stated) or old (20 days, grow 1.5, error_tol 1.0,
+# for comparisons with sections before 95); step_path.sh, and the header line says which.
 set -uo pipefail
 TREE="${TREE:?the built tree (962871db)}"; SRC="${SRC:?folder holding mpi_calls.c, allreduce_latency.c, mpi_calls_report.py}"
 S90="${S90:?section 90 run folder (configs, owner maps)}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TREE/scripts/msi_env.sh" test > /dev/null
+TOOLS="${TOOLS:-$TREE}"   # a tree holding benchmark/minneopa/step_path.sh (2026-12-26 on), if TREE is older
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"; cd "$RUNS" || exit 1
-echo "SOLVERCOMM job $SLURM_JOB_ID, tree $(git -C "$TREE" rev-parse --short HEAD), $(hostname), $(date)"
+echo "SOLVERCOMM job $SLURM_JOB_ID, tree $(git -C "$TREE" rev-parse --short HEAD), $(hostname), $(date); $STEP_SAYS"
 lscpu | grep -E "^(Model name|Socket|Core|Thread|CPU\(s\)|NUMA node[0-9])" | sed 's/^/SOLVERCOMM lscpu: /'
 grep Cpus_allowed_list /proc/self/status | sed 's/^/SOLVERCOMM batch shell: /'
 echo "SOLVERCOMM load $(cat /proc/loadavg)"
@@ -54,6 +59,7 @@ watch_node() {   # every 5 s, the busy processes on the node with their core
 run() {   # run <stem> <ranks> <interposer 0|1> <bind: default|cores>
     local stem=$1 n=$2 ip=$3 bind=$4 t0 code load pre=() b=()
     sed -e "s|$S90/sched_n${n}_r1|$RUNS/$stem|g" "$S90/sched_n${n}_r1.yaml" > "$stem.yaml"
+    step_path "$stem.yaml" || exit 1
     [ "$ip" = 1 ] && pre=(env LD_PRELOAD="$RUNS/libmpi_calls.so" MPICALLS_OUT="$RUNS/$stem")
     [ "$bind" = cores ] && b=(--cpu-bind=cores)
     watch_node > "$stem.ps" 2>&1 & local w=$!
