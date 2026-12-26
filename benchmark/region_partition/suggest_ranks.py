@@ -78,8 +78,8 @@ KNEE_GAIN = 0.10   # PROPOSAL: doubling the ranks must gain at least this share 
 
 # THE CONSTANTS, seconds per evaluation of the residual (THE GUESS in the header; fit_unit_cost.py --pool dem huc10new,
 # Agate job 11228353). The cell constants are the mean of the two one-rank runs' RANKTIME parts, by land or lake cell:
-#   DEM watershed, job 11217093 list_n1_r1: land 1.0990e-07, lake_in 1.3688e-08, walk setup 9.4139e-08, out 1.6720e-08
-#   HUC-10, job 11227061 short_157680000000s: land 1.1235e-07, lake_in 1.4432e-08, walk setup 9.3057e-08, out 1.7728e-08
+#   DEM watershed, job 11217093 list_n1_r1: land 1.0990e-07, lake_in 1.3688e-08, efsm setup 9.4139e-08, out 1.6720e-08
+#   HUC-10, job 11227061 short_157680000000s: land 1.1235e-07, lake_in 1.4432e-08, efsm setup 9.3057e-08, out 1.7728e-08
 # (job 11190978's, build 1ae335bd, were 8.7151e-08, 1.0540e-08, 4.9890e-08, 1.3254e-08). A PROPOSAL: two landscapes,
 # one build (962871db), one node type.
 SOURCE = ("Agate jobs 11217093 and 11227061 (Minneopa DEM watershed and HUC-10, 30 m, one rank each, build 962871db), "

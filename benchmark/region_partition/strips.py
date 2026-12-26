@@ -10,7 +10,7 @@ balance strips for compute time, which might just be land cells or might be more
            + (its unit's guessed seconds) / (lake cells of its unit)   the unit's own extended FSM, spread over its lake cells
          with suggest_ranks.py's constants and its guess of a unit's seconds (guess_unit_seconds; fitted on two
          one-rank runs, see its header: A PROPOSAL). A unit
-         is walked by the rank that holds most of its lake cells, so spreading its work over its cells is itself an
+         is run by the rank that holds most of its lake cells, so spreading its work over its cells is itself an
          approximation (the largest unit, 0.4 ms an evaluation, is one rank's whatever the strips).
 Writes <name>_strips_<rule>_<K>.tif and prints each with partition.py's PATH line (evaluation_pipe, --priority).
 

@@ -5,7 +5,7 @@ The longest chain of overflow among the depression-hierarchy units, by the units
 (suggest_ranks.chain_path on UNITWORK), printed upstream first with, for each unit on it: its index in the exported
 network and on one rank, its seconds over the run and in ms per evaluation, its share of the chain, its lakes
 (nodes), leaves, lake cells, merge depth (suggest_ranks.merge_depth), the events and turns of the one-rank run, and
-the rank that walks it under each owner map given (partition.lake_owner_by_cells, the model's rule), with a mark
+the rank that runs it under each owner map given (partition.lake_owner_by_cells, the model's rule), with a mark
 where the chain crosses to another rank. Then how concentrated the chain's time is.
 
 With --run OUT --owner TIF (a run on several ranks with output.trace.timing, on that owner map), the run's own
@@ -54,7 +54,7 @@ def main(argv=None):
     ap.add_argument("--network", required=True)
     ap.add_argument("--mask", required=True)
     ap.add_argument("--unitwork", required=True, help="a ONE-rank run with output.trace.timing")
-    ap.add_argument("--owner", nargs="*", default=[], help="owner maps: the rank that walks each chain unit")
+    ap.add_argument("--owner", nargs="*", default=[], help="owner maps: the rank that runs each chain unit")
     ap.add_argument("--run", help="a run on several ranks with output.trace.timing")
     ap.add_argument("--runowner", help="the owner map of --run")
     args = ap.parse_args(argv)

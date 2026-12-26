@@ -804,7 +804,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
     the scatters 0.998 and 0.994, each given the measured times before it); spreading that part over the units by
     their cells put the end of the extended FSM 46 % late at 64 ranks. The evaluations of a run are taken as alike (a sum
     of maxima taken as the maximum of sums), and a message as taking no time. A MODEL, A PROPOSAL.
-    Returns a dict of per-rank arrays: work (cells, lake_in, efsm, lake_out, lake_resid), walk_end, done; and
+    Returns a dict of per-rank arrays: work (cells, lake_in, efsm, lake_out, lake_resid), efsm_end, done; and
     levels, the work at each level on its busiest rank."""
     o = L["onerank"]
     nl = L["nunits"]
@@ -837,14 +837,14 @@ def evaluation_path(L, K, unit_owner, cell_owner):
         t = done.copy()
         for s_, r_ in pairs.get(l, ()):
             t[r_] = max(t[r_], done[s_])
-    walk_end = t
+    efsm_end = t
     # the scatter back: a rank that holds lake cells of a unit run elsewhere waits for that rank
     lc = L["lake_cell"]
     holder = cell_owner[lc]
-    walker = uo[L["unit"][lc]]
-    away = holder != walker
-    scatter_pairs = set(zip(holder[away].tolist(), walker[away].tolist()))
-    out_start = walk_end.copy()
+    runner = uo[L["unit"][lc]]
+    away = holder != runner
+    scatter_pairs = set(zip(holder[away].tolist(), runner[away].tolist()))
+    out_start = efsm_end.copy()
     for _ in range(3):   # from_local of the target, the evaporation and the shed
         nxt = out_start.copy()
         for h, wk in scatter_pairs:
@@ -852,7 +852,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
         out_start = nxt
     done = out_start + lake_out + lake_resid
     return dict(cells=cells, lake_in=lake_in, efsm=w.sum(axis=1) + before, lake_out=lake_out, lake_resid=lake_resid,
-                walk_end=walk_end, done=done, levels=nlev, per_level=w.max(axis=0), crossing_pairs=sum(len(v) for v in pairs.values()),
+                efsm_end=efsm_end, done=done, levels=nlev, per_level=w.max(axis=0), crossing_pairs=sum(len(v) for v in pairs.values()),
                 scatter_pairs=len(scatter_pairs), lake_away=int(away.sum()))
 
 
@@ -1004,23 +1004,23 @@ def evaluation_pipe(L, K, unit_owner, cell_owner, priority="index"):
             start[u] = t; busy[r] = True
             heapq.heappush(ev, (t + sec[u], 0, int(u)))
     if np.isnan(finish).any():
-        raise RuntimeError("evaluation_pipe: some units were never walked (a ring of overflow)")
-    walk_end = t0.copy()
-    np.maximum.at(walk_end, uo, finish)
+        raise RuntimeError("evaluation_pipe: some units were never run (a ring of overflow)")
+    efsm_end = t0.copy()
+    np.maximum.at(efsm_end, uo, finish)
     # the scatter back, as in evaluation_path
     lc = L["lake_cell"]
     holder = cell_owner[lc]
-    walker = uo[L["unit"][lc]]
-    away = holder != walker
-    scatter_pairs = set(zip(holder[away].tolist(), walker[away].tolist()))
-    out_start = walk_end.copy()
+    runner = uo[L["unit"][lc]]
+    away = holder != runner
+    scatter_pairs = set(zip(holder[away].tolist(), runner[away].tolist()))
+    out_start = efsm_end.copy()
     for _ in range(3):
         nxt = out_start.copy()
         for h, wk in scatter_pairs:
             nxt[h] = max(nxt[h], out_start[wk])
         out_start = nxt
     out = dict(base)
-    out.update(t0=t0, walk_end=walk_end, done=out_start + base["lake_out"] + base["lake_resid"], start=start, finish=finish, wait=wait,
+    out.update(t0=t0, efsm_end=efsm_end, done=out_start + base["lake_out"] + base["lake_resid"], start=start, finish=finish, wait=wait,
                priority=priority)
     return out
 
@@ -1036,7 +1036,7 @@ def path_line(name, ev):
     """One line: the predicted time of an evaluation (the latest rank), the most and the mean work of a rank."""
     work = ev["cells"] + ev["lake_in"] + ev["efsm"] + ev["lake_out"] + ev["lake_resid"]
     return (f"PATH {name:<28} levels {ev['levels']:3d}, rank pairs on crossing links {ev['crossing_pairs']:4d}, lake cells away from "
-            f"the walking rank {ev['lake_away']} in {ev['scatter_pairs']} rank pairs | predicted evaluation "
+            f"the running rank {ev['lake_away']} in {ev['scatter_pairs']} rank pairs | predicted evaluation "
             f"(latest rank done) {ev['done'].max():8.3f} s | work of a rank: most {work.max():7.3f}, mean {work.mean():7.3f} | "
             f"slowest rank's work at each level: {' '.join(f'{x:.2f}' for x in ev['per_level'])}")
 
@@ -1057,27 +1057,27 @@ def compare_run(L, run_out, owner_tif, model="pipe", priority="index"):
     m = {k: np.array([rt[r][k] for r in range(K)]) for k in ("residual", "cells", "lake_in", "efsm", "exchange", "lake_out",
                                                                "lake_resid", "damping_wait", "rest")}
     mdone = m["residual"] - m["damping_wait"] - m["rest"]
-    mwalkend = m["cells"] + m["lake_in"] + m["efsm"] + m["exchange"]
+    mefsmend = m["cells"] + m["lake_in"] + m["efsm"] + m["exchange"]
     models = [("level", None)] + [("pipe", p) for p in PRIORITIES]
     evs = {mp: (evaluation_path(L, K, uo, cell_owner) if mp[0] == "level" else evaluation_pipe(L, K, uo, cell_owner, mp[1]))
            for mp in models}
     ev = evs[(model, None if model == "level" else priority)]
     lines = [f"COMPARE {os.path.basename(run_out)} on {os.path.basename(owner_tif)}: {K} ranks; predicted in one-rank seconds "
              f"(p_, model {model}{'' if model == 'level' else ' ' + priority}), measured (m_); m_wait = exchange + lake_out, the waits",
-             "COMPARE rank  p_cells m_cells  p_efsm m_efsm  p_lkio m_lkio   m_wait  p_walkend m_walkend  p_done m_done  m_resid"]
+             "COMPARE rank  p_cells m_cells  p_efsm m_efsm  p_lkio m_lkio   m_wait  p_efsmend m_efsmend  p_done m_done  m_resid"]
     for r in range(K):
         lines.append(f"COMPARE {r:4d} {ev['cells'][r]:8.3f} {m['cells'][r]:7.3f} {ev['efsm'][r]:7.3f} {m['efsm'][r]:6.3f} "
                      f"{ev['lake_in'][r] + ev['lake_resid'][r]:7.3f} {m['lake_in'][r] + m['lake_resid'][r]:6.3f} "
-                     f"{m['exchange'][r] + m['lake_out'][r]:8.3f} {ev['walk_end'][r]:10.3f} "
-                     f"{mwalkend[r]:9.3f} {ev['done'][r]:7.3f} {mdone[r]:6.3f} "
+                     f"{m['exchange'][r] + m['lake_out'][r]:8.3f} {ev['efsm_end'][r]:10.3f} "
+                     f"{mefsmend[r]:9.3f} {ev['done'][r]:7.3f} {mdone[r]:6.3f} "
                      f"{m['residual'][r]:8.3f}")
     lines.append(f"COMPARE totals: cells measured/predicted {m['cells'].sum() / ev['cells'].sum():.3f}, efsm {m['efsm'].sum() / ev['efsm'].sum():.3f}; "
-                 f"measured latest rank done {mdone.max():.3f}, end of walk {mwalkend.max():.3f}")
+                 f"measured latest rank done {mdone.max():.3f}, end of the extended FSM {mefsmend.max():.3f}")
     for (mo, p), e in evs.items():
         c = np.corrcoef(e["done"], mdone)[0, 1] if K > 1 else float("nan")
-        cw = np.corrcoef(e["walk_end"], mwalkend)[0, 1] if K > 1 else float("nan")
+        cw = np.corrcoef(e["efsm_end"], mefsmend)[0, 1] if K > 1 else float("nan")
         lines.append(f"COMPARE model {mo:<5} {p or '-':<7}: latest rank done predicted {e['done'].max():7.3f} (measured/predicted "
-                     f"{mdone.max() / e['done'].max():.3f}); correlation over ranks of done {c:.3f}, of the end of the walk {cw:.3f}")
+                     f"{mdone.max() / e['done'].max():.3f}); correlation over ranks of done {c:.3f}, of the end of the extended FSM {cw:.3f}")
     lines.append(path_line(os.path.basename(owner_tif), ev))
     return "\n".join(lines)
 
@@ -1168,12 +1168,12 @@ def items_for(L, K, split_share):
     item_of_unit = np.full(L["nall"], -1, dtype=np.int64)
     item_of_leaf = np.full(L["nnodes"], -1, dtype=np.int64)
     chunks_of_leaf = np.ones(L["nnodes"], dtype=np.int64)
-    walk_item = np.full(L["nall"], -1, dtype=np.int64)
+    unit_item = np.full(L["nall"], -1, dtype=np.int64)
     p, l = [], []
     piece = split_share * mean if split_share is not None else None
     for u in L["seq"]:
         if not split[u]:
-            item_of_unit[u] = walk_item[u] = len(p)
+            item_of_unit[u] = unit_item[u] = len(p)
             p.append(L["pc"][u]); l.append(L["lw_all"][u])
             continue
         lv = L["leaves_of"][u]
@@ -1183,7 +1183,7 @@ def items_for(L, K, split_share):
             chunks_of_leaf[k] = nk
             item_of_leaf[k] = len(p)
             if k == top:
-                walk_item[u] = len(p)
+                unit_item[u] = len(p)
             sizes = np.diff(np.floor(np.arange(nk + 1) * L["leaf_land"][k] / nk))
             for q in range(nk):
                 p.append(float(sizes[q])); l.append(L["lw_all"][u] if (k == top and q == 0) else 0.0)
@@ -1220,14 +1220,14 @@ def items_for(L, K, split_share):
         adj[u][v] = adj[u].get(v, 0) + int(c)
         adj[v][u] = adj[v].get(u, 0) + int(c)
         deg[u] += c; deg[v] += c
-    return np.array(p), np.array(l), adj, deg, cell_item, walk_item, int(split.sum())
+    return np.array(p), np.array(l), adj, deg, cell_item, unit_item, int(split.sum())
 
 
 def regions(L, K, slack, split_share=0.5):
-    p, l, adj, deg, cell_item, walk_item, nsplit = items_for(L, K, split_share)
+    p, l, adj, deg, cell_item, unit_item, nsplit = items_for(L, K, split_share)
     ends, best, bound, floors = cut_sequence(p, l, K, slack, adj, deg)
     item_owner = np.searchsorted(ends, np.arange(len(p)), side="right")
-    unit_owner = item_owner[walk_item]
+    unit_owner = item_owner[unit_item]
     cell_owner = np.where(cell_item >= 0, item_owner[np.maximum(cell_item, 0)], -1)
     return unit_owner, cell_owner, best, bound, floors, nsplit
 
@@ -1242,7 +1242,7 @@ def rank_slack(L, K, unit_owner, ev):
     nl = L["nunits"]
     uo = unit_owner[:nl]
     sec = L["chain_w"]
-    end = float(ev["walk_end"].max())
+    end = float(ev["efsm_end"].max())
     lf, lt = L["link_from"], L["link_to"]
     keep = (lf < nl) & (lt < nl) & (lf != lt)
     outs = [[] for _ in range(nl)]
@@ -1263,7 +1263,7 @@ def rank_slack(L, K, unit_owner, ev):
         late[u] = t
     # Delaying a rank's start of its units by d delays its i-th unit by d less the idle time before it (G_i), so the
     # rank's slack is the least over its units of G_i + the unit's float, and of G + the margin of its own end of the extended FSM.
-    slack = end - ev["walk_end"]
+    slack = end - ev["efsm_end"]
     flt = late - ev["finish"]
     for r in range(K):
         mine = np.flatnonzero(uo == r)
@@ -1276,7 +1276,7 @@ def rank_slack(L, K, unit_owner, ev):
             G += max(0.0, ev["start"][u] - free)
             best = min(best, G + flt[u])
             free = ev["finish"][u]
-        slack[r] = min(best, G + end - ev["walk_end"][r])
+        slack[r] = min(best, G + end - ev["efsm_end"][r])
     return np.maximum(slack, 0.0)
 
 
@@ -1293,7 +1293,7 @@ def regions_by_finish(L, K, slack, split_share=0.5, priority="lakes", rounds=60,
     rather than work: a multiplicative-weights rule, A PROPOSAL (rounds and rate too). The boundaries are no longer
     placed for compactness (step 5); describe() prints what that costs. Returns regions()'s tuple, with the
     predicted time of the start and of the cut kept in place of `floors`."""
-    p, l, adj, deg, cell_item, walk_item, nsplit = items_for(L, K, split_share)
+    p, l, adj, deg, cell_item, unit_item, nsplit = items_for(L, K, split_share)
     ends0, best_t, bound, _ = cut_sequence(p, l, K, slack, adj, deg)
     A = np.concatenate([[0.0], np.cumsum(p)])
     n = len(p)
@@ -1301,7 +1301,7 @@ def regions_by_finish(L, K, slack, split_share=0.5, priority="lakes", rounds=60,
     def owners(ends):
         item_owner = np.searchsorted(ends, np.arange(n), side="right")
         cell_owner = np.where(cell_item >= 0, item_owner[np.maximum(cell_item, 0)], -1)
-        return item_owner[walk_item], cell_owner
+        return item_owner[unit_item], cell_owner
 
     def predict(ends):
         uo, co = owners(ends)

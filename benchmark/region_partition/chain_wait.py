@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """WHAT BOUNDS THE CHAIN IN A RUN ON SEVERAL RANKS: ITS OWN WORK, OR THE HAND-OFF? (2026-12-26, the chain floor.)
 
-From ONE run on several ranks with output.trace.timing (RANKTIME, WALKTIME, UNITWORK lines) and its owner map:
-the walk as a pipe is worked out again (partition.evaluation_pipe's rules: a rank walks the ready unit of highest
-priority, the model's: the longest chain of LAKES downstream, src/lake_parts.hpp; never interrupted) with THAT
+From ONE run on several ranks with output.trace.timing (RANKTIME, EFSMTIME, EFSMUNIT lines; WALKTIME and UNITWORK in runs before 2026-12-26) and its owner map:
+the extended FSM as a pipe is worked out again (partition.evaluation_pipe's rules: a rank runs the ready unit of highest
+priority, the model's: the longest chain of LAKES downstream, src/extended_fsm_parts.hpp; never interrupted) with THAT
 run's own numbers, per evaluation (the run's sums over its evaluations, divided by them):
-  each unit's seconds     the run's UNITWORK (matched to the network by rank and the rank's own index,
+  each unit's seconds     the run's EFSMUNIT (matched to the network by rank and the rank's own index,
                           partition.local_unit_order, checked by lakes, leaves and cells)
-  a rank's start of units RANKTIME cells + lake_in + WALKTIME setup + start + standing + shedding
-  after its units         WALKTIME end
+  a rank's start of units RANKTIME cells + lake_in + EFSMTIME setup + start + standing + shedding
+  after its units         EFSMTIME end
 and a hand-off of `lat` seconds on every record that crosses to another rank. What the run measured for the same
-span, a rank's end of the walk, is RANKTIME cells + lake_in + efsm + exchange. Printed for each lat: the latest
+span, a rank's end of the extended FSM, is RANKTIME cells + lake_in + efsm + exchange. Printed for each lat: the latest
 rank's modeled end against the measured, the correlation over ranks, and the modeled critical path (the units
 whose ends set the latest rank's end, followed back) with its work, its waits and its crossings.
 A MODEL: evaluations are taken as alike (a sum of maxima is taken as the maximum of sums); every gap it leaves
@@ -47,7 +47,7 @@ def lines(path, *tags):
 
 
 def pipe(L, uo, sec, t0, after, pr_key, outs, need0, lat, K):
-    """The discrete-event walk. Returns start, finish by unit, the end of each rank's walk, and by unit the unit
+    """The discrete-event pipe. Returns start, finish by unit, the end of each rank's extended FSM, and by unit the unit
     whose record last released it (or -1: released by its own rank being free, or ready at the start)."""
     nl = L["nunits"]
     need = need0.copy()
@@ -90,9 +90,9 @@ def pipe(L, uo, sec, t0, after, pr_key, outs, need0, lat, K):
             start[u] = t
             busy[r] = True
             heapq.heappush(ev, (t + sec[u], 0, int(u)))
-    walk_end = t0.copy()
-    np.maximum.at(walk_end, uo, finish)
-    return start, finish, walk_end + after, arrive, last_from
+    efsm_end = t0.copy()
+    np.maximum.at(efsm_end, uo, finish)
+    return start, finish, efsm_end + after, arrive, last_from
 
 
 def main(argv=None):
@@ -133,7 +133,7 @@ def main(argv=None):
     meas = np.array([(rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["efsm"] + rt[r]["exchange"]) / E for r in range(K)])
     own = np.bincount(uo, weights=sec, minlength=K)
     print(f"RUN {os.path.basename(args.run)}: {K} ranks, {E:.0f} evaluations; all {nl} units matched; per evaluation, ms:")
-    print("RANK  r  start_units  units_own  after  measured_end_of_walk  exchange  lake_out  residual")
+    print("RANK  r  start_units  units_own  after  measured_end_of_efsm  exchange  lake_out  residual")
     for r in range(K):
         print(f"RANK {r:2d} {1e3 * t0[r]:11.3f} {1e3 * own[r]:10.3f} {1e3 * after[r]:6.3f} {1e3 * meas[r]:20.3f} "
               f"{1e3 * rt[r]['exchange'] / E:9.3f} {1e3 * rt[r]['lake_out'] / E:9.3f} {1e3 * rt[r]['residual'] / E:9.3f}")
@@ -149,7 +149,7 @@ def main(argv=None):
     print(f"CHAIN (by the one-rank seconds) in this run's own seconds: {1e3 * sec[chain].sum():.3f} ms per evaluation, "
           f"{len(chain)} units, crossings {sum(uo[a] != uo[b] for a, b in zip(chain[:-1], chain[1:]))}")
     lr = int(np.argmax(meas))
-    print(f"MEASURED latest end of the walk: rank {lr}, {1e3 * meas[lr]:.3f} ms per evaluation")
+    print(f"MEASURED latest end of the extended FSM: rank {lr}, {1e3 * meas[lr]:.3f} ms per evaluation")
 
     def report(tag, s, lat):
         start, finish, end, arrive, last_from = pipe(L, uo, s, t0, after, key, outs, need0, lat, K)
