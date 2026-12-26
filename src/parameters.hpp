@@ -2,6 +2,7 @@
 #define _parameters_hpp_
 
 #include "across.hpp"
+#include "runoff_split.hpp"
 
 #include <stdint.h>
 #include <cmath>
@@ -430,6 +431,12 @@ struct Parameters {
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
+  // surface_water.runoff_ratio_of: how the runoff ratio splits the rain (src/runoff_split.hpp). NO DEFAULT: required
+  // whenever a runoff ratio acts (runoff_ratio_on), refused otherwise (Andy, 2026-12-26: "Making it required is
+  // safer. Yes."). WITHOUT A RATIO it stays `surplus`, the mode under which no ratio changes nothing: no runoff in
+  // either mode, the met share all of P in the integrated model (as `precipitation` with r = 0 would give), and the
+  // separate model's ET_eff fading all of ET as before. Not written to full_config.yaml then.
+  wtm::RunoffOf runoff_of = wtm::RunoffOf::surplus;
   // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
   // and the section is refused under any other.

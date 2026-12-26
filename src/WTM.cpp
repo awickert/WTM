@@ -7,6 +7,7 @@
 #include "coupling_snapshot.hpp"
 #include "neighbor_heads.hpp"   // a cell's head against its neighbors'
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
+#include "recharge_build.hpp"   // build_cell, et_eff_depth: one cell of the recharge build (wtm::split_rain)
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
@@ -486,74 +487,11 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 // (float) loop: the surface-water branch subtracts precip-open_water_evap in float;
 // the below-surface branch subtracts in double via the explicit cast -- exactly as there.
 //
-// ET_eff's DEPTH for one cell and one step (#137). ONE expression, called by the build and by the
-// per-pass update (update_et_eff_for_next_pass), so the two cannot drift apart -- a level computed one
-// way and corrected another way would leave the grid carrying neither.
-//
-//     wtd > 0    open_water_evaporation * dt     standing water evaporates at the OPEN-WATER rate
-//     otherwise  ET_input * A(wtd) * dt          the land rate, ramped to zero at -d_ext
-//
-// THE OPEN-WATER BRANCH IS ANDY'S DECISION OF 2026-12-10. Until then a ponded cell had A = 1 and lost the
-// LAND `evaporation` rate, and open_water_evaporation was never read (benchmark/ET_EFF_DESIGN.md sec 10).
-// The test is the one the taper-off build has always used to pick P - open_water_evaporation (wtd > 0,
-// build_cell below), on the same table the ramp reads. It is a HARD switch at the surface: no blend width
-// was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
-// or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
-static inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
-                                  const double d_ext, const double porosity) {
-  if (wtd > 0) return static_cast<double>(owe_f) / seconds_in_a_year * dt;
-  return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::depthRamp(wtd, d_ext, porosity);
-}
+// et_eff_depth, BuiltCell and build_cell: src/recharge_build.hpp (moved 2026-12-26, so the unit tests reach the split).
+using wtm::BuiltCell;
+using wtm::build_cell;
+using wtm::et_eff_depth;
 
-// ONE CELL OF THE STEP'S RECHARGE BUILD, defined ONCE for both recharge paths (#137): the evaporation
-// rule, ET_eff, and the infiltration-excess split, in the order
-//     P  ->  - ET_eff  ->  x r
-// The distributed build (distributed_recharge) and the serial rank-0 build (build_step_recharge) each
-// loop over their own cells and call this, so the two cannot drift apart -- they had: the serial copy
-// never booked its debit and kept a stale held share where recharge went non-positive. The forcing
-// arrives as FLOAT because that is what the rasters hold and what both loops always read, and the
-// arithmetic below is the two loops' own, operand for operand, so both stay bit-identical to before.
-//   rech    the depth the solve receives from the forcing this step (before the coupling's terms)
-//   et_eff  the ET_eff level the grid carries; 0 unless et_iterated, and 0 on ocean cells
-//   ie      the infiltration excess held for the handoff; r * rech on land where rech > 0, else 0
-struct BuiltCell {
-  double rech;
-  double et_eff;
-  double ie;
-};
-static inline BuiltCell build_cell(const float precip_f, const float evap_f, const float owe_f, const float rratio_f,
-                                   const double wtd, const bool land, const bool et_applied_elsewhere,
-                                   const bool et_iter, const double d_ext, const double dt, const double porosity) {
-  BuiltCell c{0.0, 0.0, 0.0};
-  if (et_applied_elsewhere) {
-    // ET is handled elsewhere -- the solve's sink (taper 2), or ET_eff below. Feed bare precipitation.
-    c.rech = precip_f / seconds_in_a_year * dt;
-  } else if (wtd > 0) {
-    // TAPER OFF with surface water present: the open-water rate. The DISPOSAL of that water is not
-    // decided here -- it is surface_water.remove_after_step's and the collector's (#130).
-    c.rech = (precip_f - owe_f) / seconds_in_a_year * dt;
-  } else {
-    // TAPER OFF below the surface: ET is netted from precipitation and never exceeds it.
-    c.rech = (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * dt;
-  }
-  // ET_eff, subtracted BEFORE the split, on LAND only -- see distributed_recharge for why each.
-  if (et_iter && land) {
-    c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity);
-    c.rech  -= c.et_eff;
-  }
-  // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
-  // LAND CELLS ONLY, like ET_eff above and like the input booking (build_step_recharge). An ocean cell is a
-  // Dirichlet boundary: the rain on it never enters the model, so no share of it can run off. Split there too
-  // until 2026-12-24, the ocean ring's share was debited, handed over and booked as runoff (column 20), and so as
-  // input, and then as water leaving for the ocean, both sides by the same amount, so the budget still closed:
-  // on tests/lake_in_solve_budget (76 ocean cells of 400) with a runoff ratio of 0.3, the input read 7.04e-02 of
-  // the rain on the land too much and the runoff channel 1.2346 x its share.
-  if (land && c.rech > 0) {
-    c.ie    = rratio_f * c.rech;
-    c.rech -= c.ie;
-  }
-  return c;
-}
 
 static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   const wtm::Layout&    layout = *user_context.layout;
@@ -584,6 +522,8 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // ET_eff's two constants, hoisted so the loop body reads as arithmetic rather than lookups.
   const bool   et_iter = params.et_iterated;
   const double d_ext   = params.extinction_depth;
+  const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
+  const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
@@ -592,7 +532,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   double et_vol    = 0.0;   // ET_eff's volume this step; same reduction discipline as the debit
 #pragma omp parallel for default(none) \
     shared(layout, faces, dt_step, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, \
-           start_wtd, porosity, et_applied_elsewhere, et_iter, d_ext) \
+           start_wtd, porosity, et_applied_elsewhere, et_iter, d_ext, integrated, runoff_of) \
     reduction(+ : debit_vol, et_vol)
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -649,7 +589,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
     // mask == 0, so this keeps the three on the same cells.
     const BuiltCell built = build_cell(precip_f, evap_f, owe_f, rratio_f, start_wtd[c],
                                        mask[c] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
-                                       porosity[c]);
+                                       porosity[c], integrated, runoff_of);
     rech[c]       = built.rech;
     et_eff[c]     = built.et_eff;
     inf_excess[c] = built.ie;
@@ -916,8 +856,9 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
     g_lakeset.porosity[k] = arp.porosity.data()[k];
     g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap.data()[k]) / seconds_in_a_year;
     g_lakeset.land[k]     = static_cast<double>(arp.evap.data()[k]) / seconds_in_a_year;
-    g_lakeset.precip[k]   = wtm::precip_reaching_ground(static_cast<double>(arp.precip.data()[k]) / seconds_in_a_year,   // the cell path's P
-                                               static_cast<double>(arp.runoff_ratio.data()[k]));            // (wtm::land_rate)
+    // the cell path's met share (wtm::split_rain under surface_water.runoff_ratio_of), the P of wtm::land_rate
+    g_lakeset.precip[k]   = wtm::split_rain(static_cast<double>(arp.precip.data()[k]) / seconds_in_a_year, g_lakeset.land[k],
+                                            static_cast<double>(arp.runoff_ratio.data()[k]), params.runoff_of).met;
   }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
       g_drainage.hierarchy.deps, g_drainage.hierarchy.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; },
@@ -1054,7 +995,12 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
       // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
-      answer[k] = cell[k].land * wtm::depthRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext, por[k]);
+      // (Its met share as et_eff_depth takes it: none under surplus, the rain that reaches the ground under precipitation.)
+      const double met = (params.runoff_of == wtm::RunoffOf::precipitation)
+                             ? wtm::split_rain(static_cast<double>(arp.precip(k)) / seconds_in_a_year * dt_step, 0.0,
+                                               static_cast<float>(arp.runoff_ratio(k)), params.runoff_of).met
+                             : 0.0;
+      answer[k] = wtm::land_rate(cell[k].land, met).at(wtm::depthRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext, por[k]));
     } else {
       g_lake.pending[k] = std::min(1.0, (answer[k] - cell[k].land) / (cell[k].open - cell[k].land));
     }
@@ -1100,8 +1046,7 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
     const double l_old = et_eff[c];
     const double l_new = land + frac[c] * (open - land);
     const double ie_old = inf_excess[c];
-    const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
-    const double ie_new = (net > 0) ? rratio_f * net : 0.0;
+    const double ie_new = wtm::split_rain(precip_f / seconds_in_a_year * dt_step, l_new, rratio_f, params.runoff_of).runoff;
     rech[c] += (l_old - l_new) + (ie_old - ie_new);
     et_eff[c]     = l_new;
     inf_excess[c] = ie_new;
@@ -1183,10 +1128,12 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const auto start_wtd       = layout.read_own(user_context.starting_wtd);
   const auto porosity        = layout.read_own(user_context.porosity_vec);
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
+  const wtm::RunoffOf runoff_of = params.runoff_of;   // surface_water.runoff_ratio_of (wtm::split_rain)
+  const bool          by_rain   = runoff_of == wtm::RunoffOf::precipitation;
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
-           porosity, d_ext, dt_step, lake_rate) \
+           porosity, d_ext, dt_step, lake_rate, runoff_of, by_rain) \
     reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held)
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -1195,15 +1142,16 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
     const float evap_f   = static_cast<float>(evap[c]);
     const float owe_f    = static_cast<float>(open_water_evap[c]);
     const float rratio_f = static_cast<float>(runoff_ratio[c]);
+    const double P       = precip_f / seconds_in_a_year * dt_step;   // the build's P*dt, operand for operand
     const double l_old  = et_eff[c];
     const double ie_old = inf_excess[c];
     // The same switch as the build: open water where this pass's solved table stands above the surface.
     const double l_new  = (lake_rate && !std::isnan(lake_rate[c]))
                               ? lake_rate[c]
                               : et_eff_depth(evap_f, owe_f, dt_step, start_wtd[c], d_ext,
-                                             porosity[c]);
-    // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
-    const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+                                             porosity[c], by_rain ? wtm::split_rain(P, 0.0, rratio_f, runoff_of).met : 0.0);
+    // The build's split, on the new level (wtm::split_rain: under surplus r (P*dt - L) where > 0, as before; under
+    // precipitation r P*dt, which the level does not move).
     // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
     // coupling call and cannot be recalled, so where a higher ET_eff would lower the split the level
     // is held and the difference stays in the routed share for this step. Without this the grid
@@ -1213,7 +1161,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
     // conserved (the held share comes out of this cell's infiltration). The alternative, routing
     // once after the passes converge, was declined: it delays the runoff by a step.
     // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
-    const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
+    const double ie_new = std::max(wtm::split_rain(P, l_new, rratio_f, runoff_of).runoff, ie_old);
     rech[c] += (l_old - l_new) + (ie_old - ie_new);
     et_eff[c]     = l_new;
     inf_excess[c] = ie_new;
@@ -1222,8 +1170,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
     level   += l_old * faces.area(c);
     l1      += std::fabs(l_new - l_old);
     max_abs  = std::max(max_abs, std::fabs(l_new - l_old));
-    const double net_arr = precip_f / seconds_in_a_year * dt_step - et_eff[c];
-    const double above_rule = inf_excess[c] - ((net_arr > 0) ? rratio_f * net_arr : 0.0);
+    const double above_rule = inf_excess[c] - wtm::split_rain(P, et_eff[c], rratio_f, runoff_of).runoff;
     ie_gap   = std::max(ie_gap, 0.0 - above_rule);
     ie_held  = std::max(ie_held, above_rule);
   }
@@ -1809,7 +1756,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       // distributed carriers -- is never reached from here.
       const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
                                      arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, et_iter, d_ext,
-                                     dt_step, arp.porosity(i));
+                                     dt_step, arp.porosity(i), params.evaporation_path, params.runoff_of);
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
       et_vol += c.et_eff * arp.area_of(i);
@@ -5323,6 +5270,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) f << "  runoff_ratio: raster\n";
   else if (params.runoff_ratio_uniform >= 0.0) f << "  runoff_ratio: " << params.runoff_ratio_uniform << "\n";
   else f << "  runoff_ratio: 0\n";
+  if (params.runoff_ratio_on) f << "  runoff_ratio_of: " << wtm::runoff_of_name(params.runoff_of) << "\n";
   if (own("surface_water.infiltration_during_flow")) f << "  infiltration_during_flow: " << (params.infiltration_on != 0) << "\n";
   // remove_after_step: whether anything left above the surface is deleted at the END of the step.
   // Printed for EVERY run of the separate model, like the iteration count below, because it is what separates the three

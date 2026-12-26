@@ -71,7 +71,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // a mechanism it never used. One key, three values, and the contradiction is unrepresentable rather
       // than merely refused -- the same move as extended_soil joining collection.method (#26).
       {"surface_water",
-       {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
+       {"routing", "runoff_ratio", "runoff_ratio_of", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated"}},
@@ -793,6 +793,23 @@ Parameters::Parameters(const std::string& config_file) {
       runoff_ratio_uniform = r;
     }
   }
+  // surface_water.runoff_ratio_of (src/runoff_split.hpp): REQUIRED whenever a runoff ratio acts (a number above 0 or
+  // `raster`), and REFUSED where none does (omitted, or 0), as a key that would read as a setting and be none
+  // (Andy, 2026-12-26: "Making it required is safer. Yes."). A ratio of 0 counts as none: it splits nothing.
+  {
+    const auto n = root["surface_water"]["runoff_ratio_of"];
+    if (runoff_ratio_on && !n)
+      throw std::runtime_error(
+          "config: surface_water.runoff_ratio is set, so surface_water.runoff_ratio_of is required: `precipitation` "
+          "(the ratio takes r P first, and evaporation is met from the (1 - r) P that reaches the ground) or `surplus` "
+          "(v2.0.1's rule: the ratio takes r max(0, P - ET), and evaporation is met from all of P).");
+    if (!runoff_ratio_on && n)
+      throw std::runtime_error(
+          "config: surface_water.runoff_ratio_of is set, but no runoff ratio acts (surface_water.runoff_ratio is omitted "
+          "or 0), so there is nothing for it to split: remove runoff_ratio_of, or state a runoff_ratio above 0 or "
+          "`raster`.");
+    if (n) runoff_of = wtm::runoff_of_from_name(n.as<std::string>());
+  }
   if (auto n = root["surface_water"]["infiltration_during_flow"]) infiltration_on = n.as<bool>() ? 1 : 0;
   if (auto n = root["surface_water"]["collection"]["method"]) {
     runoff_collector     = n.as<std::string>();
@@ -872,6 +889,15 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
+  // runoff_ratio_of: surplus WITH THE surface_transition TAPER is refused: that taper takes evaporation as a sink inside
+  // the solve, so what precipitation leaves after it is not known where the recharge is split. Under that taper the
+  // split is r P (precipitation), as it always was, and its evapRemoval meets evaporation from all of P (its own July
+  // rule, unchanged: the legacy taper is not given the integrated model's met share).
+  if (runoff_ratio_on && runoff_of == wtm::RunoffOf::surplus && taper_surface_transition)
+    throw std::runtime_error(
+        "config: surface_water.runoff_ratio_of: surplus is not built for evaporation.tapers.surface_transition: true, "
+        "which takes evaporation inside the solve, after the recharge is split. State runoff_ratio_of: precipitation "
+        "(the split that taper has always used), or use et_iterated.");
   // ★ TWO ET MECHANISMS AT ONCE IS A DOUBLE APPLICATION, refused by name (#137). et_iterated puts
   // ET in the coupling's recharge grid as ET_eff(w) = ET_input * A(w); taper 2 puts it in the solve's
   // residual as an implicit sink. Both at once evaporates the same water twice -- a MASS error, not a
