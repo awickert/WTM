@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # Corsica: each unit of lakes walked on the rank that holds it (2026-12-20, commit 68357aa)
 # 100 yr, wet forcing, 1-yr steps, runoff_ratio 0; ship1 = shipped method, lake1 = dev.lake_path.
 # Laptop: AMD Ryzen 7 7840U, 8 cores, 2 threads each. The machine was not idle for these (load 7 to 12), so read

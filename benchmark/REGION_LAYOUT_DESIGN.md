@@ -1,5 +1,10 @@
 # Regions of any shape: the design of the layout layer (stages 1 and 3)
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 Status (2026-12-25): a design to bring back to Andy, written against `master` at 52bedf8e and the branches in
 flight. No source file was changed. It answers stage 1 (the layout as one object) and stage 3 (regions) of
 `benchmark/REGION_LAYOUT_PLAN.md`, with two additions Andy made on 2026-12-25: grids that are not rasters

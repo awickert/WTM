@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # Why Corsica cannot take a step of 20 yr, and a trial that lets one pass take it (2026-12-21, at 90e52b7).
 # Harness: long_step_one.sh <name> <ship|lake> <dt yr> <steps> <start> [PETSc options]; 4 ranks; shipped method
 # unless said. "its by solve" are solver iterations, one number a solve (two stages a pass). Pasted from the runs.

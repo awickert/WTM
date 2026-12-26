@@ -1,3 +1,8 @@
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 STATUS: COMPLETE (2026-12-24)
 
 Reading order: Part 5 (verdict) can be read alone. Part 1 is the code, Part 2 PETSc, Part 3 other models, Part 4 the reasoning from WTM's own measurements (Part 4 was written before 2 and 3 and stands before them in the file).

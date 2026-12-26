@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # CORSICA UNDER THE MODEL'S DEFAULTS, A SECOND REAL LANDSCAPE BESIDE MINNEOPA (2026-12-24, branch basin-corsica from
 # master 8f4af4e9; the model is the build of master 4058dc49 in ~/models/WTM-final, binary 2026-12-24_01:30:45, no
 # source file newer than it; every run is an sbatch job on Agate's msismall partition, on SHARED nodes).

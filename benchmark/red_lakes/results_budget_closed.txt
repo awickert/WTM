@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # benchmark/red_lakes: the budget closes; walls after the walk's rate, evaporation and volume are kept by ground (2026-12-20)
 # The cause of the open budget was found by an agent (its report and probes are in the session's scratch directory,
 # agent_budget/REPORT.md); its three candidates: what changed recently CONFIRMED (the sharing-out of 5398c54),

@@ -1,5 +1,10 @@
 # Water in transit across a restart and across the coupling rollback: measurement and design
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 DECIDED AND BUILT 2026-12-25, not as recommended below. Andy: old snapshots need not stay readable ("we are in heavy
 development with no need to keep anything as it is"), which removes design A's one defect. So the water in transit is
 CARRIED in the snapshot (version 2; version 1 refused), the baseline is taken after the state is read with one
