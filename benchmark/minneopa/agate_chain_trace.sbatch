@@ -41,10 +41,10 @@ run() {   # run <stem> <ranks> <trace 0|1>
     [ "$code" = 0 ] || tail -5 "$stem.err"
     [ "$tr" = 1 ] && du -sh "$RUNS/$stem.trace" | sed 's/^/CHAINTRACE trace size /'
 }
-run plain_n16_r1 16 0
-run trace_n16 16 1
-run trace_n8 8 1
-run plain_n16_r2 16 0
+# ARMS: stem:ranks:trace, in order (default the four above)
+for a in ${ARMS:-plain_n16_r1:16:0 trace_n16:16:1 trace_n8:8:1 plain_n16_r2:16:0}; do
+    IFS=: read -r stem n tr <<< "$a"; run "$stem" "$n" "$tr"
+done
 for f in "$RUNS"/*.out; do
     python3 - "$f" <<'PY'
 import sys, numpy as np
@@ -59,6 +59,7 @@ print(f"CHAINTRACE {sys.argv[1].rsplit('/', 1)[1][:-4]:<14} evaluations {g('eval
 PY
 done
 for n in 16 8; do
+  [ -d "$RUNS/trace_n$n.trace" ] || continue
   python3 "$TREE/benchmark/minneopa/chain_trace.py" --trace "$RUNS/trace_n$n.trace" --network "$S90/network" \
       --mask "$(grep -a "source:" "$RUNS/trace_n$n.yaml" | sed "s/.*source: '\(.*\)'.*/\1/")/minneopa_t0_mask.tif" \
       --unitwork "$S90/list_n1_r1.out" --owner "$S90/minneopa_owner_$n.tif" 2>&1 | sed "s/^/CHAINTRACE n$n | /"
