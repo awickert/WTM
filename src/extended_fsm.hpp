@@ -350,6 +350,9 @@ struct ExtendedFsmResult {
   // The sharings out made (and clocks started) by the shared flat clock (LakeSheetClock). Where it ran, a unit is the old
   // sharing's to rounding, not to the last bit: it is marked in `near` below, as a unit with per-lake clocks is.
   long sheet_steps = 0;
+  // The times the clock was asked to start and did not (it needs the line ramp and one rate over the cells with room);
+  // the sharing went on the old way.
+  long sheet_declined = 0;
   // BY NODE, WITH THE IDENTITY CHECK ON (extended_fsm_beside) and empty without it: 1 where the node's unit ran with
   // per-lake clocks or takes in what such a unit of this part sent it, so that the check holds what it answers to the
   // tolerance (ExtendedFsmBeside::close) and every other node to the last bit (ExtendedFsmClocks).
@@ -1757,6 +1760,7 @@ struct LakeAnswer {
   double                        dropped = 0.0;
   long                          outside_prefix = 0;
   long                          sheet_steps = 0;   // (ExtendedFsmResult::sheet_steps)
+  long                          sheet_declined = 0;   // (ExtendedFsmResult::sheet_declined)
   struct NodeTrace { int k, active; double W; std::size_t mg; };
   std::vector<NodeTrace>        trace;
   std::vector<char>             near;   // (ExtendedFsmResult::near)
@@ -2399,6 +2403,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     if constexpr (!std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
       (void)k; (void)s; (void)lack; (void)gas;
       if (timing) timing->sheet_declined++;
+      res.sheet_declined++;
     } else {
       int i = -1;
       for (std::size_t j = 0; j < sheets.size() && i < 0; j++) if (sheets[j].k < 0) i = static_cast<int>(j);
@@ -2422,6 +2427,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       if (sc.cells.empty() || !one || !(land > 0.0) || !(ramp.extinction_depth > 0.0)) {
         sc.cells.clear();
         if (timing) timing->sheet_declined++;
+        res.sheet_declined++;
         return;
       }
       const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
@@ -2430,6 +2436,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       if (!(sc.T > 0.0)) {                                   // (no ramp to speak of: a porosity of nothing)
         sc.k = -1; sc.cells.clear();
         if (timing) timing->sheet_declined++;
+        res.sheet_declined++;
         return;
       }
       for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - land;
@@ -2440,6 +2447,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       if (best <= t) {
         sc.k = -1; sc.cells.clear(); sc.fronts.clear();
         if (timing) timing->sheet_declined++;
+        res.sheet_declined++;
         return;
       }
       sheet_of[k] = i;
@@ -4317,6 +4325,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
   res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix; res.sheet_steps = a.sheet_steps;
+  res.sheet_declined = a.sheet_declined;
   res.near = std::move(a.near);
   if (lake_ledger_trace_on()) {
     static long call = 0;

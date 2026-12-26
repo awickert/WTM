@@ -3904,6 +3904,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
       user_context->lake_dropped += r.dropped;
+      user_context->lake_sheet_steps += r.sheet_steps; user_context->lake_sheet_declined += r.sheet_declined;
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
       efsm_space.take_back(r);                              // the result's arrays, for the finish and the next call
       user_context->lake_fields.left();                     // what the lake cells evaporated and shed: finish_lake_fields
