@@ -68,8 +68,8 @@ equilibrium run, which then finds the lake levels.
     ground          no cell is held: every land cell, a closed depression's included, is capped at its ground
     spill           every cell under its leaf depression's spill level is held at that level: the lake full
                     to the sill over which it spills
-    raster:<path>   a level per cell from a raster on the inputs' grid; a cell whose level is above its ground
-                    is held there, and every other cell is capped at its ground
+    raster:<path>   a level per cell from a raster on the inputs' grid; a cell whose level is at or above its
+                    ground is held there, and every other cell is capped at its ground
 
 HELD means a Dirichlet head (f = h - level): the lake is the boundary the ground water is solved against, which
 is Andy's "know where the water level is in the lakes ... and solve everything as a boundary value problem". A
@@ -78,7 +78,13 @@ held lake can therefore feed the ground around it, as a real lake at that level 
 THE SPILL LEVEL, exactly: the integrated model's depression hierarchy (`g_drainage.hierarchy`, from
 `wtm::hierarchy_of_network` on rank 0, the one the extended FSM is read from) gives each cell its leaf
 depression, `label[c]`, and each depression its spill elevation, `deps[label].out_elev`. A land cell c is held
-at `out_elev(label[c])` when `label[c]` is not the ocean, that level is finite, and it is above z_c. A cell of a
+at `out_elev(label[c])` when `label[c]` is not the ocean, that level is finite, and it is at or above z_c.
+
+AT OR ABOVE, not above (changed after the first Minneopa measurements, 2026-12-26): a lake can stand ON a ground at its
+own level at no depth (the extended FSM's "stays on that ground"; the DEM's flats), and such a cell is the lake's.
+Given the levels of a settled run's lakes taken as the cells with water above their ground, a cell whose ground is its
+neighbor lake's level stood at its ground in the settled run and 0.33 m below it in the steady answer (Agate jobs
+11253908, 11254693). A cell of a
 leaf's catchment below the leaf's spill level is a cell the leaf's lake covers when full, because the leaf's
 region is flooded from its pit in order of elevation up to that sill.
 

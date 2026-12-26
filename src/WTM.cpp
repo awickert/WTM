@@ -4263,7 +4263,12 @@ void update(
 //   ground   none held
 //   spill    a land cell under its leaf depression's spill level, out_elev of label[c] in the integrated model's
 //            hierarchy (g_drainage, the one the extended FSM is read from), is held at that level
-//   raster   the raster's level, where it is above the cell's ground
+//   raster   the raster's level, where it is at or above the cell's ground
+// AT OR ABOVE: a lake may stand ON a ground at its own level, at no depth (the extended FSM's "stays on that ground",
+// a flat at the lake's level), and that cell is the lake's as much as a flooded one. Holding only the cells strictly
+// below the level left those out: on Minneopa, given the levels of a settled run's lakes (the cells with water above
+// their ground), a cell whose ground is its neighbor lake's level stood at its ground in the settled run and 0.33 m
+// below it in the steady answer (Agate jobs 11253908, 11254693; benchmark/STEADY_RUN_DESIGN.md, sec. 3).
 static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                        richdem::dephier::DepressionHierarchy<float>& deps) {
   PetscMPIInt rank;
@@ -4273,7 +4278,7 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const size_t n = arp.topo.size();
     level.assign(n, std::numeric_limits<double>::quiet_NaN());
     const auto hold = [&](const size_t k, const double lvl) {
-      if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl > static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
+      if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl >= static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
     };
     if (params.steady_lakes == "spill") {
       build_depressions(params, arp, deps, user_context);   // the integrated model's: g_drainage and the lakes

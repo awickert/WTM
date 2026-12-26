@@ -71,7 +71,8 @@ run:
                                #                   its own sill. Not the level of two full lakes merged, which stands
                                #                   at their parent's higher sill.
                                #   raster:<path>   a raster of levels (m) on the inputs' grid; a land cell is held where
-                               #                   its level is above its ground, and capped at its ground elsewhere
+                               #                   its level is at or above its ground (at it: a lake standing on that
+                               #                   ground at no depth), and capped at its ground elsewhere
                                # With surface_water.routing: off (no lakes) only ground is taken.
 #   solver: anderson           # anderson | picard | newton. One residual for the three: each cell's equation in
                                # head, divided by its own conductance (a Jacobi sweep's move), capped at the ground.
