@@ -11,7 +11,7 @@
 // steps ran to the pass cap).
 //
 // This follows a whole depression. The unknown is the lake's level. Cells are taken in order of
-// ground elevation, cells of equal elevation as one group, and the stage is walked from event to
+// ground elevation, cells of equal elevation as one group, and the stage is followed from event to
 // event:
 //
 //   between events   the cells under water pool their inflow and pay the open-water rate; the

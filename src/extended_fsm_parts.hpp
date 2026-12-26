@@ -3,7 +3,7 @@
 
 // THE LAKE NETWORK, HELD IN PARTS: EACH UNIT ON THE RANK THAT HOLDS IT (model: integrated; 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md, "The walk on the rank that holds
-// each unit").
+// each unit": a heading from before 2026-12-26, when one call of the extended FSM was called a walk).
 //
 // Until this file the extended FSM ran on rank 0: at every evaluation of the residual five fields
 // were gathered to that rank, the extended FSM ran on every lake of the landscape there in series, and three
