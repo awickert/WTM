@@ -2636,10 +2636,12 @@ TEST_CASE("lake network: the units are run in the order of the scan, from a heap
   // THE UNITS' ORDER (2026-12-26). A unit can be run when what other parts send to its leaves has come; of those that
   // can, the one of highest priority, and the first in the list among equals. Until the heap of ready units every unit
   // was asked what it lacked at every turn (LakePipe::missing), which cost O(units^2) a call. Here: twelve lakes, each a
-  // unit of its own, with priorities that tie, each sent one record by another part, the records coming one a poll in a
-  // scrambled order. The order is held against the old rule worked out here by hand, and against the scan, which the
-  // extended FSM keeps beside the heap when it is handed an ExtendedFsmCheck (units_differ); and, without the check,
-  // missing() is asked once for each unit and no more.
+  // unit of its own, with priorities that tie; six are sent one record each by another part, the records coming one a
+  // poll in a scrambled order, and six can be run from the start, so that several units are ready together and the
+  // rule among equals decides (a guard: the order the rule gives is not the order the reversed rule gives). The order
+  // is held against the old rule worked out here by hand, and against the scan, which the extended FSM keeps beside the
+  // heap when it is handed an ExtendedFsmCheck (units_differ); and, without the check, missing() is asked once for each
+  // unit and no more.
   Sharp sharp;
   const std::vector<long> priority = {3, 1, 3, 2, 1, 3, 0, 2, 3, 1, 2, 3};
   const std::size_t       N        = priority.size();
@@ -2657,33 +2659,39 @@ TEST_CASE("lake network: the units are run in the order of the scan, from a heap
   net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
   net.finish();
   REQUIRE(net.units.size() == N);
-  // the records: one into each lake's leaf, coming in this order
-  const std::vector<int> comes = {7, 2, 11, 0, 5, 9, 1, 4, 10, 3, 8, 6};
+  // the records: one into each of six lakes' leaves (link_node), coming in this order (link by link)
+  const std::vector<int> link_node = {7, 2, 11, 5, 9, 3};
+  const std::vector<int> comes     = {2, 0, 5, 1, 4, 3};
   const auto timetable = [&] {
     Timetable p;
-    for (std::size_t k = 0; k < N; k++) p.link_node.push_back(static_cast<int>(k));
-    p.in.assign(N, 0); p.comes = comes;
+    p.link_node = link_node; p.in.assign(link_node.size(), 0); p.comes = comes;
     return p;
   };
-  // the old rule, worked out by hand: at every turn a poll, then of the units whose record has come and that have not
-  // run, the highest priority, the first in the list among equals; none: a wait (one more poll), and again
-  std::vector<long> want;
-  {
-    std::vector<char> in(N, 0), run(N, 0);
-    std::size_t       next = 0;
+  // the old rule, worked out by hand: at every turn a poll, then of the units whose records have come and that have
+  // not run, the highest priority, the first in the list among equals (`last`: the last, the rule turned round);
+  // none: a wait (one more poll), and again
+  const auto by_hand = [&](const bool last) {
+    std::vector<long> order;
+    std::vector<char> in(N, 1), run(N, 0);
+    for (const int k : link_node) in[static_cast<std::size_t>(k)] = 0;
+    std::size_t next = 0;
+    const auto poll = [&] { if (next < comes.size()) in[static_cast<std::size_t>(link_node[static_cast<std::size_t>(comes[next++])])] = 1; };
     for (std::size_t step = 0; step < N; step++)
       for (;;) {
-        if (next < N) in[static_cast<std::size_t>(comes[next++])] = 1;
+        poll();
         std::size_t best = N;
         for (std::size_t u = 0; u < N; u++) {
           const int k = net.units[u].front();
           if (run[u] || !in[static_cast<std::size_t>(k)]) continue;
-          if (best == N || net.unit_priority[u] > net.unit_priority[best]) best = u;
+          if (best == N || net.unit_priority[u] > net.unit_priority[best] || (last && net.unit_priority[u] == net.unit_priority[best])) best = u;
         }
-        if (best != N) { run[best] = 1; want.push_back(static_cast<long>(best)); break; }
-        if (next < N) in[static_cast<std::size_t>(comes[next++])] = 1;
+        if (best != N) { run[best] = 1; order.push_back(static_cast<long>(best)); break; }
+        poll();
       }
-  }
+    return order;
+  };
+  const std::vector<long> want = by_hand(false);
+  CHECK(want != by_hand(true));                            // (a guard: the rule among equals decides here)
   {
     Timetable             p = timetable();
     wtm::ExtendedFsmCheck check;
@@ -2701,6 +2709,7 @@ TEST_CASE("lake network: the units are run in the order of the scan, from a heap
     (void)wtm::extended_fsm_stage(net, stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, nullptr, &p);
     b.on = was;
     CHECK(p.asked == static_cast<long>(N));                // once a unit, at the start of the call
+    CHECK(p.next == comes.size());                         // (a guard: every record came)
   }
 }
 
