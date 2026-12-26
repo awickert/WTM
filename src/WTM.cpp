@@ -4137,11 +4137,14 @@ void update(
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
     couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
-  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time.
-  if (mpi_rank == 0)
+  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time. model: integrated
+  // runs no FillSpillMerge, so its line has the GW time alone, and no fullness census.
+  if (mpi_rank == 0 && params.lake_path)
+    std::cerr << "t GW time (report) = " << gw_seconds << " s" << std::endl;
+  else if (mpi_rank == 0)
     std::cerr << "t GW time (report) = " << gw_seconds << " s;  FSM time (report) = " << g_fsm_seconds - fsm_seconds_at_start
               << " s" << std::endl;
-  if (params.fsm_on && mpi_rank == 0)
+  if (params.fsm_on && !params.lake_path && mpi_rank == 0)
     std::cerr << "t FSM fullness (last step) = " << arp.fsm_n_full_depressions << " / "
               << arp.fsm_n_depressions << " depressions full" << std::endl;
 
