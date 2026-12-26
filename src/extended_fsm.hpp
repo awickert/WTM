@@ -1243,12 +1243,12 @@ class LakeEvenSheet {
 // reaches every cell through ONE NUMBER for each part of the path: D, the depth the sheet has given (D' = s), below
 // the extinction depth, and beta, that depth as the ramp's evaporation answers it (beta' = s - beta/T), on the ramp.
 // Each cell is its own path, which does not depend on the lake, plus that number:
-//     x(t) = xe + Q (t - te) + D(t) - De                                        below
-//     x(t) = beta(t) - e^{-(t-te)/T} be + bT + (xe - bT) e^{-(t-te)/T},  b = Q - land   on the ramp
-// with (te, xe, De, be) taken where the cell entered that part (the clock's start, or the moment it crossed the
-// extinction depth). A change of the sheet changes D and beta from then on and touches no cell. When each cell
-// arrives is then a closed form (a straight line to the extinction depth and one logarithm), and the earliest is
-// found by going over them (arrival): no cell is planned, and nothing is written but the arrival of the next.
+//     x(t) = x0 + Q (t - t0) + D(t)                       below (since the clock started at t0)
+//     x(t) = beta(t) + bT + K e^{-(t - t0)/T},  b = Q - land   on the ramp
+// with K fixed where the cell entered the ramp (the clock's start, or the moment it crossed the extinction depth).
+// A change of the sheet changes D and beta from then on and touches no cell. When each cell arrives is then a
+// closed form (a straight line to the extinction depth and one logarithm), and the earliest is found by going over
+// them (next): no cell is planned, and nothing is written but the arrival of the next.
 //   EXACT, NOT APPROXIMATE: the same path as evaporation_path takes, written another way, so the same arrivals to
 // rounding. Against today's plan-everything sharing (a copy of evaporation_path's LineRamp branch, line for line),
 // 24 trials of 200 cells, losing and gaining, rooms to 0.5 and 3 m: the same cells arrived in the same order, the
@@ -1264,11 +1264,12 @@ struct LakeSheetClock {
     std::size_t c;
     double      area, lacks, Q, b;   // lacks: what the lake makes up for it; Q = its inflow + lacks; b = Q - land
     double      x0;                  // its stored water less its surface when the clock started
-    double      te, xe, De, be;      // where it entered its part of the path: time, x, D and beta there
+    double      K;                   // on the ramp: x = beta + bT + K u (u below)
     char        ramp;                // on the ramp (1) or below the extinction depth (0)
   };
   int                      k = -1;   // the lake whose ground it carries; -1: off
   double                   t0 = 0.0, t = 0.0, s = 0.0, D = 0.0, beta = 0.0;   // started; brought to; the sheet since t; D and beta at t
+  double                   u = 1.0;     // e^{-(t - t_u)/T}, from a moment t_u the clock chose (rebase)
   double                   T = 0.0, xd = 0.0, land = 0.0, surf = 0.0;          // the ground's one time constant, extinction depth (as x), land rate, surface
   double                   lack = 0.0;                                         // what the ground's losing cells lack (m^3 per time), fixed while it runs
   double                   gas = 0.0;   // the ground's gaining cells at their surface: area x (inflow - land), summed
@@ -1276,45 +1277,68 @@ struct LakeSheetClock {
   std::vector<Cell>        cells;       // the cells with room
   std::vector<std::size_t> fronts, due; // places in `cells`: those whose arrival stands written; those that arrived
 
-  double x_now(const Cell& e) const {
-    if (!e.ramp) return e.xe + e.Q * (t - e.te) + (D - e.De);
-    const double f = std::exp(-(t - e.te) / T);
-    return beta - f * e.be + e.b * T + (e.xe - e.b * T) * f;
-  }
+  // ON THE RAMP each cell is x = beta + bT + K u: its own exponential, e^{-(t - te)/T} from where it entered the ramp,
+  // is K u with one u for every cell, so that bringing a cell to now is a multiplication and no cell needs an
+  // exponential of its own. (u is made 1 again, and every K multiplied by it, when it falls below 1e-150: rebase.)
+  // BELOW THE EXTINCTION DEPTH a cell has been there since the clock started: x = x0 + Q (t - t0) + D.
+  double x_now(const Cell& e) const { return e.ramp ? beta + e.b * T + e.K * u : e.x0 + e.Q * (t - t0) + D; }
   // what reached the cell since the clock started, beside its storage (m of water): its inflow, what it lacks, the sheet
   double water_in(const Cell& e) const { return e.Q * (t - t0) + D; }
+  void start(const double now) { t0 = t = now; D = 0.0; beta = 0.0; u = 1.0; for (Cell& e : cells) e.K = e.x0 - e.b * T; }
   // the common numbers brought to `to` on the sheet s, and every cell that crossed the extinction depth on the way
   // moved to the ramp at the moment it crossed
   void advance(const double to) {
     const double dt = to - t;
     if (!(dt > 0.0)) return;
+    if (dt > 300.0 * T) { advance(t + 300.0 * T); advance(to); return; }   // (so that no exponential underflows)
     const double sT = s * T;
     for (Cell& e : cells) {
       if (e.ramp) continue;
       const double x = x_now(e), up = e.Q + s;
       if (!(up > 0.0) || x + up * dt < xd) continue;
-      const double tc = t + std::max(0.0, (xd - x) / up);
-      e.be = sT + (beta - sT) * std::exp(-(tc - t) / T);
-      e.De = D + s * (tc - t);
-      e.te = tc; e.xe = xd; e.ramp = 1;
+      const double tc = std::max(0.0, (xd - x) / up);        // from t
+      const double uc = u * std::exp(-tc / T), bc = sT + (beta - sT) * std::exp(-tc / T);
+      e.K = (xd - bc - e.b * T) / uc;
+      e.ramp = 1;
     }
     D += s * dt;
     beta = sT + (beta - sT) * std::exp(-dt / T);
+    u *= std::exp(-dt / T);
     t = to;
-  }
-  // when the cell reaches its surface on the sheet s from now (infinity: not on this sheet)
-  double arrival(const Cell& e) const {
-    double x = x_now(e), from = t;
-    if (x >= 0.0) return t;
-    if (!e.ramp) {
-      const double up = e.Q + s;
-      if (!(up > 0.0)) return std::numeric_limits<double>::infinity();
-      from += (xd - x) / up;
-      x = xd;
+    if (u < 1e-150) {                                        // rebase
+      for (Cell& e : cells) if (e.ramp) e.K *= u;
+      u = 1.0;
     }
-    const double k = (s + e.b) * T;
-    if (!(k > 0.0)) return std::numeric_limits<double>::infinity();
-    return from + T * std::log1p(-x / k);
+  }
+  // THE NEXT ARRIVAL on the sheet s from now: the cells that reach their surface first (`fronts`, places in `cells`)
+  // and when, or infinity when none does before `until`. On the ramp a cell arrives after T log(1 + r), r = -x / ((s + b) T),
+  // so the earliest is the least r and one logarithm is taken; below the extinction depth after a straight line to
+  // it and then the same.
+  double next(const double until) {
+    const double never = std::numeric_limits<double>::infinity();
+    fronts.clear();
+    double      best_r = never;
+    for (std::size_t at = 0; at < cells.size(); at++) {      // the ramp: the least r
+      const Cell& e = cells[at];
+      if (!e.ramp) continue;
+      const double k = (s + e.b) * T;
+      if (!(k > 0.0)) continue;
+      const double r = std::max(0.0, -x_now(e) / k);
+      if (r < best_r) { best_r = r; fronts.assign(1, at); }
+      else if (r == best_r) fronts.push_back(at);
+    }
+    double best = best_r < never ? t + T * std::log1p(best_r) : never;
+    for (std::size_t at = 0; at < cells.size(); at++) {      // below: each in full
+      const Cell& e = cells[at];
+      if (e.ramp) continue;
+      const double up = e.Q + s, k = (s + e.b) * T;
+      if (!(up > 0.0) || !(k > 0.0)) continue;
+      const double when = t + std::max(0.0, (xd - x_now(e)) / up) + T * std::log1p(-xd / k);
+      if (when < best) { best = when; fronts.assign(1, at); }
+      else if (when == best) fronts.push_back(at);
+    }
+    if (!(best < until)) { fronts.clear(); return never; }
+    return best;
   }
 };
 // A CELL AT THE START OF A CALL, ON ITS OWN: what stands above its surface is its lake's, it has evaporated
@@ -2173,20 +2197,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     sc.room.leave(e.area);
     sc.cells[at] = sc.cells.back(); sc.cells.pop_back();
   };
-  // THE NEXT ARRIVAL ON THE SHEET THAT NOW STANDS, from every cell's closed form (LakeSheetClock::arrival): the cells
-  // whose arrival is the earliest (`fronts`), and when (infinity: none in the stage). sheet_write writes their shedding,
-  // each with the feed its plan would have, area x (b + s).
-  const auto sheet_find = [&](LakeSheetClock& sc) {
-    double best = never;
-    sc.fronts.clear();
-    for (std::size_t at = 0; at < sc.cells.size(); at++) {
-      const double when = sc.arrival(sc.cells[at]);
-      if (when < best) { best = when; sc.fronts.assign(1, at); }
-      else if (when == best && when < never) sc.fronts.push_back(at);
-    }
-    if (!(best < tau)) { sc.fronts.clear(); best = never; }
-    return best;
-  };
+  // THE NEXT ARRIVAL ON THE SHEET THAT NOW STANDS (LakeSheetClock::next), and sheet_write: the shedding of the cells
+  // that arrive then, each with the feed its plan would have, area x (b + s).
   const auto sheet_write = [&](LakeSheetClock& sc, const int k, const double best) {
     if (sc.fronts.empty()) return;
     shed_hold(k);
@@ -2220,7 +2232,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       const double R = lake_without_ground(k) + sc.gas;      // as partition counts it: the ground's gaining cells at their surface added
       if (!(R > 0.0 && R >= sc.lack) || sc.cells.empty()) { sheet_stop(k); return false; }
       sc.s = sc.room.rate(R - sc.lack);                      // the even sheet
-      const double best = sheet_find(sc);
+      const double best = sc.next(tau);
       if (best <= t) {                                       // full the instant the sheet stands: out of the lake's water
         sc.due = sc.fronts;
         std::sort(sc.due.begin(), sc.due.end(), std::greater<std::size_t>());
@@ -2257,7 +2269,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         else if (!(net.land[c] == land && net.porosity[c] == por)) one = false;
         LakeSheetClock::Cell e;
         e.c = c; e.area = net.area[c]; e.lacks = lake_cell_lacks(net, c, inflow[c]); e.Q = inflow[c] + e.lacks; e.b = 0.0;
-        e.x0 = cs.S - cs.surf; e.te = t; e.xe = e.x0; e.De = 0.0; e.be = 0.0;
+        e.x0 = cs.S - cs.surf; e.K = 0.0;
         e.ramp = cs.S >= storedVolume(-ramp.extinction_depth, net.porosity[c]) ? 1 : 0;   // as evaporation_path decides it
         sc.cells.push_back(e);
         sc.room.add(c, net.area[c], cs.S, cs.surf);
@@ -2268,12 +2280,13 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         return;
       }
       const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
-      sc.k = k; sc.t0 = t; sc.t = t; sc.s = s; sc.D = 0.0; sc.beta = 0.0;
+      sc.k = k; sc.s = s;
       sc.T = (surf - dry) / land; sc.xd = dry - surf; sc.land = land; sc.surf = surf; sc.lack = lack; sc.gas = gas;
       for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - land;
+      sc.start(t);
       // A cell the old sharing planned as not yet full that comes out as arriving now (they differ by rounding): the
       // clock does not start, and the old sharing's plans stand.
-      const double best = sheet_find(sc);
+      const double best = sc.next(tau);
       if (best <= t) {
         sc.k = -1; sc.cells.clear(); sc.fronts.clear();
         if (timing) timing->sheet_declined++;

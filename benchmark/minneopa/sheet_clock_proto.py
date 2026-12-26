@@ -1,7 +1,10 @@
 """sheet_clock_proto.py: THE SHARED FLAT CLOCK, PROTOTYPE (2026-12-26, branch even-sheet; src/extended_fsm.hpp, LakeSheetClock).
 
-Run: python3 benchmark/minneopa/sheet_clock_proto.py (pure Python, a few seconds). On 2026-12-26: 24 of 24 trials the same
-cells arrived in the same order, the largest difference of an arrival 1.124e-15 of the stage.
+Run: python3 benchmark/minneopa/sheet_clock_proto.py (pure Python, about a minute). On 2026-12-26, against the re-plan,
+for each of two forms of the clock (the first, each cell with its own entry exponential; and SheetClock, LakeSheetClock
+line for line: one exponential u for all, K per cell, the earliest ramp arrival by the least ratio, advance in pieces of
+300 T) and each of two stages (a year; 1000 years, 1280 T): 24 of 24 trials the same cells arrived in the same order;
+the largest difference of an arrival 1.124e-15 and 9.33e-17 of the stage (first form), 1.419e-15 and 9.35e-17 (SheetClock).
 
 A lake gives to a ground of N cells with room (GIVING, the lake covers what the losing cells lack). Two ways to find
 when each cell reaches its surface:
@@ -163,6 +166,100 @@ def clock(cells, R0, L, surf, dry, tau):
             room[i] = False; out.append((t, i))
     return out
 
+class SheetClock:
+    """LakeSheetClock of src/extended_fsm.hpp, line for line (the K form, the least ratio, advance in pieces)."""
+    def __init__(self, cells, L, surf, dry):
+        self.T = (surf - dry) / L; self.xd = dry - surf
+        self.c = []
+        for i, (a, q, S0) in enumerate(cells):
+            lk = lacks(q, L); Q = q + lk
+            self.c.append(dict(i=i, Q=Q, b=Q - L, x0=S0 - surf, K=0.0, ramp=S0 >= dry))
+        self.t0 = self.t = 0.0; self.D = 0.0; self.beta = 0.0; self.u = 1.0; self.s = 0.0
+        for e in self.c:
+            e['K'] = e['x0'] - e['b'] * self.T
+    def x_now(self, e):
+        return self.beta + e['b'] * self.T + e['K'] * self.u if e['ramp'] else e['x0'] + e['Q'] * (self.t - self.t0) + self.D
+    def advance(self, to):
+        dt = to - self.t
+        if not dt > 0.0:
+            return
+        T = self.T
+        if dt > 300.0 * T:
+            self.advance(self.t + 300.0 * T); self.advance(to); return
+        sT = self.s * T
+        for e in self.c:
+            if e['ramp']:
+                continue
+            x = self.x_now(e); up = e['Q'] + self.s
+            if not up > 0.0 or x + up * dt < self.xd:
+                continue
+            tc = max(0.0, (self.xd - x) / up)
+            uc = self.u * math.exp(-tc / T); bc = sT + (self.beta - sT) * math.exp(-tc / T)
+            e['K'] = (self.xd - bc - e['b'] * T) / uc; e['ramp'] = True
+        self.D += self.s * dt
+        self.beta = sT + (self.beta - sT) * math.exp(-dt / T)
+        self.u *= math.exp(-dt / T)
+        self.t = to
+        if self.u < 1e-150:
+            for e in self.c:
+                if e['ramp']:
+                    e['K'] *= self.u
+            self.u = 1.0
+    def next(self, until):
+        T = self.T; fronts = []; best_r = math.inf
+        for at, e in enumerate(self.c):
+            if not e['ramp']:
+                continue
+            k = (self.s + e['b']) * T
+            if not k > 0.0:
+                continue
+            r = max(0.0, -self.x_now(e) / k)
+            if r < best_r:
+                best_r = r; fronts = [at]
+            elif r == best_r:
+                fronts.append(at)
+        best = self.t + T * math.log1p(best_r) if best_r < math.inf else math.inf
+        for at, e in enumerate(self.c):
+            if e['ramp']:
+                continue
+            up = e['Q'] + self.s; k = (self.s + e['b']) * T
+            if not up > 0.0 or not k > 0.0:
+                continue
+            when = self.t + max(0.0, (self.xd - self.x_now(e)) / up) + T * math.log1p(-self.xd / k)
+            if when < best:
+                best = when; fronts = [at]
+            elif when == best:
+                fronts.append(at)
+        if not best < until:
+            return math.inf, []
+        return best, fronts
+
+def clock_cpp(cells, R0, L, surf, dry, tau):
+    sc = SheetClock([c for c in cells], L, surf, dry)
+    sc.c = [e for e in sc.c if cells[e['i']][2] < surf]
+    lack = sum(a * lacks(q, L) for a, q, _ in cells)
+    gas = sum(a * (q - L) for a, q, S0 in cells if not S0 < surf and q >= L)
+    area = sum(cells[e['i']][0] for e in sc.c)
+    out = []
+    while sc.c:
+        R = R0 + gas
+        if not (R > 0.0 and R >= lack):
+            break
+        sc.s = (R - lack) / area
+        best, fronts = sc.next(tau)
+        if best == math.inf:
+            break
+        sc.advance(best)
+        for at in sorted(fronts, reverse=True):
+            e = sc.c[at]; a, q, _ = cells[e['i']]
+            out.append((sc.t, e['i']))
+            if q >= L:
+                gas += a * (q - L)
+            area -= a
+            sc.c[at] = sc.c[-1]; sc.c.pop()
+    out.sort()
+    return out
+
 def trial(seed, n, frac_gain, tau, below):
     rnd = random.Random(seed)
     L = 0.64 / 3.15e7; surf = 0.0; dry = -0.25 * 2.0   # porosity 0.25, extinction depth 2 m
@@ -175,7 +272,7 @@ def trial(seed, n, frac_gain, tau, below):
     lack = sum(a * lacks(q, L) for a, q, _ in cells)
     R0 = lack + 900.0 * n * L * 0.3                      # the lake covers what they lack, and gives a sheet
     old = replan(cells, R0, L, surf, dry, tau)
-    new = clock(cells, R0, L, surf, dry, tau)
+    new = clock_cpp(cells, R0, L, surf, dry, tau) if CPP else clock(cells, R0, L, surf, dry, tau)
     m = min(len(old), len(new))
     same_set = sorted(i for _, i in old) == sorted(i for _, i in new)
     worst = 0.0
@@ -189,11 +286,14 @@ def trial(seed, n, frac_gain, tau, below):
           f"same order {order_same}, largest |dt|/tau {worst:.3e}")
     return worst
 
+CPP = False
 if __name__ == "__main__":
-    tau = 3.15e7
-    w = 0.0
-    for seed in range(4):
-        for fg in (0.0, 0.5, 1.0):
-            for below in (0.5, 3.0):
-                w = max(w, trial(seed, 200, fg, tau, below))
-    print("WORST", w)
+    for CPP in (False, True):
+        print("CLOCK", "as LakeSheetClock is written (K form, least ratio)" if CPP else "first form (entry beta)")
+        for tau in (3.15e7, 3.15e10):                      # a year, and 1000 years (1280 time constants: advance in pieces, rebase)
+            w = 0.0
+            for seed in range(4):
+                for fg in (0.0, 0.5, 1.0):
+                    for below in (0.5, 3.0):
+                        w = max(w, trial(seed, 200, fg, tau, below))
+            print("WORST", tau, w)
