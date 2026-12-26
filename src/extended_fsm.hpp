@@ -3992,6 +3992,42 @@ struct LakeNear {
     return true;
   }
 };
+// TWO SENT RATES THE SAME TO ROUNDING (where the shared flat clock ran). Each is a step function, (moment, rate) at each
+// change. The old sharing out planned every cell again at every arrival, and a cell planned again sheds a feed a few
+// bits off what it shed: a full lake below then wrote a "change" of its rate by rounding, which the clock does not
+// write. So the two are compared as what they SEND: the water sent up to every moment either changes, and the last
+// rate, each to rounding (LakeNear). A change of rule would move what is sent by far more.
+inline bool lake_same_rate_to_rounding(const std::vector<double>& cx, const std::vector<double>& cy, LakeNear& near) {
+  if (cx.empty() || cy.empty()) return cx.empty() && cy.empty();
+  std::vector<double> at;
+  for (std::size_t j = 0; j < cx.size(); j += 2) at.push_back(cx[j]);
+  for (std::size_t j = 0; j < cy.size(); j += 2) at.push_back(cy[j]);
+  std::sort(at.begin(), at.end());
+  // the water each sends from the first change on, at each moment of `at`, and the largest rate x span (the scale)
+  const auto sent = [&](const std::vector<double>& c, std::vector<double>& vol) {
+    vol.assign(at.size(), 0.0);
+    double v = 0.0, rate = 0.0, last = at.front();
+    std::size_t j = 0;
+    for (std::size_t q = 0; q < at.size(); q++) {
+      while (j < c.size() && c[j] <= at[q]) {
+        v += rate * (c[j] - last); last = c[j]; rate = c[j + 1]; j += 2;
+      }
+      vol[q] = v + rate * (at[q] - last);
+    }
+    return rate;
+  };
+  std::vector<double> vx, vy;
+  const double rx = sent(cx, vx), ry = sent(cy, vy);
+  if (!near(rx, ry)) return false;
+  double scale = 0.0;
+  for (std::size_t q = 0; q < at.size(); q++) scale = std::max(scale, std::max(std::fabs(vx[q]), std::fabs(vy[q])));
+  for (std::size_t q = 0; q < at.size(); q++) {
+    const double d = std::fabs(vx[q] - vy[q]);
+    if (!(d <= LAKE_ROUNDING * scale + 1e-12)) return false;
+    if (scale > 0.0) near.worst = std::max(near.worst, d / scale);
+  }
+  return true;
+}
 // What one call of the exchange was handed, held against what another was: the same records, to the last bit, or to
 // rounding where `near` says so.
 inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, LakeNear& near) {
@@ -4004,6 +4040,7 @@ inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeF
     std::vector<double> cx, cy;
     x.rate.each_change([&](const double t, const double v) { cx.push_back(t); cx.push_back(v); });
     y.rate.each_change([&](const double t, const double v) { cy.push_back(t); cy.push_back(v); });
+    if (near.rounding) { if (!lake_same_rate_to_rounding(cx, cy, near)) return false; continue; }
     if (cx.size() != cy.size()) return false;
     for (std::size_t j = 0; j < cx.size(); j++) if (!near(cx[j], cy[j])) return false;
   }
@@ -4130,6 +4167,27 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   }
   const bool counts_same = r.events == o.events && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills && r.stays == o.stays &&
                            r.ran_out == o.ran_out && near(r.dropped, o.dropped);
+  // where a call the clock ran in differs beyond rounding, by how much: the cell whose stored water, evaporation or
+  // shedding is furthest apart, each lake's level and volume furthest apart, and the counts
+  if (near.rounding && (cells_differ > 0 || !lakes_same || !counts_same)) {
+    double cw = 0.0; std::size_t cc = 0; int what = -1;
+    for (std::size_t c = 0; sized && c < r.stored_end.size(); c++) {
+      const double d[3] = {std::fabs(r.stored_end[c] - o.stored_end[c]), std::fabs(r_evaporated[c] - o.evaporated[c]), std::fabs(r_shed[c] - o.shed[c])};
+      for (int w = 0; w < 3; w++) if (d[w] > cw) { cw = d[w]; cc = c; what = w; }
+    }
+    double lw = 0.0, vw = 0.0;
+    for (std::size_t i = 0; i < std::min(r.lakes.size(), o.lakes.size()); i++) {
+      lw = std::max(lw, std::fabs(r.lakes[i].level - o.lakes[i].level));
+      vw = std::max(vw, std::fabs(r.lakes[i].volume - o.lakes[i].volume));
+    }
+    std::fprintf(stderr, "EXTENDED FSM BESIDE ROUNDING-CALL DETAIL: worst cell %zu %s %.17g against %.17g (|d| %.3e); lakes %zu/%zu, level |d| %.3e m, "
+                 "volume |d| %.3e m3; events %ld/%ld merges %ld/%ld splits %ld/%ld spills %ld/%ld stays %ld/%ld dropped %.3e/%.3e lake names/cells %s\n",
+                 cc, what == 0 ? "stored" : what == 1 ? "evaporated" : what == 2 ? "shed" : "-",
+                 what == 0 ? r.stored_end[cc] : what == 1 ? r_evaporated[cc] : what == 2 ? r_shed[cc] : 0.0,
+                 what == 0 ? o.stored_end[cc] : what == 1 ? o.evaporated[cc] : what == 2 ? o.shed[cc] : 0.0, cw,
+                 r.lakes.size(), o.lakes.size(), lw, vw, r.events, o.events, r.merges, o.merges, r.splits, o.splits, r.spills, o.spills,
+                 r.stays, o.stays, r.dropped, o.dropped, sized && r.lake == o.lake ? "same" : "DIFFER");
+  }
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
   const long standing_unlike = memo && memo->made != made0 ? memo->standing_unlike : 0;           // the call made them: cells kept by a flag they do not fit
