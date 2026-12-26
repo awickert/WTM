@@ -505,7 +505,8 @@ struct AppCtx {
   long   rank_evaluations = 0;
   wtm::ExtendedFsmTiming* extended_fsm_timing = nullptr;   // output.trace.timing: the extended FSM's seconds by part and by unit (this rank); null when off
   wtm::SolveTiming solve_timing;   // output.trace.timing: this rank's seconds outside the residual, by part (SOLVETIME; src/solve_timing.hpp)
-  long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
+  long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;
+  long lake_sheet_steps = 0, lake_sheet_declined = 0;   // the shared flat clock: its starts and sharings, and its refusals   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
   // MARKER rather than as a head. Lazily allocated under TR-BDF2 only.

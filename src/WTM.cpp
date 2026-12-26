@@ -4622,6 +4622,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     MPI_Allreduce(mine, all, 5, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
     user_context.lake_events = all[0]; user_context.lake_spills = all[1]; user_context.lake_merges = all[2];
     user_context.lake_splits = all[3]; user_context.lake_ran_out = all[4];
+    long sheet_mine[2] = {user_context.lake_sheet_steps, user_context.lake_sheet_declined}, sheet_all[2];
+    MPI_Allreduce(sheet_mine, sheet_all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+    user_context.lake_sheet_steps = sheet_all[0]; user_context.lake_sheet_declined = sheet_all[1];
     double dropped_all = 0.0;
     MPI_Allreduce(&user_context.lake_dropped, &dropped_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     user_context.lake_dropped = dropped_all;
@@ -4638,6 +4641,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those calls did not reach the end of their stage" : "");
+  // THE SHARED FLAT CLOCK (wtm::LakeSheetClock), said in every run: whether it ran at all, which a change to it must know
+  // to find the runs it can move (2026-12-26).
+  if (params.lake_path && user_context.lake_calls > 0)
+    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the shared flat clock started or shared out %ld time(s), and declined %ld time(s), "
+                "over every evaluation\n", user_context.lake_sheet_steps, user_context.lake_sheet_declined);
   // The standing lakes are settled once for a starting water table and kept (wtm::LakeStandingMemo): how often
   // they were made and how often a call took them up without rebuilding (rank 0's count; every rank keeps its own).
   if (params.lake_path && user_context.lake_calls > 0)
