@@ -125,9 +125,10 @@ output:
                                # DISCRETELY between runs, so this is the first thing to compare when two
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
-                               # FillSpillMerge still runs at every coupling
-                               # pass, for the runoff of cells no lake of the solve follows, so the lines
-                               # still print; the lakes they count are then the solve's.
+                               # IN THIS MODEL IT PRINTS NOTHING: no FillSpillMerge runs (since 2026-12-26;
+                               # the lakes are the extended FSM's, in the solve). The lines are the separate
+                               # model's. Here output.trace.timing's EFSMTIME and LAKEREACH say what the
+                               # extended FSM did, and the run's lake report counts its calls and events.
     budget: false              # BUDGETTRACE: the per-step water-budget terms. Also
                                # LINKTRACE after every accepted step: the water (m3) the lake units handed
                                # each other across rank links, counted where it was sent and where it was
@@ -185,16 +186,12 @@ output:
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.
-    post_groundwater: false    # the table AFTER the groundwater solve and BEFORE FillSpillMerge, as
-                               # <outfile_prefix>postgw_<n>_<T>yr.tif, matched step-for-step with the
-                               # ordinary snapshot beside it. THE TWO ANSWER DIFFERENT QUESTIONS, and
-                               # mixing them is how a comparison invents a difference that is not there:
-                               #   ordinary snapshot -> the model's answer  -> "WTM error"
-                               #   this one          -> the solve's answer  -> "post-groundwater error"
-                               # Turn it on to separate solve error from routing error. Off by default
-                               # because it doubles raster volume. In this model the lakes are
-                               # placed inside the solve, and the two rasters differ only by what
-                               # FillSpillMerge still routes: the runoff of cells no lake follows.
+    post_groundwater: false    # the solve's own table, as <outfile_prefix>postgw_<n>_<T>yr.tif, beside the
+                               # ordinary snapshot. Under model: separate the two answer different questions
+                               # (the solve's answer, and the model's after FillSpillMerge has routed). IN
+                               # THIS MODEL THEY ARE THE SAME TABLE: the lakes are placed inside the solve,
+                               # nothing routes after it, and the snapshot is the solve's table with nothing
+                               # laid on. Off by default because it doubles raster volume.
 
 boundaries:
   land: neumann_toposlope      # Land at the raster's own edge: neumann_toposlope (terrain-following no-flow) |
@@ -233,8 +230,10 @@ surface_water:
                                # It takes coupling.iterations: 1 or no such key, since there is nothing to iterate.
   # Every lake of the depression hierarchy is followed through each stage of the step, event by event: its level
   # reaching new ground, reaching its sill and running into its neighbor, two full neighbors becoming one lake, a
-  # lake going over the last sill to the ocean. FillSpillMerge moves no lake water; it routes the runoff of the
-  # cells no lake follows.
+  # lake going over the last sill to the ocean. No FillSpillMerge runs in this model (since 2026-12-26): the solve
+  # moves all the surface water. Every cell of a depression is a lake's, and its runoff reaches that lake inside the
+  # stage; what a cell in no depression sheds leaves the model by its way out, and is booked there. A supplied water
+  # table is taken up before the first step by the extended FSM too.
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   coupling:
     # NOTHING PASSES BETWEEN COUPLING PASSES IN THIS MODEL (since 2026-12-25, 99d05143; the serial FillSpillMerge
@@ -499,12 +498,12 @@ parallel:
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).
-#   loose_passes: true         # every coupling pass but the one expected to be accepted stops its solve early,
-#                              # which is what makes the passes cheap. `false` solves every pass fully: more solver
-#                              # iterations, and nothing a run needs (on two small fixtures over 6 yr it moves the table
-#                              # by 1.2e-03 m and 1.1e-03 m, about the step's own error tolerance, and which is nearer
-#                              # the truth is not measured). It is there so that a test or a diagnosis can compare one
-#                              # pass with the next without the solver's own early stop in between.
+#   loose_passes: true         # a coupling pass that is not expected to be accepted stops its solve early. In this
+#                              # model that is one solve in a run: the first pass of a new run's first step, which is
+#                              # then solved again in full (surface_water.coupling.iterations says why). `false` solves
+#                              # that pass in full and accepts it. (Before 2026-12-25, when passes still handed water
+#                              # on and most steps took several, `false` moved the table by 1.2e-03 m and 1.1e-03 m on
+#                              # two small fixtures over 6 yr.)
 #   under_relaxation: 1.0      # 1.0 = off. Damps the committed step: w <- a*w_solve + (1-a)*w_prev,
 #                              # over the WHOLE grid. Built to damp free-boundary flicker, which was
 #                              # later diagnosed as largely a per-sub-step vs per-cycle metric artifact
