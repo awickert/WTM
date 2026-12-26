@@ -2598,6 +2598,110 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is run once
   if (nranks > 2) CHECK(on_three > 0);
 }
 
+namespace {
+// A PIPE WHOSE RECORDS COME ON A TIMETABLE (for the order of the units, 2026-12-26). Every node in `link_node` is sent one
+// record by another part; they come one at a time, one at each poll() (and wait() polls), in the order `comes`.
+// missing() counts what has not come, and how often it was asked (`asked`). The records carry no water.
+struct Timetable : wtm::LakePipe {
+  std::vector<int>  link_node, comes;
+  std::vector<char> in;
+  std::vector<int>  came;
+  std::size_t       next = 0;
+  long              asked = 0;
+  int  levels() const override { return 1; }
+  void send(const std::vector<int>&, std::vector<wtm::LakeFar>& going) override { going.clear(); }
+  void poll() override {
+    if (next >= comes.size()) return;
+    const int i = comes[next++];
+    in[static_cast<std::size_t>(i)] = 1;
+    came.push_back(link_node[static_cast<std::size_t>(i)]);
+  }
+  void wait() override { poll(); }
+  long missing(const std::vector<int>& nodes) override {
+    asked++;
+    long m = 0;
+    for (const int k : nodes)
+      for (std::size_t i = 0; i < link_node.size(); i++) m += link_node[i] == k && !in[i] ? 1 : 0;
+    return m;
+  }
+  void arrived(std::vector<int>& nodes) override { nodes.insert(nodes.end(), came.begin(), came.end()); came.clear(); }
+  std::vector<wtm::LakeFar> take(const int, const std::vector<int>&) override { return {}; }
+  void finish() override {}
+};
+}  // namespace
+
+TEST_CASE("lake network: the units are run in the order of the scan, from a heap of the ready units, and what each lacks is asked once a call") {
+  // THE UNITS' ORDER (2026-12-26). A unit can be run when what other parts send to its leaves has come; of those that
+  // can, the one of highest priority, and the first in the list among equals. Until the heap of ready units every unit
+  // was asked what it lacked at every turn (LakePipe::missing), which cost O(units^2) a call. Here: twelve lakes, each a
+  // unit of its own, with priorities that tie, each sent one record by another part, the records coming one a poll in a
+  // scrambled order. The order is held against the old rule worked out here by hand, and against the scan, which the
+  // extended FSM keeps beside the heap when it is handed an ExtendedFsmCheck (units_differ); and, without the check,
+  // missing() is asked once for each unit and no more.
+  Sharp sharp;
+  const std::vector<long> priority = {3, 1, 3, 2, 1, 3, 0, 2, 3, 1, 2, 3};
+  const std::size_t       N        = priority.size();
+  wtm::ExtendedFsm        net;
+  std::vector<double>     stored0, inflow;
+  net.nodes.resize(N);
+  for (std::size_t k = 0; k < N; k++) {
+    for (const double z : {0.0, 1.0}) {
+      net.nodes[k].cells.push_back(net.z.size());
+      net.z.push_back(z); stored0.push_back(z == 0.0 ? 0.3 : 0.0); inflow.push_back(0.1 * static_cast<double>(k % 3));
+    }
+    net.nodes[k].sill = 2.0; net.nodes[k].priority = priority[k];
+  }
+  const std::size_t n = net.z.size();
+  net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
+  net.finish();
+  REQUIRE(net.units.size() == N);
+  // the records: one into each lake's leaf, coming in this order
+  const std::vector<int> comes = {7, 2, 11, 0, 5, 9, 1, 4, 10, 3, 8, 6};
+  const auto timetable = [&] {
+    Timetable p;
+    for (std::size_t k = 0; k < N; k++) p.link_node.push_back(static_cast<int>(k));
+    p.in.assign(N, 0); p.comes = comes;
+    return p;
+  };
+  // the old rule, worked out by hand: at every turn a poll, then of the units whose record has come and that have not
+  // run, the highest priority, the first in the list among equals; none: a wait (one more poll), and again
+  std::vector<long> want;
+  {
+    std::vector<char> in(N, 0), run(N, 0);
+    std::size_t       next = 0;
+    for (std::size_t step = 0; step < N; step++)
+      for (;;) {
+        if (next < N) in[static_cast<std::size_t>(comes[next++])] = 1;
+        std::size_t best = N;
+        for (std::size_t u = 0; u < N; u++) {
+          const int k = net.units[u].front();
+          if (run[u] || !in[static_cast<std::size_t>(k)]) continue;
+          if (best == N || net.unit_priority[u] > net.unit_priority[best]) best = u;
+        }
+        if (best != N) { run[best] = 1; want.push_back(static_cast<long>(best)); break; }
+        if (next < N) in[static_cast<std::size_t>(comes[next++])] = 1;
+      }
+  }
+  {
+    Timetable             p = timetable();
+    wtm::ExtendedFsmCheck check;
+    const auto r = wtm::extended_fsm_stage(net, stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check, nullptr, &p);
+    CHECK_FALSE(r.ran_out);
+    CHECK(check.unit_order == want);
+    CHECK(check.units_held >= static_cast<long>(N));       // (a guard: the scan was held at every turn)
+    CHECK(check.units_differ == 0);
+  }
+  {
+    wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+    const bool              was = b.on;
+    b.on = false;                                          // (the identity check scans too: off, the call alone is counted)
+    Timetable p = timetable();
+    (void)wtm::extended_fsm_stage(net, stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, nullptr, &p);
+    b.on = was;
+    CHECK(p.asked == static_cast<long>(N));                // once a unit, at the start of the call
+  }
+}
+
 TEST_CASE("lake network: the margin version is the extended FSM of every cell, to the last bit, at every call of these cases") {
   // AN IDENTITY (wtm::extended_fsm_beside; the margin version of the extended FSM, 2026-12-25). Every call of the
   // extended FSM in every case of this file has been made twice: as the extended FSM is, on arrays spoiled to

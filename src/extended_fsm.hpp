@@ -756,6 +756,9 @@ using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<L
 //   take     what was sent to leaves among `nodes` (to_leaf: this part's node), waiting for all of it; `level`:
 //            the level of the unit they are for
 //   finish   at the end of the call: whatever is still to go goes and whatever is still to come comes
+//   arrived  the nodes of this part into which a record has come since it was last asked, one entry a record, put at
+//            the end of `nodes` (2026-12-26). A pipe that says something is missing says this too: the extended FSM
+//            asks what each unit lacks once a call, and then keeps the count as records arrive (its ready units)
 // `in_level_order`: the pipe holds a LakeExchange (LakeLevelPipe), which hands records over a level at a time, so
 // the extended FSM takes its units in the order of their levels. `levels`: the landscape's levels.
 class LakePipe {
@@ -766,6 +769,7 @@ class LakePipe {
   virtual void                 send(const std::vector<int>& unit, std::vector<LakeFar>& going) = 0;
   virtual void                 poll() {}
   virtual long                 missing(const std::vector<int>& nodes) { (void)nodes; return 0; }
+  virtual void                 arrived(std::vector<int>& nodes) { (void)nodes; }
   virtual void                 wait() {}
   virtual std::vector<LakeFar> take(int level, const std::vector<int>& nodes) = 0;
   virtual void                 finish() = 0;
@@ -1212,7 +1216,13 @@ struct ExtendedFsmSpace {
 //                    which something that must be the same was not; `window_changes`: the changes of what
 //                    the unit sends that were compared; `window_worst`, `window_worst_of_value`: the largest
 //                    difference by rounding, as a share of the size of what was added and of the number.
+//   the order of the units  with other parts (LakePipe), at every turn at which a unit is taken, the unit the ready
+//                    units' heap gives is held against the one the scan of every unit whose senders have run gives
+//                    (the order until 2026-12-26). `units_held`: the turns; `units_differ`: those at which the two were
+//                    not the same unit. `unit_order`: the units in the order they were run, call after call.
 struct ExtendedFsmCheck {
+  long   units_held = 0, units_differ = 0;
+  std::vector<long> unit_order;
   long   rates = 0, nexts = 0, nexts_differ = 0;
   double worst = 0.0;
   long   lists = 0, lists_differ = 0;
@@ -1335,6 +1345,11 @@ struct LakeAnswer {
   struct NodeTrace { int k, active; double W; std::size_t mg; };
   std::vector<NodeTrace>        trace;
 };
+
+// The identity check (extended_fsm_beside, below): whether it is on, and a turn of the units' order held against
+// the scan (`differ`: the two units were not the same).
+inline bool extended_fsm_beside_on();
+inline void extended_fsm_beside_units(bool differ);
 
 // THE EXTENDED FSM ITSELF, on what lake_hand handed it (in `space`, and `handed`). Called through extended_fsm_margin.
 template <class Ramp>
@@ -2116,11 +2131,46 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // placed it, so it is summed in the same order. No wait can go round: a rank waits only while none of its units
   // can be run, and the first unit of the list not yet run waits only for units of lower levels, and this
   // part has run, and sent, all of its own.
+  //   THE UNITS READY TO BE RUN ARE KEPT IN A HEAP (2026-12-26). A unit is ready when every unit of this part that
+  // sends to it has been run (`ahead` is 0) and nothing other parts send to its leaves is still to come (`lacking` is
+  // 0). Each count falls at the event that changes it and is kept there: `ahead` when a unit that sends to it has run,
+  // `lacking` when a record into one of its leaves arrives (LakePipe::arrived; asked of the pipe once a call, with
+  // LakePipe::missing). A unit goes into the heap the moment it becomes ready, and the heap gives the units in the
+  // order above: the highest priority, and among equals the lowest index (the first in ExtendedFsm::units); in level
+  // order (LakeLevelPipe), the lowest index. Until 2026-12-26 every unit whose senders had run was asked again what it
+  // lacked at every unit's turn (pipe->missing over its leaves), O(units^2) a call: 48 to 59 s of a residual of
+  // 439 s on one rank on the DEM watershed (benchmark/minneopa, job 11227006). The same units in the same order, so
+  // the same answer to the last bit; that the old scan takes the same unit at every turn is checked when a unit case
+  // hands in an ExtendedFsmCheck and in the identity check (extended_fsm_beside), and counted there (units_differ).
   const bool                    piped = pipe && !together;
+  const bool                    by_level = piped && pipe->in_level_order();
   const std::size_t             nunits = call_units.size();
   std::vector<int>              ahead(piped ? nunits : 0, 0);   // by unit: units of this part that send to it, not yet run
   std::vector<std::vector<int>> below(piped ? nunits : 0);      // by unit: the units of this part it sends to
-  std::set<std::size_t>         free_units;                    // not yet run, and every unit of this part that sends to it run
+  std::vector<long>             lacking(piped ? nunits : 0, 0); // by unit: records for its leaves not yet come
+  std::vector<char>             unit_state(piped ? nunits : 0, 0);   // by unit: 0 waiting, 1 ready (in the heap), 2 run
+  std::vector<std::size_t>      ready;                          // a heap: the ready unit taken next at its front
+  long                          free_left = 0;                  // units not yet run whose senders of this part have all run
+  std::vector<int>              came;                           // what LakePipe::arrived hands back
+  const auto taken_after = [&](const std::size_t a, const std::size_t b) {   // the heap's order: a is taken after b
+    if (!by_level && net.unit_priority[a] != net.unit_priority[b]) return net.unit_priority[a] < net.unit_priority[b];
+    return a > b;
+  };
+  const auto make_ready = [&](const std::size_t u) {
+    unit_state[u] = 1;
+    ready.push_back(u);
+    std::push_heap(ready.begin(), ready.end(), taken_after);
+  };
+  const auto note_arrivals = [&]() {                            // records came: their units lack that much less
+    came.clear();
+    pipe->arrived(came);
+    for (const int k : came) {
+      const int u = net.unit_of[k];
+      if (u < 0) continue;                                      // (a node in no unit: no unit's count holds it, as missing() asked)
+      if (--lacking[static_cast<std::size_t>(u)] == 0 && ahead[static_cast<std::size_t>(u)] == 0 && unit_state[static_cast<std::size_t>(u)] == 0)
+        make_ready(static_cast<std::size_t>(u));
+    }
+  };
   if (piped) {
     for (std::size_t u = 0; u < nunits; u++)
       for (const int k : call_units[u]) {
@@ -2128,18 +2178,42 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         const int v = l < 0 ? -1 : net.unit_of[l];
         if (v >= 0 && static_cast<std::size_t>(v) != u) { below[u].push_back(v); ahead[static_cast<std::size_t>(v)]++; }
       }
-    for (std::size_t u = 0; u < nunits; u++) if (ahead[u] == 0) free_units.insert(u);
+    if (!by_level) {
+      came.clear();
+      pipe->arrived(came);                                      // (what came before now is in what missing() says)
+      for (std::size_t u = 0; u < nunits; u++) lacking[u] = pipe->missing(call_units[u]);
+    }
+    for (std::size_t u = 0; u < nunits; u++)
+      if (ahead[u] == 0) { free_left++; if (lacking[u] == 0) make_ready(u); }
   }
+  // The order as it was taken until the heap: every unit whose senders have run is scanned, and asked what it lacks.
+  // For the check alone.
+  const bool scan_beside = piped && (check != nullptr || extended_fsm_beside_on());
+  const auto scanned = [&]() -> std::size_t {
+    std::size_t best = nunits;
+    for (std::size_t u = 0; u < nunits; u++) {
+      if (ahead[u] != 0 || unit_state[u] == 2) continue;
+      if (by_level) return u;
+      if ((best == nunits || net.unit_priority[u] > net.unit_priority[best]) && pipe->missing(call_units[u]) == 0) best = u;
+    }
+    return best;
+  };
   const auto next_unit = [&]() -> std::size_t {
-    if (free_units.empty()) throw std::logic_error("extended_fsm_stage: no unit can be run, but some are not (a ring of overflow between units)");
-    if (pipe->in_level_order()) return *free_units.begin();
+    if (free_left == 0) throw std::logic_error("extended_fsm_stage: no unit can be run, but some are not (a ring of overflow between units)");
     for (;;) {
-      pipe->poll();
-      std::size_t best = nunits;
-      for (const std::size_t u : free_units)
-        if ((best == nunits || net.unit_priority[u] > net.unit_priority[best]) && pipe->missing(call_units[u]) == 0) best = u;
-      if (best != nunits) return best;
-      pipe->wait();
+      if (!by_level) { pipe->poll(); note_arrivals(); }
+      if (scan_beside) {
+        const std::size_t want = scanned(), got = ready.empty() ? nunits : ready.front();
+        if (check) { check->units_held++; check->units_differ += want != got ? 1 : 0; }
+        if (extended_fsm_beside_on()) extended_fsm_beside_units(want != got);
+      }
+      if (!ready.empty()) {
+        std::pop_heap(ready.begin(), ready.end(), taken_after);
+        const std::size_t u = ready.back();
+        ready.pop_back();
+        return u;
+      }
+      pipe->wait();                                             // (in level order every unit whose senders have run is ready)
     }
   };
   for (std::size_t step = 0; step < nunits; step++) {
@@ -2147,7 +2221,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   running = static_cast<long>(ui);
   const std::vector<int>& U = call_units[ui];
   const int nU = static_cast<int>(U.size());
-  if (piped) { free_units.erase(ui); take_unit(U, net.unit_level[ui]); }
+  if (check && piped) check->unit_order.push_back(static_cast<long>(ui));
+  if (piped) { unit_state[ui] = 2; free_left--; take_unit(U, net.unit_level[ui]); }
   if (!together) order_now = 2 * net.unit_level[ui];
   lap(ExtendedFsmTiming::EXCHANGE);
   const auto unit_t0 = lap_last;
@@ -3074,7 +3149,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   finished = finished && finished_unit;
   if (piped) {
     send_unit(U);
-    for (const int v : below[ui]) if (--ahead[static_cast<std::size_t>(v)] == 0) free_units.insert(static_cast<std::size_t>(v));
+    for (const int v : below[ui])
+      if (--ahead[static_cast<std::size_t>(v)] == 0) { free_left++; if (lacking[static_cast<std::size_t>(v)] == 0) make_ready(static_cast<std::size_t>(v)); }
     lap(ExtendedFsmTiming::EXCHANGE);
   }
   }   // the units
@@ -3254,6 +3330,7 @@ struct ExtendedFsmBeside {
     long own_differ = 0, changed_unmade = 0, outside_prefix = 0;
     long f1 = 0, standing_unlike = 0, taken = 0;              // F1; cells kept by a flag they do not fit; calls that took the standing lakes up
     long cells = 0, opened = 0, wet = 0;                      // the cells of the networks run, made, and under water at the end, summed over the calls
+    long units_held = 0, units_differ = 0;                    // turns of the units' order held against the scan, and those that differ
   } n;
   all_cells::ExtendedFsmSpace                                    old_space;   // the frozen extended FSM's arrays
   std::map<const LakeStandingMemo*, all_cells::LakeStandingMemo> old_memos;   // its standing lakes, one for each memo of a caller
@@ -3273,11 +3350,12 @@ struct ExtendedFsmBeside {
     std::fprintf(f, "EXTENDED FSM BESIDE (process %ld): %ld calls held against the extended FSM of every cell; calls that differ %ld | cells that differ %ld, "
                  "lakes %ld, counts %ld, sends %ld, standing lakes taken %ld | cells not made whose answer is not their own %ld, cells changed but "
                  "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells run %ld, made %ld "
-                 "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld\n",
+                 "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
+                 "the scan %ld, that differ %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
-                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken);
+                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3289,6 +3367,12 @@ inline ExtendedFsmBeside& extended_fsm_beside() {
   static const bool     read = (beside.from_environment(), true);
   (void)read;
   return beside;
+}
+inline bool extended_fsm_beside_on() { return extended_fsm_beside().on; }
+inline void extended_fsm_beside_units(const bool differ) {
+  ExtendedFsmBeside& B = extended_fsm_beside();
+  B.n.units_held++;
+  B.n.units_differ += differ ? 1 : 0;
 }
 // What one call of the exchange was handed, held against what another was: the same records, to the last bit.
 inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b) {
@@ -3329,6 +3413,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     void                 send(const std::vector<int>& unit, std::vector<LakeFar>& going) override { sent.insert(sent.end(), going.begin(), going.end()); p_.send(unit, going); }
     void                 poll() override { p_.poll(); }
     long                 missing(const std::vector<int>& nodes) override { return p_.missing(nodes); }
+    void                 arrived(std::vector<int>& nodes) override { p_.arrived(nodes); }
     void                 wait() override { p_.wait(); }
     std::vector<LakeFar> take(const int level, const std::vector<int>& nodes) override {
       std::vector<LakeFar> coming = p_.take(level, nodes);
@@ -3350,8 +3435,10 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   // F1: a caller's mark that says the starting water is the memo's when it is not (the memo would be taken up for
   // water it was not made for). The starting water is compared here, where the extended FSM with a mark does not.
   const bool f1 = memo && memo->valid && memo->built == net.built && memo->mark >= 0 && memo->mark == memo->mark_made && !(memo->stored0 == stored0);
+  const long        units_differ0 = B.n.units_differ;
   ExtendedFsmResult r = extended_fsm_margin(net, stored0, inflow, tau, ramp, own, direct, together, recording ? &*recording : nullptr, memo,
                                           timing, check, &sp);
+  const long        units_differ = B.n.units_differ - units_differ0;   // turns at which the ready units' heap and the scan took different units
   // the frozen extended FSM: what came in is handed to it again; what it hands out is held against what the call did
   const int          far_levels = pipe ? pipe->levels() : 0;
   int                call = 0;
@@ -3415,7 +3502,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
           lake_same_bits(os.shed.arrives(c), pl.arrives))) changed_unmade++;
   }
   const bool same = cells_differ == 0 && lakes_same && counts_same && sends_differ == 0 && memo_same && own_differ == 0 && changed_unmade == 0 &&
-                    r.outside_prefix == 0 && !f1 && standing_unlike == 0;
+                    r.outside_prefix == 0 && !f1 && standing_unlike == 0 && units_differ == 0;
   ExtendedFsmBeside::Counts& N = B.n;
   N.calls++; N.cells += static_cast<long>(ncell); N.opened += static_cast<long>(sp.cells.opened().size()); N.wet += wet;
   N.cells_differ += cells_differ; N.lakes_differ += lakes_same ? 0 : 1; N.counts_differ += counts_same ? 0 : 1; N.sends_differ += sends_differ;
@@ -3425,16 +3512,17 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   if (!same) N.differ++;
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
-                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld\n",
+                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
-                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike);
+                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ);
   if (!same) {
-    char what[768];
+    char what[1024];
     std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
                   "cells not made whose answer is not their own %ld, cells changed but not made %ld, cells outside the prefix rule %ld; a stage mark that "
-                  "stood while the starting water changed (F1) %d, cells under the standing water kept by a flag they do not fit %ld",
+                  "stood while the starting water changed (F1) %d, cells under the standing water kept by a flag they do not fit %ld, turns of the "
+                  "units' order unlike the scan's %ld",
                   N.calls, cells_differ, lakes_same ? "same" : "DIFFER", counts_same ? "same" : "DIFFER", sends_differ, memo_same ? "same" : "DIFFER",
-                  own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike);
+                  own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ);
     if (B.strict) throw std::logic_error(what);
     std::fprintf(stderr, "%s\n", what);
   }
