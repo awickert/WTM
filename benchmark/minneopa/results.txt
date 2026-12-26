@@ -5766,3 +5766,47 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      83 s, 3199 evaluations, 54 passes; 0.1 % settled at 67.1 s. Surface water out through the outlet 1.011208e+10 m3,
 #      against 9.979425e+09 on the old inputs with the same build and config (job 11217093, 8 ranks). Ponding against
 #      the closed outline: 66 depressions, 3.0653e+06 m3, up to 0.724 m at the outline (old: 45, 3.09105e+06 m3, 0.793 m).
+
+# 94. THE SHEDDING REWRITES: A LAKE AT A FLAT, FROM 2 m BELOW GROUND (2026-12-26, branch shed-rewrites; Agate jobs
+#      11233722 (trace), 11236088, 11236089, 11239450, 11240874, 11242898, 11243631 (runs), 11243669 (perf), 11237068,
+#      11237596, 11240873 (unit cases); the DEM watershed, section 90's config, the yamls of job 11228513, 8 hierarchy ranks
+#      pinned; agate_shed_rewrites.sbatch, shed_rank.py, same_rasters.py).
+#      THE ANOMALY: job 11228513's fine_below2 took 625.8 s against 94.8 s from saturated, nearly all in ONE unit (rank 6,
+#      unit 428, 10274 cells): 480.0 s and 1,688,280,903 shed_writes. Its steps 7, 8 and 9 took 128.9, 66.3 and 323.7 s; a
+#      run of 1 yr (10 steps) reproduces it (job 11233722: wall 642 s with the trace, the unit 545.7 s).
+#      THE MECHANISM (a trial counter, branch shed-trace 8f84ca2c, never merged): 99.97 % of the writes are in partition, a
+#      lake that GIVES to the ground at its level sharing out again. It brings each cell of the ground to now (its shedding
+#      written to nothing) and plans it again (written back), and does so whenever its rate changes: on rank 6 in the year,
+#      590,814 sharings in 1104 calls (535 a call) over 3,519 cells on average and 4,581 at most, 2.08e9 cell plans; 97.7 %
+#      set off by the lake's dry rate changing (a cell reaching its surface). The grounds are FLATS of the DEM: the largest
+#      sets of land cells at one elevation on inputs_3600_dem_outlet_1m hold 6614, 1352, 1303, 710 and 691 cells, and the
+#      largest grounds shared out in the heavy units were 4581, 1348, 1302, 710 and 691. From 2 m below ground the flat's
+#      cells have room, the lake gives to them, and each that reaches its surface changes the lake's rate and starts a sharing
+#      over all the others: O(G^2) a call for a flat of G cells, by the rule of the sharing (each cell with room takes its
+#      share by area of what the lake has left, so an arrival changes every other cell's share). Each cell visited at its
+#      surface was written twice; 482.6M of the 844M cells written to nothing ended the sharing with other bits.
+#      HOW GENERAL: from saturated or a handed-down start no unit has more than 7.0 writes an event (shed_rank.py on the runs
+#      of 11228513 and 11217093); unit 428 from saturated shares out over grounds of 1 to 3 cells (0.46 s in the year). From
+#      2 m below ground six units hold 593.8 of the units' 656.8 s, all by this mechanism (u428 rank 6; u196 rank 1, u411
+#      rank 5, u308 and u238 rank 3, u430 rank 6).
+#      THE FIX, EXACT: (1) one waiting entry a cell (LakeShedding): a cell planned again left its old entry in the heap of
+#      cells to arrive, and the front was cleared of them at every look; now its entry moves. (2) A sharing out holds its
+#      writes (LakeShedding::hold, release): the sums above the cells are made once a sweep, from the bottom up, and the lake's
+#      rate read once (rank 6 rate reads in the year: 1,721,101,108 -> 3,749,907). Every sum of two is made from its two parts
+#      alone, so the sums are those of the writes one at a time, to the last bit.
+#      IDENTITY: every band of every raster identical to the build without the fix, full runs to equilibrium (150 yr, 4
+#      rasters) and runs of 1 yr, below2 and saturated (jobs 11236089, 11240874, 11236088, 11239450, 11242898). Unit cases:
+#      every call held against the frozen extended FSM (120,251 calls, 0 differ); the new case (a lake giving to a flat of 40
+#      cells) fails on the code before the fix (1243 rate reads for 1221 changes; 94 waiting entries for 47 cells) and passes
+#      after (83 reads; 14 entries). The suite's one failure, test_cell_list.cpp:371, fails the same way without the fix.
+#      TIMING (unit 428's seconds, 1 yr below2; one shared node per job, run-to-run spread about +-50 s):
+#        perf job 11243669 (acn40), sequential: base 533.4 (wall 633 s), one entry a cell 374.7 (473 s), both 308.8 (389 s);
+#        job 11243631, alternated: one entry 376.4 and 369.0, both 306.1;
+#        job 11239450, alternated: base 474.8 and 453.7, one entry 348.2 and 373.8, both (heap-ordered release, since
+#        replaced) 413.1 and 319.1. Full run, job 11240874 (acn17): base wall 664 s (unit 505.7 s), both 467 s (309.7 s).
+#      perf on rank 6 (share of its samples x wall, an estimate): the evaporation paths ~88 s in every build; the stale
+#      entries passed at the heap's front ~175 s (base) -> nil; partition's own time ~147 s (base), ~142 s (one entry), ~75 s
+#      (both); the write ~67, ~71, ~34 s. A trial holding only the rate read (branch shed-readonce 60343b61) gained nothing
+#      (job 11242898: 370.0 and 376.9 against 376.9 and 361.3) and is not used.
+#      WHAT IS LEFT: the 2.08e9 plans themselves, two evaporation paths each (the settle and the plan), which the rule of the
+#      sharing defines; fewer of them changes answers (proposals to Andy, not made).
