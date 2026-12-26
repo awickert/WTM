@@ -422,7 +422,7 @@ struct Parameters {
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
-  // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), stage 1:
+  // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
   // and the section is refused under any other.
   //   bvp.lakes             raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)

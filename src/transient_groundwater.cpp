@@ -4450,7 +4450,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
 
 // =====================================================================================================================
-// THE BVP RUN, STAGE 1 (run.type: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
+// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
 // level is in the lakes, and then solve Laplace's equation with a precipitation minus evapotranspiration source term
 // everywhere, and so solve everything as a boundary value problem."
 //

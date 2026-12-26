@@ -4248,7 +4248,7 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
-// THE BVP RUN (run.type: bvp, stage 1; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
+// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
 // problem of its own: the lake levels are given (bvp.lakes), the groundwater is solved once against them with no
 // storage (FanDarcyGroundwater::bvp_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
 // "if I know where all the lakes are, infer what [the] groundwater table is doing between them." It writes:

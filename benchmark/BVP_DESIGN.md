@@ -1,4 +1,4 @@
-# The boundary-value problem (BVP): `run.type: bvp`, stage 1
+# The boundary-value problem (BVP): `run.type: bvp`
 
 THE GROUNDWATER SOLVED ONCE AS A BOUNDARY-VALUE PROBLEM, against lake levels that are given. Called the BVP, and not
 the "steady" run it was first named: Andy, 2026-12-26, "'Steady' could also be the equilibrium solution, and in fact,
@@ -11,9 +11,11 @@ everything as a boundary value problem"; "a different kind of run, with its own 
 for the boundary value problem"; on the solver, "perhaps start out with the Anderson iteration and move from
 there."
 
-This file is the design, written before the code. Stage 1 is what is built here: the lake levels are GIVEN,
-and the groundwater is solved once, with no storage, against them. Stage 2 (not built) would solve the lake
-levels too, from each lake's own budget.
+This file is the design, written before the code. The BVP is defined by its boundaries: the lake levels are
+PRESCRIBED, and the groundwater is solved once, with no storage, against them. A BVP has known boundaries (Andy,
+2026-12-26), so solving the lake levels from their budgets is not part of it: the time-stepping equilibrium run finds
+the lake levels. (A separate tool that would, a "direct equilibrium solver (lake levels unknown)", was not adopted;
+its design notes are on branch steady-stage2.)
 
 TWO USES, AND THE FIRST IS FIRST-CLASS (Andy, through the coordinator, 2026-12-26: "I also would love for there to be
 a completely separate runnable boundary value problem solver. Something I'd like to do is, if I know where all the
@@ -82,11 +84,12 @@ the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_s
 | storage | (V(w) - V(w^n)) and the stage weights | yes | dropped |
 | transmissivity | instantaneous, or T-bar under `solver.t_bar` | T-bar only | instantaneous; t_bar refused |
 
-No term the BVP run keeps depends on the step. So stage 1 can be made consistent with the model's
+No term the BVP run keeps depends on the step. So the BVP can be made consistent with the model's
 equilibrium, and the build goes ahead.
 
-What stage 1 does NOT reproduce is the lake budget: a held lake supplies or takes whatever the ground asks, and
-its evaporation and runoff are not balanced against that. That is stage 2. The BVP answer is therefore the
+What the BVP does NOT reproduce is the lake budget: a held lake supplies or takes whatever the ground asks, and
+its evaporation and runoff are not balanced against that. The time-stepping equilibrium run finds the lake levels
+from their budgets. The BVP answer is therefore the
 model's equilibrium for the ground water AROUND the lakes, given lakes at the stated levels, and a start for an
 equilibrium run, which then finds the lake levels.
 

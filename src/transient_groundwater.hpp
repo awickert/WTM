@@ -11,7 +11,7 @@ namespace FanDarcyGroundwater {
 
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context);
 
-// run.type: bvp, stage 1 (benchmark/BVP_DESIGN.md): the groundwater solved once, with no storage, against
+// run.type: bvp (benchmark/BVP_DESIGN.md): the groundwater solved once, with no storage, against
 // lakes held at given levels. `level` holds each owned cell's held level (m) and NaN where the cell is not held. The
 // solve starts from user_context.starting_wtd and leaves its answer there (the depth of the water table on every
 // land cell; a held cell's is the depth of its lake). Collective. Throws if the solve does not converge.
