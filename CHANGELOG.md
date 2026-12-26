@@ -86,8 +86,9 @@ UInt32). What changed in answers, all at exact ties:
   a sill cell along a level rim; `fsm_fullness`, `multilake`, `regions/minneopa8` and `golden/runoff_test_hi` change
   which of two claimers of one elevation takes a cell, or which merge comes first at a tied level. The way water
   leaves differs on no cell of any of them. Every suite passes and fails as on fork-master but for two references on
-  `runoff_test_hi` (`tests/golden` fsm_runoff_hi, by 6.1 m; `tests/golden_in_solve` runoff_hi, by 6.9 m). They are not
-  regenerated here: their fixed-step truths move with them, and golden.py leaves a change of a case's accuracy to Andy.
+  `runoff_test_hi` (`tests/golden` fsm_runoff_hi, by 6.1 m; `tests/golden_in_solve` runoff_hi, by 6.9 m). Both are
+  regenerated with their fixed-step truths, which moved with them (by up to 6.8 and 6.9 m); the largest distance from
+  truth went from 0.919 to 0.821 m and from 1.030e-03 to 6.583e-04 m, and Andy accepted the new truths.
 
 **Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
 model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
