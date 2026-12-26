@@ -31,11 +31,11 @@
 
 namespace {
 // EVERY CALL OF THE EXTENDED FSM IN THESE CASES IS HELD AGAINST THE FROZEN ONE OVER EVERY CELL
-// (wtm::lake_walk_beside; the margin version of the extended FSM, 2026-12-25): made twice, as the extended FSM is
+// (wtm::extended_fsm_beside; the margin version of the extended FSM, 2026-12-25): made twice, as the extended FSM is
 // and as it was before the margin version (frozen), on arrays spoiled first, and compared to the last bit. A
 // difference throws, and the case it happened in fails. The last case of this file says how many calls were held.
 [[maybe_unused]] const bool walks_held_beside = [] {
-  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   b.on = true; b.strict = true;
   return true;
 }();
@@ -2090,7 +2090,7 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   // mark stands while the water changes. The extended FSM then takes up lakes made for other water, and the identity
   // check, which compares the water, counts it (F1) and finds the call differs; that call differs on purpose, and
   // the check's counts are put back after it.
-  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   REQUIRE(b.on);
   Sharp sharp;
   const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 2.0, 0.7, -0.6);   // A above its saddle: it spills at the start
@@ -2110,7 +2110,7 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   CHECK(memo.made == 2);
   CHECK(memo.taken == 2);
   CHECK(memo.standing_cells > 0);                         // guard: the lakes kept hold cells under water, kept by their flags
-  const wtm::LakeWalkBeside::Counts before = b.n;
+  const wtm::ExtendedFsmBeside::Counts before = b.n;
   b.strict = false;
   std::fprintf(stderr, "LAKE WALK BESIDE: the next walk differs ON PURPOSE (the bite of F1: a stage mark that stands while the starting water changes)\n");
   (void)walk(w.stored0, w.inflow);                         // the water of the first calls, the mark of the wetter
@@ -2153,7 +2153,7 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
   // extended FSM before the margin version (frozen) has the defect and is asked too: it makes water, as much as the ground took in
   // from the start of the rest to the lump, so the case does reach the event. The two differ here on purpose, so
   // the identity check is off for these calls.
-  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   const bool on = b.on;
   b.on = false;
   Sharp sharp;
@@ -2185,7 +2185,7 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
   // the rounding a full lake above sends on. It stays on its ground. It was set moving instead, with its ground still
   // held: by itself, without that ground, the lake loses, so it fell, and the ground's inflow and evaporation went to no
   // books from then on.
-  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   const bool on = b.on;
   b.on = false;
   Sharp sharp;
@@ -2599,7 +2599,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
 }
 
 TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {
-  // AN IDENTITY (wtm::lake_walk_beside; the margin version of the extended FSM, 2026-12-25). Every call of the
+  // AN IDENTITY (wtm::extended_fsm_beside; the margin version of the extended FSM, 2026-12-25). Every call of the
   // extended FSM in every case of this file has been made twice: as the extended FSM is, on arrays spoiled to
   // not-a-number first, and as it was before the margin version (src/extended_fsm_all_cells.hpp, frozen), and held
   // against it to the last bit: every cell's stored water, evaporation, shedding and lake; every lake; the counts
@@ -2609,7 +2609,7 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
   // lake's cells under water are its first grounds. A difference throws in the case it happens in.
   // This case runs the extended FSM on the landscapes once more, so that it holds by itself, among them with the
   // standing lakes kept from a call before and in two parts with the overflow handed across, and says what was held.
-  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   REQUIRE(b.on);
   REQUIRE(b.strict);
   const long walks0 = b.n.walks;

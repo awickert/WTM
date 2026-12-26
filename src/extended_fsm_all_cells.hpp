@@ -5,7 +5,7 @@
 // (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin version a call of the
 // extended FSM made every cell of its network at its start and went over every cell again at its end, whether or
 // not a lake came near the cell. The margin version makes a cell only when a lake acts on it. This file is the
-// extended FSM before that change, and it is called by the identity check alone (lake_walk_beside,
+// extended FSM before that change, and it is called by the identity check alone (extended_fsm_beside,
 // src/extended_fsm.hpp): it is the reference that the margin version must give to the last bit, at every call, in
 // the unit cases and, with WTM_WALK_BESIDE set, in the model.
 //

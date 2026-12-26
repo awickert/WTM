@@ -826,7 +826,7 @@ class LakeLevelPipe : public LakePipe {
 //   THE STAGE MARK (the margin version, 2026-12-25). Whether the starting water is the one the memo was made for is
 // decided by comparing it, cell by cell, at every call. A caller that knows when its starting water changes says
 // so with `mark` (a number it changes whenever it does): the memo then fits by the mark, and the starting water
-// is compared only by the identity check (lake_walk_beside), which counts a mark that stood while the water
+// is compared only by the identity check (extended_fsm_beside), which counts a mark that stood while the water
 // changed (F1 of benchmark/minneopa/margin_walk_design.md). `mark` below 0: compared, as before.
 struct LakeStandingMemo {
   bool                valid = false;
@@ -947,7 +947,7 @@ struct LakeShedding {
   void spoil() {
     for (std::vector<double>* v : {&sum_, &feed_, &arrives_}) std::fill(v->begin(), v->end(), std::numeric_limits<double>::quiet_NaN());
   }
-  // For the identity check (lake_walk_beside): the same, sized for `slots` cells in the order and `ncell` in all.
+  // For the identity check (extended_fsm_beside): the same, sized for `slots` cells in the order and `ncell` in all.
   void spoil(const std::size_t slots, const std::size_t ncell) {
     sum_.assign(2 * slots, std::numeric_limits<double>::quiet_NaN());
     feed_.assign(ncell, std::numeric_limits<double>::quiet_NaN()); arrives_.assign(ncell, std::numeric_limits<double>::quiet_NaN());
@@ -1160,7 +1160,7 @@ struct ExtendedFsmSpace {
     cells.spoil();
     shed.spoil();
   }
-  // For the identity check (lake_walk_beside): EVERY array, those the extended FSM fills too, sized for `net` and
+  // For the identity check (extended_fsm_beside): EVERY array, those the extended FSM fills too, sized for `net` and
   // spoiled (not-a-number, and 2 in a flag), so that a call that read an entry it had not made would show it.
   void spoil_for(const ExtendedFsm& net) {
     const double      nan = std::numeric_limits<double>::quiet_NaN();
@@ -3243,7 +3243,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // difference is printed at once (LAKE WALK BESIDE ... DIFFERS) and counted, the model goes on with the extended FSM's
 // own answer, and the totals are printed when the process ends. WTM_WALK_BESIDE=<a directory> also writes one
 // line a call to <directory>/beside.<process id>.txt. Off, it costs one test a call.
-struct LakeWalkBeside {
+struct ExtendedFsmBeside {
   bool  on = false, strict = false;
   FILE* log = nullptr;
   // (one struct, so that a unit case that makes a call differ on purpose, to show the check bites, can put the
@@ -3279,13 +3279,13 @@ struct LakeWalkBeside {
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken);
   }
-  ~LakeWalkBeside() {
+  ~ExtendedFsmBeside() {
     if (on && n.walks > 0) report(stderr);
     if (log) { report(log); std::fclose(log); }
   }
 };
-inline LakeWalkBeside& lake_walk_beside() {
-  static LakeWalkBeside beside;
+inline ExtendedFsmBeside& extended_fsm_beside() {
+  static ExtendedFsmBeside beside;
   static const bool     read = (beside.from_environment(), true);
   (void)read;
   return beside;
@@ -3307,11 +3307,11 @@ inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeF
 }
 
 template <class Ramp>
-inline ExtendedFsmResult lake_walk_beside_run(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
-                                              const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
-                                              const bool together, LakePipe* pipe, LakeStandingMemo* memo,
-                                              ExtendedFsmTiming* timing, ExtendedFsmCheck* check, ExtendedFsmSpace* space) {
-  LakeWalkBeside& B = lake_walk_beside();
+inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
+                                                 const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
+                                                 const bool together, LakePipe* pipe, LakeStandingMemo* memo,
+                                                 ExtendedFsmTiming* timing, ExtendedFsmCheck* check, ExtendedFsmSpace* space) {
+  ExtendedFsmBeside& B = extended_fsm_beside();
   // the extended FSM, on spoiled arrays, with what it hands to the exchange and gets back written down
   ExtendedFsmSpace  space_of_this_walk;
   ExtendedFsmSpace& sp = space ? *space : space_of_this_walk;
@@ -3416,7 +3416,7 @@ inline ExtendedFsmResult lake_walk_beside_run(const ExtendedFsm& net, const std:
   }
   const bool same = cells_differ == 0 && lakes_same && counts_same && sends_differ == 0 && memo_same && own_differ == 0 && changed_unmade == 0 &&
                     r.outside_prefix == 0 && !f1 && standing_unlike == 0;
-  LakeWalkBeside::Counts& N = B.n;
+  ExtendedFsmBeside::Counts& N = B.n;
   N.walks++; N.cells += static_cast<long>(ncell); N.opened += static_cast<long>(sp.cells.opened().size()); N.wet += wet;
   N.cells_differ += cells_differ; N.lakes_differ += lakes_same ? 0 : 1; N.counts_differ += counts_same ? 0 : 1; N.sends_differ += sends_differ;
   N.memo_differ += memo_same ? 0 : 1;
@@ -3442,7 +3442,7 @@ inline ExtendedFsmResult lake_walk_beside_run(const ExtendedFsm& net, const std:
 }
 
 // THE LAKES OF A LANDSCAPE THROUGH ONE STAGE (extended_fsm_margin: lake_hand, the extended FSM, every cell's answer),
-// held against the extended FSM of every cell when the identity check is on (lake_walk_beside). Its call is the
+// held against the extended FSM of every cell when the identity check is on (extended_fsm_beside). Its call is the
 // call the model and the unit cases have always made.
 template <class Ramp>
 inline ExtendedFsmResult extended_fsm_stage(const ExtendedFsm& net, const std::vector<double>& stored0,
@@ -3454,8 +3454,8 @@ inline ExtendedFsmResult extended_fsm_stage(const ExtendedFsm& net, const std::v
                                            ExtendedFsmCheck* check = nullptr, ExtendedFsmSpace* space = nullptr, LakePipe* pipe = nullptr) {
   std::optional<LakeLevelPipe> by_levels;                    // a LakeExchange, level by level (the unit cases)
   if (far && !pipe) pipe = &by_levels.emplace(*far, far_levels);
-  if (lake_walk_beside().on)
-    return lake_walk_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
+  if (extended_fsm_beside().on)
+    return extended_fsm_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
   return extended_fsm_margin(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
 }
 
