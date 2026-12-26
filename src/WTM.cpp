@@ -2034,7 +2034,7 @@ static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, cons
     }
     const double up = std::max(0.0, post[k]) - std::max(0.0, solve[k]);
     if (up > 0.0) { raised[member ? 0 : 1]++; raised_max[member ? 0 : 1] = std::max(raised_max[member ? 0 : 1], up); }
-    const bool follows = k < followed.size() && FanDarcyGroundwater::lake_walk_follows(followed[k]);
+    const bool follows = k < followed.size() && FanDarcyGroundwater::extended_fsm_follows(followed[k]);
     if (follows != member) differ++;
   }
   const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
@@ -2134,7 +2134,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
       // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
       // delivering the same water itself: 11% of recharge created).
-      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::lake_walk_follows(lake_followed[k]);
+      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::extended_fsm_follows(lake_followed[k]);
       if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];

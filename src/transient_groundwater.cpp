@@ -2424,7 +2424,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // while est reported exactly 0.0, and the discarded cells were carrying rms 4.34e-01 against a
       // tolerance of 0.1 -- 4.3x over, and invisible.
       const double dev  = std::abs(storedVolume(x[c] - topo[c], poro) - v_pred);
-      const bool second = routing_touched(fsm_delta[c]) || (walk_target && lake_walk_follows(walk_target[c]));
+      const bool second = routing_touched(fsm_delta[c]) || (walk_target && extended_fsm_follows(walk_target[c]));
       if (estdump) {
         const auto [col, row] = wtm::place_of(params, arp, layout.natural_of(c).v);
         std::fprintf(estdump,
@@ -2750,7 +2750,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
       // per step against a state change of 8e+04).
-      const bool in_followed_lake = lake_target && lake_walk_follows(lake_target[c]);
+      const bool in_followed_lake = lake_target && extended_fsm_follows(lake_target[c]);
       const double new_wtd = (g_active_set && mask[c] != 0 && !in_followed_lake)
                                  ? std::min(solved_wtd, static_cast<double>(lake_stage[c]))
                                  : solved_wtd;
@@ -3800,7 +3800,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       const auto shed      = layout.read_own(user_context->lake_shed_vec);
       for (const wtm::OwnCell c : computed) {
         const wtm::LocalCell here = layout.local_of(c);
-        if (!lake_walk_follows(target[c])) continue;
+        if (!extended_fsm_follows(target[c])) continue;
         const double poro = porosity[c];
         const double w_c  = head[here] - topo[here];
         residual[c] = (storedVolume(w_c, poro) - target[c]) / specificYield(w_c, poro);
