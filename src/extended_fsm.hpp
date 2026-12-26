@@ -387,6 +387,8 @@ struct ExtendedFsmTiming {
   long                      quiet_windows = 0, quiet_viewed = 0, quiet_merged = 0, quiet_refused = 0, quiet_stretches = 0;
   long                      shed_made_cells = 0, shed_writes = 0, shed_arrivals = 0, rate_reads = 0;
   std::vector<long>         unit_shed_writes;
+  // the most entries a unit's waiting cells held (LakeShedding::waiting), at any turn of any call (2026-12-26)
+  long                      shed_waiting_most = 0;
   // THE CELLS A CALL MADE (the margin version, 2026-12-25; LakeCells): summed over the calls. Every other cell kept
   // its own answer and was never made.
   long                      opened_cells = 0;
@@ -942,6 +944,8 @@ struct LakeShedding {
     while (!w.empty() && arrives_[w.front().cell] != w.front().at) { std::pop_heap(w.begin(), w.end(), later); w.pop_back(); }
     return w.empty() ? std::numeric_limits<double>::infinity() : w.front().at;
   }
+  // The entries the unit's waiting cells hold.
+  std::size_t waiting(const std::size_t unit) const { return waiting_[unit].size(); }
   // For unit cases: not-a-number in every entry of the sums, which make() does not fill before it writes them, and
   // in every cell's feed and arrival, which begin() does not fill.
   void spoil() {
@@ -2413,6 +2417,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // No later than dt: the moment the next cell of the unit reaches its surface and starts to shed.
   const auto before_next_arrival = [&](const double dt) {
     const double at = shed.next(ui);
+    if (timing) timing->shed_waiting_most = std::max(timing->shed_waiting_most, static_cast<long>(shed.waiting(ui)));
     if (check) {                                             // ExtendedFsmCheck: the same moment, from the cells
       double from_cells = never;
       for (const int k : U) {
