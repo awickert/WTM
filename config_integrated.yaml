@@ -62,6 +62,8 @@ run:
     frac: 0.001                #   for metric: frac -- fraction of cells still above tol (0.001 = 0.1%)
 
 # steady:                      # run.type: steady only, and refused under any other run type. Shown at its defaults.
+                               # config_steady.yaml is the steady run's own reference file (its outputs, every key).
+                               # lakes also takes `full`: every depression full, merged neighbors at their parent's sill.
 #   lakes: ground              # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is
                                # fixed there: the lake is a boundary of the groundwater.
                                #   ground          none: every land cell, a closed depression's too, is capped at its
