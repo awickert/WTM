@@ -1637,27 +1637,42 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
-- **The groundwater between known lakes, as one steady boundary-value solve: `run.type: steady`** (2026-12-26;
-  `config_steady.yaml`, `benchmark/STEADY_RUN_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
-  groundwater table is doing between them." The lake levels are given (`steady.lakes: raster:<path>`, a raster of
+- **The groundwater between known lakes, as one boundary-value problem: `run.type: bvp`** (2026-12-26;
+  `config_bvp.yaml`, `benchmark/BVP_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
+  groundwater table is doing between them." Named BVP, not "steady", because "'Steady' could also be the equilibrium
+  solution, and in fact, more likely could be this" (Andy, 2026-12-26). The lake levels are given (`bvp.lakes: raster:<path>`, a raster of
   mapped or lidar water surfaces; or `ground`, `spill`, `full` from the depression hierarchy), and the water table is
   solved once with no storage and no step: precipitation less the runoff ratio's share in, evaporation by the depth
   ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
   the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
   cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
-  solvers (`steady.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
-  run starts from it with `run.initial_water_table: <path>`), the seepage (`steady_seepage.tif`, m/yr), each lake
-  cell's net exchange with the groundwater (`steady_lake_exchange.tif`, m3/yr) and a table of the lakes
-  (`steady_lakes.csv`), and prints its budget. tests/steady_analytic holds it to closed forms (a parabola, a seepage
+  solvers (`bvp.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
+  run starts from it with `run.initial_water_table: <path>`), the seepage (`bvp_seepage.tif`, m/yr), each lake
+  cell's net exchange with the groundwater (`bvp_lake_exchange.tif`, m3/yr) and a table of the lakes
+  (`bvp_lakes.csv`), and prints its budget. tests/bvp_analytic holds it to closed forms (a parabola, a seepage
   face, a held lake and that lake's exchange) by all three solvers; with the cap at the ground taken out the seepage
   arm fails by 1.372 m. On Minneopa (the DEM watershed, 8 ranks): Newton converged in 10 to 12 iterations (1.3 to 3.5
   s), Anderson in 282 to 474 (1.2 to 58.5 s, a shared node), and Picard with a full step failed its linear solve in
-  every case. Given a settled run's own lakes, the steady answer matches that run's table within 1 mm at 94 % of the
+  every case. Given a settled run's own lakes, the BVP answer matches that run's table within 1 mm at 94 % of the
   cells that are not lakes; 16,608 cells near lakes stand lower, by up to 0.34 m, a source the time-stepping model
-  has there that the steady equations do not, not yet traced. As a START for an equilibrium run, `lakes: full` cut Minneopa's
+  has there that the BVP equations do not (traced on a small fixture by tests/bvp_equals_equilibrium, below). As a START for an equilibrium run, `lakes: full` cut Minneopa's
   evaluations from 3144 to 2031 (Anderson's answer) and 2059 (Newton's), 35 %, the settled tables within 0.27 mm of the
   saturated start's; `spill` and `ground` cut 12 to 18 % (every start still settles at the third 50-yr report); on
-  tests/steady_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
+  tests/bvp_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
+
+- **tests/bvp_equals_equilibrium: the time-stepping model at equilibrium against the BVP** (2026-12-26). Andy: "special
+  cases in which our time variable solution should go to equilibrium and therefore equal our boundary value problem
+  solution." With the same physics and the same lakes the two are one mathematical object, so the suite stores no
+  reference: 22 small landscapes, each run both ways, the tables held to each other in water volume (GAP_TOL 1e-7 m,
+  a proposal) and, with no lake, the books (BOOK_TOL 1e-6 of the recharge). 19 agree, to between 2.9e-14 and 8.1e-09 m
+  of water at the tight tolerances (Agate job 11269139): planes to a coast with a seepage face, evaporation and a
+  runoff ratio, a step in ksat and fdepth, cells of unequal area at 60 N, an outlet, 4 ranks and `layout: regions`;
+  lakes below their sills, two lakes, a lake on unequal cells, a lake on a shelf at its own level, and a spilling
+  lake with one sill cell at its level. Every agreeing gap falls as the tolerances tighten (`--ladder`). Four one-line
+  breaks of the BVP path (no evaporation, no runoff share, an arithmetic face mean, one cell's area) each fail it.
+  Carried as expected failures, the gap the same at every tolerance: a spilling lake whose spill side is a row of
+  cells at the lake's own level, which the time model feeds while their table stands below the ground (0.23 to 0.33
+  m of water, 0.91 to 1.30 m of head).
 
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the
