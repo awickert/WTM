@@ -100,7 +100,7 @@ def klass(stack):
     s = " ".join(names)
     if "TimedResidualEvaluation" in s and not "FormFunctionLocal" in s:
         return "eval_barrier"
-    if "waterStep" in s or "residualWater" in s:
+    if "waterStep" in s or "residualWater" in s or "VolumeStepConverged" in s or "SNESConverged" in s:
         return "conv"
     if "FormFunctionLocal" in s:
         return "residual"
@@ -129,12 +129,24 @@ def main():
     # canonical site: (kind, stack)
     canon = [{sid: (v[0], v[4]) for sid, v in s.items()} for s in sites]
     # --- collectives, matched across ranks
-    comms = sorted({int(c) for rr in recs for c in np.unique(rr["comm"])})
-    cidx = {c: i for i, c in enumerate(comms)}
+    # A communicator's handle is not the same number on every rank (PETSc's inner communicator is not), so the
+    # communicators are matched by how many collectives each rank made on them: a count that every rank has on
+    # exactly one of its communicators names the same communicator everywhere. The others are left unmatched.
+    by_count = []
+    for rr in recs:
+        u, c = np.unique(rr["comm"], return_counts=True)
+        d = defaultdict(list)
+        for h, k in zip(u.tolist(), c.tolist()):
+            d[k].append(h)
+        by_count.append({k: v[0] for k, v in d.items() if len(v) == 1})
+    shared = sorted(set.intersection(*[set(d) for d in by_count]), reverse=True)
+    print(f"MATCH communicators by their count of collectives: {shared}")
     per_rank = []
     for r in range(n):
         rr = recs[r]
-        key = np.array([cidx[int(c)] for c in rr["comm"]], dtype=np.int64) * (1 << 32) + rr["seq"].astype(np.int64)
+        cidx = {by_count[r][k]: i for i, k in enumerate(shared)}
+        ci = np.array([cidx.get(int(c), -1) for c in rr["comm"]], dtype=np.int64)
+        key = np.where(ci >= 0, ci * (1 << 32) + rr["seq"].astype(np.int64), -1 - np.arange(len(rr)) - r * (1 << 40))
         per_rank.append(dict(zip(key.tolist(), range(len(rr)))))
     common = set(per_rank[0])
     for d in per_rank[1:]:
