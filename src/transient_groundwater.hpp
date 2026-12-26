@@ -28,7 +28,7 @@ bool direct_to_runoff_on();
 // model: integrated: what AppCtx::lake_target_vec holds at a cell the extended FSM does not follow (it writes
 // the stored water it sets at every cell it follows, and this everywhere else), and the one test of it.
 inline constexpr double NOT_A_LAKE = -1.0e300;
-inline bool lake_walk_follows(const double lake_target) { return lake_target > 0.5 * NOT_A_LAKE; }
+inline bool extended_fsm_follows(const double lake_target) { return lake_target > 0.5 * NOT_A_LAKE; }
 // WTM_ESTDUMP=<prefix>: a diagnostic file per rank, <prefix>.r<rank>, into which the adaptive estimate and the
 // coupling write their terms cell by cell (global indices, so the ranks' files join). nullptr when unset.
 std::FILE* estimate_dump();

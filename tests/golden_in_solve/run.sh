@@ -233,8 +233,8 @@ print("SPREAD  max |table - n=1 default| and largest pairwise |difference| of th
 for case in sys.argv[1:]:
     ref = field(f"{case}__work_cells_adaptive_n1")
     rep = open(f"{W}/{case}__work_cells_adaptive_n1.log", errors="replace").read() if ref is not None else ""
-    m = re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+)", rep)
-    print(f"  {case}: n=1 default run: " + (f"{m[1]} walks, {m[2]} events, {m[3]} fills to a sill, {m[4]} merges, {m[5]} splits" if m else "no lake report"))
+    m = re.search(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+)", rep)
+    print(f"  {case}: n=1 default run: " + (f"{m[1]} calls, {m[2]} events, {m[3]} fills to a sill, {m[4]} merges, {m[5]} splits" if m else "no lake report"))
     for mode in ("adaptive", "fixed"):
         runs = {f"{c}_{o}_n{n}": field(f"{case}__{c}_{o}_{mode}_n{n}") for c in ("work", "equal") for o in ("cells", "catchment")
                 for n in map(int, os.environ.get("SPREAD_RANKS", "1 2 4 6").split())}

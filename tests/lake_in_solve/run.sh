@@ -256,17 +256,17 @@ ref = snap["dt0p25"]
 level = lambda f, j, i: float(topo[j, i] + f[j, i])
 A4, B4 = level(ref[1], 9, 6), level(ref[1], 9, 13)
 A8, B8 = level(ref[2], 9, 6), level(ref[2], 9, 13)
-said = {a: re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
-                     r"walks that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
+said = {a: re.search(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                     r"calls that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
 check("SEES (two lakes at 4 yr, one at the sill at 8 yr; fills to a sill and merges are reported)",
       B4 - A4 > 0.5 and B4 < SILL - 0.5 and abs(A8 - SILL) < 1e-5 and abs(B8 - SILL) < 1e-5
       and all(m and int(m.group(3)) > 0 and int(m.group(4)) > 0 for m in said.values()),
       f"levels at 4 yr: A {A4:.3f} m, B {B4:.3f} m; at 8 yr: A {A8:.3f} m, B {B8:.3f} m (sill {SILL} m); "
       + ", ".join(f"{a}: {m.group(3)} fills, {m.group(4)} merges" if m else f"{a}: NO REPORT" for a, m in said.items()))
 capped = {a: re.search(r"coupling passes: (\d+) of", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
-check("ENDS (no lake walk ended on its guard; no step ended at the pass cap)",
+check("ENDS (no call of the extended FSM ended on its guard; no step ended at the pass cap)",
       all(m and int(m.group(6)) == 0 for m in said.values()) and all(c is None for c in capped.values()),
-      ", ".join(f"{a}: {m.group(1)} walks, {m.group(6)} ran out, {c.group(1) if c else 0} steps at the cap" if m else f"{a}: NO REPORT"
+      ", ".join(f"{a}: {m.group(1)} calls, {m.group(6)} ran out, {c.group(1) if c else 0} steps at the cap" if m else f"{a}: NO REPORT"
                 for (a, m), c in zip(said.items(), capped.values())))
 tol = float(os.environ["SAME_TOL"])
 worst = {a: max(apart(snap[a][k], ref[k]) for k in (1, 2, 10)) for a in ("dt4", "dt1")}
@@ -299,11 +299,11 @@ sst = float(os.environ["SPLIT_SAME_TOL"])
 ss = max(apart(snap["dry_rr4"][k], snap["dry_rr"][k]) for k in (1, 2, 10))
 srk = max(apart(x, y) for x, y in zip(snap["dry_rr4n2"], snap["dry_rr4"]))
 sout = apart(snap["dry_rr_shp"][10], snap["dry_rr"][10])
-said_s = {a: re.search(r"walks that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in split_arms}
-check("SPLIT-SAME (with the split: steps agree, ranks agree, no walk ran out, the shipped method ends in the same place)",
+said_s = {a: re.search(r"calls that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in split_arms}
+check("SPLIT-SAME (with the split: steps agree, ranks agree, no call of the extended FSM ran out, the shipped method ends in the same place)",
       ss < sst and srk < rtol and sout < otol and all(m and int(m.group(1)) == 0 for m in said_s.values()),
       f"4-yr against 0.25-yr steps {ss:.2e} m (tol SPLIT_SAME_TOL={sst}); one rank against two {srk:.2e} m; "
-      f"shipped against lake at 40 yr {sout:.2e} m; walks that ran out: " + ", ".join(m.group(1) if m else "NO REPORT" for m in said_s.values()))
+      f"shipped against lake at 40 yr {sout:.2e} m; calls that ran out: " + ", ".join(m.group(1) if m else "NO REPORT" for m in said_s.values()))
 ctol = float(os.environ["CLOSES_TOL"])
 res = {}
 for a in lake_arms + split_arms:

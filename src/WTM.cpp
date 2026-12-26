@@ -2034,7 +2034,7 @@ static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, cons
     }
     const double up = std::max(0.0, post[k]) - std::max(0.0, solve[k]);
     if (up > 0.0) { raised[member ? 0 : 1]++; raised_max[member ? 0 : 1] = std::max(raised_max[member ? 0 : 1], up); }
-    const bool follows = k < followed.size() && FanDarcyGroundwater::lake_walk_follows(followed[k]);
+    const bool follows = k < followed.size() && FanDarcyGroundwater::extended_fsm_follows(followed[k]);
     if (follows != member) differ++;
   }
   const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
@@ -2134,7 +2134,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
       // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
       // delivering the same water itself: 11% of recharge created).
-      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::lake_walk_follows(lake_followed[k]);
+      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::extended_fsm_follows(lake_followed[k]);
       if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
@@ -4405,7 +4405,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // output.trace.timing: WHERE EACH RANK'S CLOCK TIME WENT (Andy, 2026-12-22, asking what in the depression
   // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
   // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
-  // brought to the extended FSM and the answers taken back, `walk` the extended FSM on the lake units it holds, and
+  // brought to the extended FSM and the answers taken back, `efsm` (`walk` until 2026-12-26) the extended FSM on the lake units it holds, and
   // `exchange` the exchanges with other ranks inside it, in which a rank also WAITS for the ranks upstream of it;
   // then `lake_resid`, the lake cells' residuals written, `damping_wait`, the time inside the sum over all
   // ranks that dev.scaled_residual makes at the first evaluation of a solve (a rank with a short call of the
@@ -4423,7 +4423,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const double grid_here = static_cast<double>(user_context.layout->own());
     const double land_here = static_cast<double>(user_context.pass_cells.computed().size());
     const int NR = 15;
-    double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
+    double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_efsm,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
                        user_context.extended_fsm_parts ? static_cast<double>(user_context.extended_fsm_parts->units_mine) : 0.0,
@@ -4437,7 +4437,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       for (int r = 0; r < nrank; r++) {
         const double* a = &all[static_cast<std::size_t>(r) * NR];
         PetscPrintf(PETSC_COMM_WORLD,
-                    "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f walk=%.3f exchange=%.3f "
+                    "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f efsm=%.3f exchange=%.3f "
                     "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f "
                     "grid_cells=%.0f land_cells=%.0f\n",
                     r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14]);
@@ -4482,15 +4482,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
         }
     }
-    // EFSMTIME (WALKTIME until 2026-12-26): the same extended FSM, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
+    // EFSMTIME (WALKTIME until 2026-12-26): the same extended FSM, by part (wtm::ExtendedFsmTiming; `exchange` here also holds the packing of what is
     // sent), and what keeping the dry cells' shedding cost (wtm::LakeShedding): the cells gone over in making its
     // sums once a call, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
     // a cell's shedding changed in them.
-    if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
-      const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
-      const int                  np = wtm::LakeWalkTiming::NPART;
+    if (user_context.extended_fsm_timing && user_context.extended_fsm_parts) {
+      const wtm::ExtendedFsmTiming& wt = *user_context.extended_fsm_timing;
+      const int                     np = wtm::ExtendedFsmTiming::NPART;
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
       MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       // the dry cells' shedding: cells gone over in making the sums, cells' changes after, arrivals, lakes' rates read again;
@@ -4516,7 +4516,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           std::string line = "EFSMTIME rank=" + std::to_string(r);
           char        buf[64];
           for (int p = 0; p < np; p++) {
-            snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
+            snprintf(buf, sizeof buf, " %s=%.3f", wtm::ExtendedFsmTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
           const double* b = &counts_all[static_cast<std::size_t>(r) * 16];
@@ -4527,18 +4527,18 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                       static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
-      // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
-      long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
+      // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
+      long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.calls, wt.margin_cells, wt.wet_cells};
       for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
       std::vector<long> reach_all(static_cast<std::size_t>(nrank) * 5, 0);
       MPI_Gather(reach_mine, 5, MPI_LONG, reach_all.data(), 5, MPI_LONG, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++)
         {
-          // calls (walks=), and summed over them: the cells a lake acted on while the extended FSM ran on the units
+          // calls (calls=; walks= until 2026-12-26), and summed over them: the cells a lake acted on while the extended FSM ran on the units
           // (the margin: ground the level crossed, stood on or gave to), and the cells under water at the end of the call.
           const long* a = &reach_all[static_cast<std::size_t>(r) * 5];
-          PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
+          PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld calls=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                       a[3], a[4]);
         }
       const wtm::ExtendedFsm& ln = user_context.extended_fsm_parts->local;
@@ -4588,15 +4588,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
-                "lakes in the solve: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
-                "walks that ran out of their event guard: %ld%s\n",
+                "lakes in the solve: %ld extended FSM calls; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
+                "calls that ran out of their event guard: %ld%s\n",
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
-                user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+                user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those calls did not reach the end of their stage" : "");
   // The standing lakes are settled once for a starting water table and kept (wtm::LakeStandingMemo): how often
   // they were made and how often a call took them up without rebuilding (rank 0's count; every rank keeps its own).
   if (params.lake_path && user_context.lake_calls > 0)
-    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
+    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld call(s)\n",
                 user_context.lake_standing_made, user_context.lake_standing_taken);
   // The water the lake units handed each other across rank links over the run's accepted steps, counted where it was
   // sent and where it was received (src/lake_link_tally.hpp; per step under output.trace.budget, LINKTRACE). The two
@@ -4619,7 +4619,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     if (user_context.link_refused_records > 0)
       PetscPrintf(PETSC_COMM_WORLD,
                   "lakes in the solve: %ld record(s) of water sent across rank links, %.6e m3 over all the run's evaluations, "
-                  "had no link, or came after the unit they were for was walked, and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
+                  "had no link, or came after the unit they were for was run, and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
                   user_context.link_refused_records, user_context.link_refused_water);
   }
   // HOW THE SURFACE WATER LEFT THE MODEL, by the two ways it can (as in the run log's columns 10 and 31): what each

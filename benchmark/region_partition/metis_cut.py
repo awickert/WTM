@@ -30,11 +30,11 @@ LINK_WEIGHT = 20   # PROPOSAL: an overflow link counts as this many cell edges o
 
 def metis_owner(L, K, ncon=1, ufactor=50, seed=1):
     import pymetis
-    p, l, adj, deg, cell_item, walk_item, nsplit = P.items_for(L, K, 0.5)
+    p, l, adj, deg, cell_item, unit_item, nsplit = P.items_for(L, K, 0.5)
     n = len(p)
     W = [dict(a) for a in adj]
     for f, t in zip(L["link_from"], L["link_to"]):
-        a, b = int(walk_item[f]), int(walk_item[t])
+        a, b = int(unit_item[f]), int(unit_item[t])
         if a != b and a >= 0 and b >= 0:
             W[a][b] = W[a].get(b, 0) + LINK_WEIGHT
             W[b][a] = W[b].get(a, 0) + LINK_WEIGHT
@@ -51,7 +51,7 @@ def metis_owner(L, K, ncon=1, ufactor=50, seed=1):
                                     options=pymetis.Options(ufactor=ufactor, seed=seed), recursive=False)
     parts = np.asarray(parts, dtype=np.int64)
     cell_owner = np.where(cell_item >= 0, parts[np.maximum(cell_item, 0)], -1)
-    unit_owner = parts[walk_item]
+    unit_owner = parts[unit_item]
     return unit_owner, cell_owner, cut
 
 

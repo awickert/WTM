@@ -24,9 +24,9 @@ for lib in fmt richdem yaml-cpp; do
 done
 echo "CHECK node $(hostname) load $(cut -d' ' -f1-3 /proc/loadavg) on $(nproc --all) cores"
 if [ -d "$ROOT/build" ]; then make -C "$ROOT/build" -j8 > "$ROOT/build_all.log" 2>&1; else "$ROOT/scripts/build_msi.sh" -j 8 > "$ROOT/build_msi.log" 2>&1; fi
-echo "CHECK build exit $? at $(git -C "$ROOT" rev-parse --short HEAD); the old walk is $(git -C "$HOME/models/WTM-chain" rev-parse --short HEAD)'s"
+echo "CHECK build exit $? at $(git -C "$ROOT" rev-parse --short HEAD); the old extended FSM is $(git -C "$HOME/models/WTM-chain" rev-parse --short HEAD)'s"
 source "$ROOT/scripts/msi_env.sh" test > /dev/null
-( cd "$ROOT" && build/test_dmda.x -tc="lake*,storage law*" 2>&1 | grep -a "^LAKE \|test cases\|assertions\|ERROR\|values" | cut -c1-900 ) | sed 's/^/CHECK unit /'
+( cd "$ROOT" && build/test_dmda.x -tc="lake*,storage law*" 2>&1 | grep -a "^LAKE \|^EXTENDED FSM \|test cases\|assertions\|ERROR\|values" | cut -c1-900 ) | sed 's/^/CHECK unit /'
 if [ "$BITES" = 1 ]; then
   python3 "${BITES_PY:-$TOOLS/bites_series.py}" "$ROOT" 2>&1 | cut -c1-700 | sed 's/^/CHECK /'
   git -C "$ROOT" status --short --untracked-files=no | grep -v " common/" | sed 's/^/CHECK status after the bites: /'

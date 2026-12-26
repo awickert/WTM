@@ -78,8 +78,8 @@ KNEE_GAIN = 0.10   # PROPOSAL: doubling the ranks must gain at least this share 
 
 # THE CONSTANTS, seconds per evaluation of the residual (THE GUESS in the header; fit_unit_cost.py --pool dem huc10new,
 # Agate job 11228353). The cell constants are the mean of the two one-rank runs' RANKTIME parts, by land or lake cell:
-#   DEM watershed, job 11217093 list_n1_r1: land 1.0990e-07, lake_in 1.3688e-08, walk setup 9.4139e-08, out 1.6720e-08
-#   HUC-10, job 11227061 short_157680000000s: land 1.1235e-07, lake_in 1.4432e-08, walk setup 9.3057e-08, out 1.7728e-08
+#   DEM watershed, job 11217093 list_n1_r1: land 1.0990e-07, lake_in 1.3688e-08, efsm setup 9.4139e-08, out 1.6720e-08
+#   HUC-10, job 11227061 short_157680000000s: land 1.1235e-07, lake_in 1.4432e-08, efsm setup 9.3057e-08, out 1.7728e-08
 # (job 11190978's, build 1ae335bd, were 8.7151e-08, 1.0540e-08, 4.9890e-08, 1.3254e-08). A PROPOSAL: two landscapes,
 # one build (962871db), one node type.
 SOURCE = ("Agate jobs 11217093 and 11227061 (Minneopa DEM watershed and HUC-10, 30 m, one rank each, build 962871db), "
@@ -115,7 +115,7 @@ def constants_unitwork(network, mask, path):
             f.write(f"EFSMUNIT rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
                     f"turns=0 events=0 seconds={s:.12f} shed_writes=0\n")
         f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land:.12f} "
-                f"lake_in={C_IN * lake_cells:.12f} walk={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
+                f"lake_in={C_IN * lake_cells:.12f} efsm={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
                 f"lake_out={C_OUT * lake_cells * OUT_SHARE:.12f} lake_resid={C_OUT * lake_cells * (1 - OUT_SHARE):.12f} "
                 f"damping_wait=0 rest=0 lake_units={len(units)} lake_cells={lake_cells} grid_cells={L['nx'] * L['ny']} "
                 f"land_cells={land}\n")
@@ -174,7 +174,7 @@ def main(argv=None):
         uw = os.path.join(tempfile.mkdtemp(), "unitwork.txt")
         constants_unitwork(args.network, args.mask, uw)
         print(f"work: from the hierarchy and the constants of {SOURCE} (PROPOSAL), seconds per evaluation: land cell "
-              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, a unit "
+              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} efsm setup + {C_OUT:.4e} out, a unit "
               f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream")
     else:
         print(f"work: the one-rank run {uw} (EFSMUNIT seconds by unit)")
@@ -184,12 +184,12 @@ def main(argv=None):
     E = o["evaluations"]
     sec = L["chain_w"]
     land = int(L["land"].sum())
-    Pre = o["cells"] + o["lake_in"] + (o["walk"] - sec.sum())
+    Pre = o["cells"] + o["lake_in"] + (o["efsm"] - sec.sum())
     path = chain_path(L, sec)
     C = float(sec[path].sum())
-    W = o["cells"] + o["lake_in"] + o["walk"] + o["lake_out"] + o["lake_resid"]
+    W = o["cells"] + o["lake_in"] + o["efsm"] + o["lake_out"] + o["lake_resid"]
     print(f"{args.name}: land cells {land}, lake cells {int(L['lake_cell'].sum())}, units {L['nunits']}; per evaluation "
-          f"({E:.0f} evaluations): whole residual work W {1e3 * W / E:.3f} ms, before the walk P {1e3 * Pre / E:.3f} ms, "
+          f"({E:.0f} evaluations): whole residual work W {1e3 * W / E:.3f} ms, before the units P {1e3 * Pre / E:.3f} ms, "
           f"chain C {1e3 * C / E:.3f} ms")
     lakes = np.array([r["nodes"] for r in L["units"]])
     print(f"CHAIN units {len(path)}, lakes {int(lakes[path].sum())}, deepest merge tree among them "

@@ -57,9 +57,13 @@ walk = text.split("\n")
 # word, and nothing else changes.
 NAMES = [(r"\bLakeNetworkResult\b", "ExtendedFsmResult"), (r"\bLakeNetwork\b", "ExtendedFsm"),
          (r"\blake_network_path_all_cells\b", "extended_fsm_stage_all_cells"), (r"\blake_network_path\b", "extended_fsm_stage"),
-         (r"\blake_network_walk\b", "extended_fsm_walk"), (r"\blake_network_margin\b", "extended_fsm_margin"),
+         (r"\blake_network_walk\b", "extended_fsm_events"), (r"\blake_network_margin\b", "extended_fsm_margin"),
          (r"\bLakePartsPipe\b", "ExtendedFsmPartsPipe"), (r"\bLakeParts\b", "ExtendedFsmParts"),
-         (r"\blake_parts\b", "extended_fsm_parts")]
+         (r"\blake_parts\b", "extended_fsm_parts"),
+         # and the names of the extended FSM's events (2026-12-26, branch efsm-events: "walk" is FillSpillMerge's alone)
+         (r"\bLakeWalkTiming\b", "ExtendedFsmTiming"), (r"\bLakeWalkSpace\b", "ExtendedFsmSpace"),
+         (r"\bLakeWalkCheck\b", "ExtendedFsmCheck"),
+         (r"\btiming->walks\b", "timing->calls"), (r"\btiming->margin_walk\b", "timing->margin_call")]
 def renamed(lines):
     t = "\n".join(lines)
     for a, b in NAMES:
@@ -73,9 +77,9 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin version a call of the
 // extended FSM made every cell of its network at its start and went over every cell again at its end, whether or
 // not a lake came near the cell. The margin version makes a cell only when a lake acts on it. This file is the
-// extended FSM before that change, and it is called by the identity check alone (lake_walk_beside,
+// extended FSM before that change, and it is called by the identity check alone (extended_fsm_beside,
 // src/extended_fsm.hpp): it is the reference that the margin version must give to the last bit, at every call, in
-// the unit cases and, with WTM_WALK_BESIDE set, in the model.
+// the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
 // verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's

@@ -158,7 +158,7 @@ for a in ARMS:
         FAILED.add(a)
     seen = set()
     for x in lines(a):
-        if x.startswith("lakes in the solve: ") and ("leaf depressions" in x or "units of lakes" in x or "lake walks" in x):
+        if x.startswith("lakes in the solve: ") and ("leaf depressions" in x or "units of lakes" in x or "lake walks" in x or "extended FSM calls" in x):
             if x not in seen:
                 print(f"{P} lakes {a}: {x[20:]}")
             seen.add(x)
@@ -190,13 +190,13 @@ for a in ARMS:
               f"|difference| / sent {rel:.1e}; fault lines {len(faults)} (tol {LINK_TOL:g}, and none)")
     for x in faults:
         print(f"{P} links {a} FAULT: {x[:300]}")
-    walks = next((re.search(r"ran out of their event guard: (\d+)", x) for x in L if "ran out of their event guard" in x), None)
+    calls = next((re.search(r"ran out of their event guard: (\d+)", x) for x in L if "ran out of their event guard" in x), None)
     below = next((x for x in L if x.startswith("cells below every neighbor")), None)
     clamp = next((x for x in L if "CLAMPED at solver.time_step.dt_min" in x), None)
     cap = next((x for x in L if x.startswith("coupling passes:") and "reached the cap" in x), None)
     c = counts(a)
-    ok = walks is not None and int(walks.group(1)) == 0 and not below and not clamp and not cap
-    print(f"{P} faults {a} {verdict(ok)}: walks out of their guard {walks.group(1) if walks else 'NO LINE'}; "
+    ok = calls is not None and int(calls.group(1)) == 0 and not below and not clamp and not cap
+    print(f"{P} faults {a} {verdict(ok)}: calls out of their guard {calls.group(1) if calls else 'NO LINE'}; "
           f"cells below every neighbor: {below[30:200] if below else 'none said'}; steps clamped at the floor: {clamp[:80] if clamp else 'none said'}; "
           f"steps accepted at the pass cap: {cap[17:120] if cap else 'none said'}; steps rejected {c['rejected']} (information)")
     holes = [x for x in L if x.startswith("WARNING step") and "under the head of every neighbor" in x]
@@ -253,7 +253,11 @@ else:
 
 # ------------------------------------------------------------------ timing (item 4)
 def ranktime(a):
-    return [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith("RANKTIME")]
+    R = [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith("RANKTIME")]
+    for r in R:   # the extended FSM's part is `efsm` since 2026-12-26, `walk` before
+        if "walk" in r:
+            r.setdefault("efsm", r.pop("walk"))
+    return R
 
 
 def table_line(a):
@@ -263,10 +267,10 @@ def table_line(a):
     def ms(k):
         v = np.array([r.get(k, 0.0) for r in R])
         return v.mean(), v.max(), int(np.argmax(v))
-    p, w, e, li, lo, dw, res = (ms(k) for k in ("cells", "walk", "exchange", "lake_in", "lake_out", "damping_wait", "residual"))
+    p, w, e, li, lo, dw, res = (ms(k) for k in ("cells", "efsm", "exchange", "lake_in", "lake_out", "damping_wait", "residual"))
     lc = ms("land_cells")
     print(f"{T} ranks {a}: {len(R)} ranks; pass over the cells: mean {p[0]:.3f} s, slowest {p[1]:.3f} (rank {p[2]}), slowest / mean {p[1] / p[0] if p[0] else 0:.3f}; "
-          f"land cells most / mean {lc[1] / lc[0] if lc[0] else 0:.3f}; walk mean {w[0]:.3f} busiest {w[1]:.3f} (rank {w[2]}); exchange mean {e[0]:.3f} largest {e[1]:.3f}; "
+          f"land cells most / mean {lc[1] / lc[0] if lc[0] else 0:.3f}; efsm mean {w[0]:.3f} busiest {w[1]:.3f} (rank {w[2]}); exchange mean {e[0]:.3f} largest {e[1]:.3f}; "
           f"lake_in mean {li[0]:.3f}, lake_out mean {lo[0]:.3f}; damping_wait mean {dw[0]:.3f}; residual mean {res[0]:.3f} longest {res[1]:.3f}")
     S = [{k: float(v) for k, v in kv(x).items() if k != "rank"} for x in lines(a) if x.startswith("SOLVETIME")]
     if S:
@@ -280,7 +284,7 @@ def table_line(a):
     if W and len(W) == 1:
         w0 = W[0]
         parts = ("setup", "start", "standing", "shedding", "exchange", "unit_setup", "lumps", "rules_spills", "rules_lakes", "sends", "quiet", "next", "advance", "event", "end")
-        print(f"{T} walktime {a} rank 0: " + ", ".join(f"{k} {w0.get(k, 0):.3f}" for k in parts) +
+        print(f"{T} efsmtime {a} rank 0: " + ", ".join(f"{k} {w0.get(k, 0):.3f}" for k in parts) +
               f"; sum {sum(w0.get(k, 0) for k in parts):.3f} s; quiet_moments {w0.get('quiet_moments', 0):.0f}")
 
 
@@ -331,7 +335,7 @@ for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "eq_n4_tol1_dt17280
     bins = (f"below 1: {int((f < 1).sum())}, 1: {int((f == 1).sum())}, between 1 and 1.5: {int(((f > 1) & (f < 1.5)).sum())}, "
             f"1.5: {int((f == 1.5).sum())}")
     print(f"{T} steps {a}: {len(acc)} accepted DTTRACE lines (the passes a step ends on); est / tol largest {ratio.max():.3e}, median {np.median(ratio):.3e}; "
-          f"eint / tol (the part that may reject) largest {ri.max():.3e}, median {np.median(ri):.3e}; ecpl / tol (the walk's part, which may only "
+          f"eint / tol (the part that may reject) largest {ri.max():.3e}, median {np.median(ri):.3e}; ecpl / tol (the extended FSM's part, which may only "
           f"withhold growth) largest {rc.max():.3e}, median {np.median(rc):.3e}, above 1 at {int((rc > 1).sum())}; the factor: {bins}; "
           f"dt first {dts[0]:.4f} yr, largest {max(dts):.2f} yr; DTCOST its_step (first 40) {its[:40]}")
     St = [kv(x) for x in lines(a) if x.startswith("STEPTIME")]

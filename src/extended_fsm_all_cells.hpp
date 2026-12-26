@@ -5,9 +5,9 @@
 // (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin version a call of the
 // extended FSM made every cell of its network at its start and went over every cell again at its end, whether or
 // not a lake came near the cell. The margin version makes a cell only when a lake acts on it. This file is the
-// extended FSM before that change, and it is called by the identity check alone (lake_walk_beside,
+// extended FSM before that change, and it is called by the identity check alone (extended_fsm_beside,
 // src/extended_fsm.hpp): it is the reference that the margin version must give to the last bit, at every call, in
-// the unit cases and, with WTM_WALK_BESIDE set, in the model.
+// the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
 // verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's
@@ -186,7 +186,7 @@ struct LakeShedding {
 // Until this struct every walk made them all and gave them up at its end: on that watershed from a saturated
 // start 2.6 of the walk's 18.7 seconds, and a walk is made at every evaluation of the residual
 // (benchmark/minneopa/results.txt, section 36). The caller now keeps them here and hands the same
-// LakeWalkSpace to every walk; without one a walk makes its own, as before.
+// ExtendedFsmSpace to every walk; without one a walk makes its own, as before.
 //   KEEPING THEM GAINS NOTHING BY ITSELF: the time is in FILLING them, 27 MB a walk on the busiest of four
 // ranks, not in making them (section 36). So what is kept is not filled where the walk writes an entry before
 // it reads it:
@@ -202,7 +202,7 @@ struct LakeShedding {
 // every entry of the arrays that are not filled, so that a walk that read one before writing it would show it.
 //   The result's arrays leave with the result. A caller that is done with a result hands them back
 // (take_back) and the next walk uses them again; a caller that keeps the result loses nothing.
-struct LakeWalkSpace {
+struct ExtendedFsmSpace {
   std::vector<double> surf, S, E, base_t, plan_S, plan_E, give;   // per grid cell
   std::vector<char>   wet, held, pin;
   LakeShedding        shed;
@@ -225,8 +225,8 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
-                                           LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
-                                           LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr) {
+                                           LakeStandingMemo* memo = nullptr, ExtendedFsmTiming* timing = nullptr,
+                                           ExtendedFsmCheck* check = nullptr, ExtendedFsmSpace* space = nullptr) {
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -238,26 +238,26 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
-  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or this walk's own. What an earlier walk left in them is not
+  // THE ARRAYS ARE THE CALLER'S (ExtendedFsmSpace), or this walk's own. What an earlier walk left in them is not
   // read: each is either filled here, as it was when the walk made it, or written before it is read.
-  LakeWalkSpace  space_of_this_walk;
-  LakeWalkSpace& sp = space ? *space : space_of_this_walk;
+  ExtendedFsmSpace  space_of_this_walk;
+  ExtendedFsmSpace& sp = space ? *space : space_of_this_walk;
   ExtendedFsmResult res;
   res.stored_end = std::move(sp.stored_end); res.evaporated = std::move(sp.evaporated); res.shed = std::move(sp.shed_out); res.lake = std::move(sp.lake);
   res.stored_end.assign(ncell, NaN);
   res.evaporated.assign(ncell, 0.0);
   res.shed.assign(ncell, 0.0);
   res.lake.assign(ncell, -1);
-  // A CELL A LAKE REACHES (LakeWalkTiming::reached): noted wherever the walk makes a cell's state differ from
+  // A CELL A LAKE REACHES (ExtendedFsmTiming::reached): noted wherever the walk makes a cell's state differ from
   // its plain own path. Nothing without `timing`, and it changes no answer with it.
   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
-  if (timing && timing->margin_walk.size() != ncell) timing->margin_walk.assign(ncell, 0);
-  if (timing) timing->walks++;
+  if (timing && timing->margin_call.size() != ncell) timing->margin_call.assign(ncell, 0);
+  if (timing) timing->calls++;
   bool       margin_on = false;   // true while the units are walked
   const auto reach = [&](const std::size_t c) {
     if (!timing) return;
     timing->reached[c] = 1;
-    if (margin_on && timing->margin_walk[c] != timing->walks) { timing->margin_walk[c] = timing->walks; timing->margin_cells++; }
+    if (margin_on && timing->margin_call[c] != timing->calls) { timing->margin_call[c] = timing->calls; timing->margin_cells++; }
   };
   if (nn == 0) {
     // A part with no lakes still makes every call of the exchange: the other parts are waiting
@@ -277,7 +277,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // through shed_set alone, below.
   const double        never = std::numeric_limits<double>::infinity();
   std::vector<double> &surf = sp.surf, &S = sp.S, &E = sp.E, &base_t = sp.base_t, &plan_S = sp.plan_S, &plan_E = sp.plan_E;
-  surf.resize(ncell);                                      // (not filled: LakeWalkSpace)
+  surf.resize(ncell);                                      // (not filled: ExtendedFsmSpace)
   S.resize(ncell);
   plan_S.resize(ncell);
   plan_E.resize(ncell);
@@ -435,7 +435,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // takes its children's sums, ground into ground (LakeNode::ground_in_parent). So a lake that
   // forms by merging brings its table with it, and no cell is visited for it.
   std::vector<double>& ground_in = sp.ground_in;           // by node (first_ground): each ground's sum of area times inflow
-  ground_in.resize(grounds_in_all);                        // (not filled: LakeWalkSpace)
+  ground_in.resize(grounds_in_all);                        // (not filled: ExtendedFsmSpace)
   std::vector<char>   ground_in_made(nn, 0);
   const std::function<const double*(int)> ground_inflow = [&](const int k) -> const double* {
     const LakeNode& nd = net.nodes[k];
@@ -459,14 +459,14 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   };
   // by node: [g] = sum over its first g grounds of area (inflow - rate under water); one entry more than it has grounds
   std::vector<double>& under_water = sp.under_water;
-  under_water.resize(grounds_in_all + nn);                 // (not filled: LakeWalkSpace)
+  under_water.resize(grounds_in_all + nn);                 // (not filled: ExtendedFsmSpace)
   std::vector<char>   under_water_made(nn, 0);
   const auto under = [&](const int k) { return under_water.data() + first_ground[k] + k; };
   //                 Dry cells that will reach their surface later in the stage wait in order of
   //                 that moment (LakeShedding); as the walk passes each one it begins to shed.
   std::vector<double> direct_all(nn, 0.0);
   std::vector<char>   direct_done(nn, 0);
-  const auto check_rate = [&](const int k) {                 // LakeWalkCheck: the lake's dry rate, from its cells
+  const auto check_rate = [&](const int k) {                 // ExtendedFsmCheck: the lake's dry rate, from its cells
     const auto& cl = net.nodes[k].cells;
     double from_cells = 0.0, size = 0.0;
     for (std::size_t q = run[k].g0[run[k].mg]; q < cl.size(); q++)
@@ -507,7 +507,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // crosses between land and water is an event of the walk, and each side is charged for its own time.
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
-  under_since.resize(grounds_in_all);                      // (not filled: LakeWalkSpace)
+  under_since.resize(grounds_in_all);                      // (not filled: ExtendedFsmSpace)
   const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
     const double time_under = clock[k] - under_since[first_ground[k] + g];
@@ -596,7 +596,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     if (on) act.insert(at, k); else act.erase(at);
   };
 
-  lap(LakeWalkTiming::SETUP);
+  lap(ExtendedFsmTiming::SETUP);
   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
   // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
   // moves their water to the pits: one pass over each leaf's cells, ground by ground, takes
@@ -854,7 +854,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // neighbor become one lake. These are the rules' own steps for standing water (the rules below still hold
   // them, for lumps that arrive later), taken here before any inflow is looked at, so that what they leave
   // can be kept (LakeStandingMemo). The rules then begin from lakes that already stand as they should.
-  lap(LakeWalkTiming::START);
+  lap(ExtendedFsmTiming::START);
   const bool memo_fits = memo && memo->valid && memo->built == net.built && memo->together == together &&
                          memo->far == (far != nullptr) && memo->stored0 == stored0;
   if (memo_fits) {
@@ -942,7 +942,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     }
   }
 
-  lap(LakeWalkTiming::STANDING);
+  lap(ExtendedFsmTiming::STANDING);
   if (timing && timing->unit_seconds.size() != walk_units.size()) {
     timing->unit_seconds.assign(walk_units.size(), 0.0); timing->unit_turns.assign(walk_units.size(), 0); timing->unit_events.assign(walk_units.size(), 0);
     timing->unit_shed_writes.assign(walk_units.size(), 0);
@@ -954,7 +954,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
             [&](const std::size_t c) { return together ? std::size_t(0) : static_cast<std::size_t>(net.unit_of[net.leaf_of[c]]); });
   for (int k = 0; k < nn; k++) if (run[k].active) dry_rate_read(k);
   if (timing) timing->shed_made_cells += static_cast<long>(net.shed_slots);
-  lap(LakeWalkTiming::SHEDDING);
+  lap(ExtendedFsmTiming::SHEDDING);
   bool finished = true;
   margin_on = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
@@ -962,7 +962,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   const std::vector<int>& U = walk_units[ui];
   const int nU = static_cast<int>(U.size());
   if (!together) exchange_through(net.unit_level[ui] - 1);
-  lap(LakeWalkTiming::EXCHANGE);
+  lap(ExtendedFsmTiming::EXCHANGE);
   const auto unit_t0 = lap_last;
   const long unit_events0 = res.events;
   long       unit_turns = 0;
@@ -984,7 +984,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   std::vector<int> senders;                              // this unit's nodes whose overflow leaves it: the map's, fixed for the walk
   for (const int k : U) if (leaves_unit[k]) senders.push_back(k);
   std::vector<int> at_event;                             // step (4): the lakes as they were when the clock was moved
-  const auto check_list = [&]() {                        // LakeWalkCheck: the active list, from the unit's nodes
+  const auto check_list = [&]() {                        // ExtendedFsmCheck: the active list, from the unit's nodes
     std::size_t q = 0;
     bool        same = true;
     for (const int k : U) {
@@ -1053,7 +1053,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     set_targets(act, nU);
     spills_passes();
   };
-  // LakeWalkCheck: the spills that stand, against making them again.
+  // ExtendedFsmCheck: the spills that stand, against making them again.
   std::vector<double> held_real;
   std::vector<int>    held_int;
   const auto check_spills = [&]() {
@@ -1224,7 +1224,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // No later than dt: the moment the next cell of the unit reaches its surface and starts to shed.
   const auto before_next_arrival = [&](const double dt) {
     const double at = shed.next(ui);
-    if (check) {                                             // LakeWalkCheck: the same moment, from the cells
+    if (check) {                                             // ExtendedFsmCheck: the same moment, from the cells
       double from_cells = never;
       for (const int k : U) {
         if (!run[k].active || run[k].ng == 0) continue;
@@ -1237,7 +1237,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     }
     return at < never ? std::min(dt, std::max(0.0, at - t)) : dt;
   };
-  lap(LakeWalkTiming::UNIT_SETUP);
+  lap(ExtendedFsmTiming::UNIT_SETUP);
   for (long guard = 0; guard < guard_max; guard++) {
     unit_turns++;
     // (0) Lumps other units handed over at or before this moment.
@@ -1248,7 +1248,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
           if (a >= 0) { run[a].W += sd.lump[sd.li].amount; relevel(a); }
           sd.li++;
         }
-    lap(LakeWalkTiming::LUMPS);
+    lap(ExtendedFsmTiming::LUMPS);
     // (1) Settle the network at this instant: lumps over a sill, merges, and regimes that the
     //     present rates no longer allow. Repeated until nothing changes; none of it takes time.
     bool changed = true;
@@ -1264,16 +1264,16 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         if (timing) timing->rule_spills_made++;
       }
       if (timing) { timing->rule_rounds++; timing->rule_unit_lakes += nU; timing->rule_active_lakes += static_cast<long>(act.size()); }
-      lap(LakeWalkTiming::RULES_SPILLS);
+      lap(ExtendedFsmTiming::RULES_SPILLS);
       // The lakes in the unit's order, to the first at which a rule applies: the round then begins again
       // (a merge or a split has changed the list, and any change may have changed what the others are sent).
       for (std::size_t q = 0; q < act.size() && !changed; q++) changed = rules_of(act[q], false);
       if (timing && changed) timing->rule_rounds_changed++;
       if (check) check_list();
-      lap(LakeWalkTiming::RULES_LAKES);
+      lap(ExtendedFsmTiming::RULES_LAKES);
     }
     note_sends();
-    lap(LakeWalkTiming::SENDS);
+    lap(ExtendedFsmTiming::SENDS);
     if (t >= tau) { finished_unit = true; break; }
 
     // QUIET MOMENTS NEED NO RULES, AND TOUCH ONLY THE LAKES THE CHANGE REACHES (2026-12-21).
@@ -1372,7 +1372,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
           const Sent& sd = *q_feed.back();
           if (sd.li < sd.lump.size()) lump_at = std::min(lump_at, sd.lump[sd.li].t);
         }
-      // `most`: no more moments than this (LakeWalkCheck takes them one at a time). WENT_ON: that many were taken.
+      // `most`: no more moments than this (ExtendedFsmCheck takes them one at a time). WENT_ON: that many were taken.
       const auto plain_moments = [&](const int k, const long most) -> int {
         const double stage_end = tau * (1.0 - 1e-15);
         const double at = shed.next(ui);
@@ -1594,7 +1594,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
           if (how != WENT_ON) return how;
         }
       };
-      // LakeWalkCheck: what a moment leaves, and one plain moment held against the full one from the same state.
+      // ExtendedFsmCheck: what a moment leaves, and one plain moment held against the full one from the same state.
       struct Left {
         double t = 0.0, clock = 0.0, to_ocean = 0.0, in = 0.0, in_o = 0.0, rate = 0.0, spill = 0.0, sent_last = 0.0;
         bool stands = false, moved = false;
@@ -1639,7 +1639,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
                eq(a.spill, b.spill) && sent && eq(a.sent_last, b.sent_last) &&
                a.stands == b.stands && a.moved == b.moved && a.place == b.place && a.amount == b.amount;
       };
-      // LakeWalkCheck: A PLAIN STRETCH TAKEN WITH WINDOWS, HELD AGAINST THE SAME STRETCH TAKEN MOMENT BY MOMENT from
+      // ExtendedFsmCheck: A PLAIN STRETCH TAKEN WITH WINDOWS, HELD AGAINST THE SAME STRETCH TAKEN MOMENT BY MOMENT from
       // the same state. The moments first (plain_moments, every one of them), put back, then the stretch as
       // the walk takes it; the walk goes on from the second. The two must leave the SAME, to the last bit: the
       // moment, what the lake is sent, its rate, the place in every rate sent in and its amount, whether the
@@ -1688,7 +1688,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         }
         return how;
       };
-      bool held_now = false;                                  // LakeWalkCheck: the moment below is one that was just taken the short way
+      bool held_now = false;                                  // ExtendedFsmCheck: the moment below is one that was just taken the short way
       Left short_way;
       int  short_how = WENT_ON;
       LakeSeries::Mark short_mark;
@@ -1787,9 +1787,9 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         if (to_rules) break;
       }
       for (const int k : q_act) { q_slot[k] = -1; q_dirty[k] = 0; }
-      if (moved_on) { lap(LakeWalkTiming::QUIET); continue; }
+      if (moved_on) { lap(ExtendedFsmTiming::QUIET); continue; }
     }
-    lap(LakeWalkTiming::QUIET);
+    lap(ExtendedFsmTiming::QUIET);
 
     // (2) The earliest event anywhere, at the rates that now hold.
     double dt = next_from_outside(tau - t);                // a moment at which another unit's sending changes
@@ -1801,7 +1801,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     }
     dt = before_next_arrival(dt);
 
-    lap(LakeWalkTiming::NEXT);
+    lap(ExtendedFsmTiming::NEXT);
     // (3) Advance every lake to that moment.
     for (const int k : act) {
       Run&         r = run[k];
@@ -1822,7 +1822,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     }
     clock_to(t + dt);
     take_arrivals(no_note);
-    lap(LakeWalkTiming::ADVANCE);
+    lap(ExtendedFsmTiming::ADVANCE);
     if (t >= tau * (1.0 - 1e-15)) { clock_to(tau); take_arrivals(no_note); continue; }   // one more turn of (1), then out
 
     // (4) What happened where the event was. A split here makes two nodes lakes and changes the list; they
@@ -1873,10 +1873,10 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
       }
     }
     if (check) check_list();
-    lap(LakeWalkTiming::EVENT);
+    lap(ExtendedFsmTiming::EVENT);
   }
   if (timing) {
-    lap(LakeWalkTiming::SENDS);
+    lap(ExtendedFsmTiming::SENDS);
     timing->unit_seconds[ui] += std::chrono::duration<double>(lap_last - unit_t0).count();
     timing->unit_turns[ui] += unit_turns; timing->unit_events[ui] += res.events - unit_events0;
   }
@@ -1885,7 +1885,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   margin_on = false;
   walking = -1;
   exchange_through(far_levels - 1);
-  lap(LakeWalkTiming::EXCHANGE);
+  lap(ExtendedFsmTiming::EXCHANGE);
   res.ran_out = !finished;
 
   // ---- the end of the stage ----
@@ -1934,7 +1934,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
                   run[k].active ? 1 : 0, cl.size(), a, q, s0, s1, ev, sh, run[k].W, run[k].mg);
     }
   }
-  lap(LakeWalkTiming::END);
+  lap(ExtendedFsmTiming::END);
   return res;
 }
 

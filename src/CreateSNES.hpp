@@ -14,7 +14,7 @@
 
 namespace wtm { struct ExtendedFsm; enum class ExitKind : std::uint8_t; }
 
-namespace wtm { struct ExtendedFsmParts; struct LakeWalkTiming; }
+namespace wtm { struct ExtendedFsmParts; struct ExtendedFsmTiming; }
 
 struct AppCtx {
   PetscReal deltat;
@@ -468,20 +468,20 @@ struct AppCtx {
   // output.trace.timing: THIS RANK'S clock time in each part of the residual, summed over the run's
   // evaluations (transient_groundwater.cpp, FormFunctionLocal), reported rank by rank at the end of the
   // run as RANKTIME (WTM.cpp). The parts under model: integrated: the lake fields brought to the extended FSM
-  // (lake_in), the extended FSM on this rank's own lake units (walk), the exchanges with other ranks inside the
+  // (lake_in), the extended FSM on this rank's own lake units (efsm), the exchanges with other ranks inside the
   // extended FSM, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
   // (lake_out). `cells` is the pass over this rank's cells, from the entry into the evaluation to the end of
   // that pass, read by its own clock. (Until 2026-12-24 it was the evaluation less the four lake parts, and so
   // held whatever else the evaluation did: benchmark/minneopa/results.txt, section 47.) After the lakes: the
   // lake cells' residuals written (lake_resid), and the tail of the evaluation (tail), of which the time inside
   // the one call to all ranks made there, the sum for dev.scaled_residual's damping at the first evaluation of
-  // a solve, is kept by itself (damping_wait). cells + lake_in + walk + exchange + lake_out + lake_resid + tail
+  // a solve, is kept by itself (damping_wait). cells + lake_in + efsm + exchange + lake_out + lake_resid + tail
   // is the evaluation.
   long   lake_standing_taken = 0, lake_standing_made = 0;   // calls of the extended FSM that took up the kept standing lakes, and that made them (this rank)
-  double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
+  double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_efsm = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   double rank_time_cells = 0.0, rank_time_lake_resid = 0.0, rank_time_tail = 0.0, rank_time_damping_wait = 0.0;
   long   rank_evaluations = 0;
-  wtm::LakeWalkTiming* lake_walk_timing = nullptr;   // output.trace.timing: the extended FSM's seconds by part and by unit (this rank); null when off
+  wtm::ExtendedFsmTiming* extended_fsm_timing = nullptr;   // output.trace.timing: the extended FSM's seconds by part and by unit (this rank); null when off
   wtm::SolveTiming solve_timing;   // output.trace.timing: this rank's seconds outside the residual, by part (SOLVETIME; src/solve_timing.hpp)
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be

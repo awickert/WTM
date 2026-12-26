@@ -140,11 +140,11 @@ spill = ["f1", "f025", "ad", "rr", "ad_rr", "n4_rr"]
 arms = spill + ["tb_ad"]
 err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
 log = {a: RunLog(f"{W}/{a}.txt") for a in arms}
-WALK = re.compile(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
-                  r"walks that ran out of their event guard: (\d+)")
-walk = {a: WALK.search(err[a]) for a in arms}
-if not all(walk.values()):
-    check("(every arm printed its lake report)", False, ", ".join(a for a in arms if not walk[a])); sys.exit(1)
+EFSM = re.compile(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                  r"calls that ran out of their event guard: (\d+)")
+efsm = {a: EFSM.search(err[a]) for a in arms}
+if not all(efsm.values()):
+    check("(every arm printed its lake report)", False, ", ".join(a for a in arms if not efsm[a])); sys.exit(1)
 
 # ---- SEES ----
 end = {a: tif(sorted(glob.glob(f"{W}/{a}_0*.tif"))[-1]) for a in spill}
@@ -153,8 +153,8 @@ took = {a: [(int(n), int(m)) for n, m in re.findall(r"adaptive dt: (\d+) steps \
         for a in ("ad", "ad_rr", "tb_ad")}
 other = {a: any(n != m for n, m in v) for a, v in took.items()}
 check("SEES (the lake reaches its sill and spills; the adaptive arms took other steps than the configured one)",
-      all(int(walk[a].group(3)) > 0 and at_sill[a] < 1e-5 for a in spill) and all(other.values()),
-      ", ".join(f"{a}: {walk[a].group(3)} fills, level {at_sill[a]:.1e} m from the sill" for a in spill)
+      all(int(efsm[a].group(3)) > 0 and at_sill[a] < 1e-5 for a in spill) and all(other.values()),
+      ", ".join(f"{a}: {efsm[a].group(3)} fills, level {at_sill[a]:.1e} m from the sill" for a in spill)
       + "; other steps taken: " + ", ".join(f"{a} {v}" for a, v in other.items()))
 
 # ---- OCEAN ----
@@ -209,8 +209,8 @@ res = {a: max(abs(d["d_resid"]) / abs(d["d_rech"]) for d in bt[a]) for a in arms
 sta = {a: max(abs(d["d_stor_acc"] - d["d_stor_state"]) / abs(d["d_rech"]) / EPS for d in bt[a]) for a in arms}
 steps_ok = {a: len(bt[a]) == int(log[a].last("solves_done")) and len(bt[a]) > 0 for a in arms}
 dropped = [a for a in arms if "DROPPED" in err[a]]
-ranout = sum(int(walk[a].group(6)) for a in arms)
-check("LEDGER (every step closes; storage accumulated == storage from the state; nothing DROPPED; no walk ran out)",
+ranout = sum(int(efsm[a].group(6)) for a in arms)
+check("LEDGER (every step closes; storage accumulated == storage from the state; nothing DROPPED; no call of the extended FSM ran out)",
       all(v < rt for v in res.values()) and all(v < se for v in sta.values()) and all(steps_ok.values()) and not dropped and ranout == 0,
       ", ".join(f"{a}: {len(bt[a])} steps, {res[a]:.1e}, {sta[a]:.3g} eps" for a in arms)
       + f" (tol RESID_TOL={rt}, STATE_EPS_MAX={se:.3g}); one trace line per accepted step: {all(steps_ok.values())}; "

@@ -169,6 +169,25 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **"Walk" is FillSpillMerge's word alone; the extended FSM's calls and events take its name** (2026-12-26). In
+  FillSpillMerge the walk is the traversal of the depression hierarchy (children, then the node; overflow along
+  geolink, odep, parent), and it keeps the word. The in-solve code had used "walk" for one call of the extended FSM,
+  which follows every lake through a stage event by event (fill, spill, merge, split, drain); it now says "the
+  extended FSM", "a call" and "its events". Identifiers: `LakeWalkTiming` → `ExtendedFsmTiming`, `LakeWalkSpace` →
+  `ExtendedFsmSpace`, `LakeWalkCheck` → `ExtendedFsmCheck`, `LakeWalkBeside` → `ExtendedFsmBeside`,
+  `lake_walk_beside` → `extended_fsm_beside`, `extended_fsm_walk` → `extended_fsm_events`, `lake_walk_follows` →
+  `extended_fsm_follows`, and the members and locals of that meaning (`ExtendedFsmTiming::calls`, `rank_time_efsm`,
+  and so on). Output of `output.trace.timing`: RANKTIME's `walk=` → `efsm=`, LAKEREACH's `walks=` → `calls=`. The lake
+  report: "N lake walks" → "N extended FSM calls", "walks that ran out of their event guard" → "calls that ...",
+  "LAKE WALK" → "EXTENDED FSM" in the messages. Environment switches and their tags: `WTM_WALK_BESIDE` →
+  `WTM_EFSM_BESIDE`, `WTM_TRACE_WALK_LEDGER` → `WTM_TRACE_EFSM_LEDGER`, `WALKLEDGER` → `EFSMLEDGER`, `WALKHELD` →
+  `EFSMHELD`. Every reader of the printed fields (`partition.py` and the tools on it, `solvetime_summary.py`,
+  `basincheck.py`, `rank_cut_table.py`, the job scripts) takes the old forms and the new, because runs on disk carry
+  the old; the suites that read the lake report read the new words. The chain tools, which read only the tags
+  before the first rename (`WALKTIME`, `UNITWORK`), now read both. Config keys are unchanged, and so is every
+  answer (Agate job 11232984: Minneopa on 8 ranks, every band of all 4 rasters bit-identical to fork-master's
+  build; the unit cases and the lake_in_solve suites fail and pass alike on both). The one-lake file's `lake_path` stem (`LakePathCell`, `LakePathResult`, `lake_path()`) is outside this
+  change. Dated notes and results files keep their words, with one more line in their note at the top.
 - **Runs launch with each rank held on its own core** (2026-12-26): `scripts/run_wtm.sbatch` and the Minneopa jobs use
   `srun --mpi=pmi2 --cpu-bind=cores`; README and BUILD_HPC.md say so for `mpiexec` (`-bind-to core`) too. On a shared
   Agate node, 16 ranks of the Minneopa DEM watershed took 62 s pinned against 99 s with srun's default, with the same

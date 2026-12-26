@@ -2115,15 +2115,15 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         static wtm::ExtendedFsmParts parts;
         parts.build(*user_context.layout, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
         user_context.extended_fsm_parts = &parts;
-        static wtm::LakeWalkTiming walk_timing;
-        if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
+        static wtm::ExtendedFsmTiming efsm_timing;
+        if (params.trace_timing) user_context.extended_fsm_timing = &efsm_timing;
         long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
         MPI_Allreduce(mine, most, 3, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(mine, all, 3, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
-        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: units given to ranks by %s (dev.lake_owners); %ld of %ld lake cells are walked on the rank whose grid holds them\n",
+        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: units given to ranks by %s (dev.lake_owners); %ld of %ld lake cells are followed on the rank whose grid holds them\n",
                     params.lake_owners_by_catchment ? "catchment" : "cells", all[2], all[1]);
         PetscPrintf(PETSC_COMM_WORLD,
-                    "lakes in the solve: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
+                    "lakes in the solve: %ld units of lakes, each run on the rank that holds it; %ld lie on more than one rank; "
                     "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells; "
                     "the largest unit has %ld cells in %ld leaf depressions on %ld rank(s), the median unit %ld cells\n",
                     parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1],
@@ -2352,7 +2352,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // cell's deviation the same to 2e-10. Under the integrated model the coupling's values fill every decade from
     // 1e-10 m to 1e-1 m, so no bound separates them, and the extended FSM's set does not need one.
     // With FillSpillMerge's coupling the extended FSM follows no cell, and this changes nothing there.
-    const auto walk_target = g_lake_path && user_context.lake_target_vec ? layout.read_own(user_context.lake_target_vec)
+    const auto efsm_target = g_lake_path && user_context.lake_target_vec ? layout.read_own(user_context.lake_target_vec)
                                                                          : wtm::OwnView<const double>();
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
@@ -2424,7 +2424,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // while est reported exactly 0.0, and the discarded cells were carrying rms 4.34e-01 against a
       // tolerance of 0.1 -- 4.3x over, and invisible.
       const double dev  = std::abs(storedVolume(x[c] - topo[c], poro) - v_pred);
-      const bool second = routing_touched(fsm_delta[c]) || (walk_target && lake_walk_follows(walk_target[c]));
+      const bool second = routing_touched(fsm_delta[c]) || (efsm_target && extended_fsm_follows(efsm_target[c]));
       if (estdump) {
         const auto [col, row] = wtm::place_of(params, arp, layout.natural_of(c).v);
         std::fprintf(estdump,
@@ -2435,7 +2435,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                      (double)topo[c], wtdFromStoredVolume(v_pred, poro) + topo[c], poro,
                      (double)fsm_delta[c],
                      lake_stage ? (double)lake_stage[c] : 0.0, dev, second ? 1 : 0,
-                     walk_target ? (double)walk_target[c] : NOT_A_LAKE);
+                     efsm_target ? (double)efsm_target[c] : NOT_A_LAKE);
       }
       if (second) {  // COUPLING population, and the cells the extended FSM answers for
         if (dev > local_cmax) local_cmax = dev;
@@ -2750,7 +2750,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
       // per step against a state change of 8e+04).
-      const bool in_followed_lake = lake_target && lake_walk_follows(lake_target[c]);
+      const bool in_followed_lake = lake_target && extended_fsm_follows(lake_target[c]);
       const double new_wtd = (g_active_set && mask[c] != 0 && !in_followed_lake)
                                  ? std::min(solved_wtd, static_cast<double>(lake_stage[c]))
                                  : solved_wtd;
@@ -3740,8 +3740,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     parts.to_local(user_context->lake_own_end_vec, own_end);
     parts.to_local(user_context->lake_own_evap_vec, own_evap);
     parts.to_local(user_context->lake_own_at_vec, own_at);
-    const double rank_t_walk = MPI_Wtime();
-    user_context->rank_time_lake_in += rank_t_walk - rank_t_cells;
+    const double rank_t_efsm = MPI_Wtime();
+    user_context->rank_time_lake_in += rank_t_efsm - rank_t_cells;
     {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
@@ -3767,8 +3767,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
       // as long as the starting water of its lake cells and the network are the same.
       static wtm::LakeStandingMemo standing;
-      // And so are the extended FSM's arrays (wtm::LakeWalkSpace): made once, filled again at every call.
-      static wtm::LakeWalkSpace walk_space;
+      // And so are the extended FSM's arrays (wtm::ExtendedFsmSpace): made once, filled again at every call.
+      static wtm::ExtendedFsmSpace efsm_space;
       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the extended FSM hands a unit's
       // records to the pipe, received as it takes them as its feeds. A record the pipe has no link for, or one that
       // came after the extended FSM ran on the unit it was for, is REFUSED: counted in this evaluation's tally and in the run's,
@@ -3777,12 +3777,12 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, nullptr, parts.levels,
-          &standing, user_context->lake_walk_timing, nullptr, &walk_space, &between_ranks);
+          &standing, user_context->extended_fsm_timing, nullptr, &efsm_space, &between_ranks);
       const double rank_t_exchange = between_ranks.seconds;
       user_context->link_refused_water += between_ranks.refused_water; user_context->link_refused_records += between_ranks.refused_records;
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
-      user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;
+      user_context->rank_time_efsm     += rank_t_out - rank_t_efsm - rank_t_exchange;
       user_context->rank_time_exchange += rank_t_exchange;
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
@@ -3790,7 +3790,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
       parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
       parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
-      walk_space.take_back(r);                              // the result's arrays, for the next call
+      efsm_space.take_back(r);                              // the result's arrays, for the next call
       rank_t_tail = MPI_Wtime();
       user_context->rank_time_lake_out += rank_t_tail - rank_t_out;
     }
@@ -3800,7 +3800,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       const auto shed      = layout.read_own(user_context->lake_shed_vec);
       for (const wtm::OwnCell c : computed) {
         const wtm::LocalCell here = layout.local_of(c);
-        if (!lake_walk_follows(target[c])) continue;
+        if (!extended_fsm_follows(target[c])) continue;
         const double poro = porosity[c];
         const double w_c  = head[here] - topo[here];
         residual[c] = (storedVolume(w_c, poro) - target[c]) / specificYield(w_c, poro);

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """THE CHAIN FLOOR'S OPTIONS, EACH AS AN UPPER BOUND FROM THE ONE-RANK SECONDS (2026-12-26, the chain floor).
 
-The walk as a pipe (chain_wait.pipe: partition.evaluation_pipe's rules, the model's priority by lakes) on the owner
+The extended FSM as a pipe (chain_wait.pipe: partition.evaluation_pipe's rules, the model's priority by lakes) on the owner
 maps given, from a one-rank run's UNITWORK and RANKTIME (partition.evaluation_path's parts: a rank's cells, lake
-fields in and the walk outside the units before its units; lake_out and lake_resid after), with a hand-off of `lat`
+fields in and the extended FSM outside the units before its units; lake_out and lake_resid after), with a hand-off of `lat`
 seconds on every record that crosses to another rank. The latest rank's end, ms per evaluation, for:
   base            as measured on one rank
   clocks T        per-lake clocks only in units of T lakes or more: a unit's seconds times its ratio clocks/turns from
@@ -11,7 +11,7 @@ seconds on every record that crosses to another rank. The latest rank's end, ms 
                   matched by (lakes, cells); a unit of T lakes or more with no match takes RATIO_UNMATCHED (A PROPOSAL,
                   stated where it is printed). Units below T unchanged.
   split m         the chain's largest unit's seconds / m: an ideal split over m ranks with no cost (a bound, not a design)
-  chain on one    the chain's units from its largest unit down all walked by the rank of that unit (cells unchanged)
+  chain on one    the chain's units from its largest unit down all run by the rank of that unit (cells unchanged)
   small free      the chain's units of LAKES_SMALL lakes or fewer at the median seconds of the units of one lake
                   with no unit upstream (what a pass-through of a long inflow would cost if it cost no more than a
                   unit fed by nothing; a bound)
@@ -37,8 +37,8 @@ LAKES_SMALL = 5           # PROPOSAL: "small" chain units for the pass-through b
 
 
 def model(L, K, co, uo_all, sec, lat, rates=None, pr_key_rule="lakes"):
-    """The latest rank's end of the walk (seconds over the run). `rates` (from a run on several ranks, rates_of):
-    a rank's start of units = c_cells x its land cells + c_head x the lake cells of the units it walks, its part after
+    """The latest rank's end of the extended FSM (seconds over the run). `rates` (from a run on several ranks, rates_of):
+    a rank's start of units = c_cells x its land cells + c_head x the lake cells of the units it runs, its part after
     its units = c_end x those lake cells; else partition.evaluation_path's parts of the one-rank run."""
     nl = L["nunits"]
     uo = uo_all[:nl]
@@ -67,15 +67,15 @@ def model(L, K, co, uo_all, sec, lat, rates=None, pr_key_rule="lakes"):
 
 
 def rates_of(L, run, tif, E1):
-    """From a run on several ranks (RANKTIME, WALKTIME, UNITWORK) on owner map `tif`: the rates of rates_of's model,
+    """From a run on several ranks (RANKTIME, EFSMTIME, EFSMUNIT; WALKTIME and UNITWORK before 2026-12-26) on owner map `tif`: the rates of rates_of's model,
     fitted as sums over ranks (seconds per cell, scaled to the one-rank run's evaluations E1), and every unit's
     seconds in that run (matched by rank and the rank's own index), scaled likewise. Returns (rates, sec, measured
-    end of walk by rank, K, co, uo_all)."""
+    end of the extended FSM by rank, K, co, uo_all)."""
     from chain_wait import lines
     K, co, uo_all = owners(L, tif)
     nl = L["nunits"]
     uo = uo_all[:nl]
-    rt, wt = lines(run, "RANKTIME"), lines(run, "WALKTIME")
+    rt, wt = lines(run, "RANKTIME"), lines(run, "EFSMTIME", "WALKTIME")
     E = rt[0]["evaluations"]
     f = E1 / E
     land_r = np.bincount(co[L["land"]], minlength=K).astype(float)
@@ -90,7 +90,7 @@ def rates_of(L, run, tif, E1):
     sec = np.zeros(nl)
     for u in range(nl):
         sec[u] = f * rw[(int(uo[u]), int(place[u]))]["seconds"]
-    meas = np.array([f * (rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["walk"] + rt[r]["exchange"]) for r in range(K)])
+    meas = np.array([f * (rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["efsm"] + rt[r]["exchange"]) for r in range(K)])
     return rates, sec, meas, K, co, uo_all
 
 
@@ -115,7 +115,7 @@ def main(argv=None):
         rates, sec0, meas, Kr, cor, uor = rates_of(L, args.run[0], args.run[1], E)
         e0, _, endr = model(L, Kr, cor, uor, sec0, 0.0, rates)
         print(f"RATES from {args.run[0]}: per evaluation and cell, ms: cells {1e3 * rates['c_cells'] / E:.3e}, head (lake_in and "
-              f"the walk before its units) {1e3 * rates['c_head'] / E:.3e}, after the units {1e3 * rates['c_end'] / E:.3e}; units' "
+              f"the extended FSM before its units) {1e3 * rates['c_head'] / E:.3e}, after the units {1e3 * rates['c_end'] / E:.3e}; units' "
               f"seconds from that run. Check on its own owners, lat 0: latest end {1e3 * e0 / E:.3f} ms against measured "
               f"{1e3 * meas.max() / E:.3f}; corr over ranks {np.corrcoef(endr, meas)[0, 1]:.3f}")
     lakes = np.array([r["nodes"] for r in L["units"]])

@@ -173,9 +173,9 @@ for a in ("trans_fixed", "trans_moving", "trans_moving4", "moving_fx", "moving_f
         if l.startswith("BUDGETTRACE"):
             x = {k: float(v) for k, v in (t.split("=") for t in l.split()[1:])}
             res = max(res, abs(x["d_resid"]) / abs(x["d_rech"])); sta = max(sta, abs(x["d_stor_acc"] - x["d_stor_state"]) / abs(x["d_rech"]) / EPS)
-WALK = re.compile(r"walks that ran out of their event guard: (\d+)")
-ran = [int(m) for a in arms for m in WALK.findall(err[a])]
-check("CLOSES (both transient arms: every report and the end; every step's ledger; nothing DROPPED; no walk ran out)",
+EFSM = re.compile(r"calls that ran out of their event guard: (\d+)")
+ran = [int(m) for a in arms for m in EFSM.findall(err[a])]
+check("CLOSES (both transient arms: every report and the end; every step's ledger; nothing DROPPED; no call of the extended FSM ran out)",
       cyc["trans_fixed"] < ct and all(cyc[a] < mct for a in ("trans_moving", "trans_moving4", "moving_fx", "moving_fx4")) and res < rs and sta < se and not any("DROPPED" in e for e in err.values()) and ran and max(ran) == 0
       and all("BUDGETTRACE" in err[a] for a in arms),
       ", ".join(f"{a}: {v:.1e}" for a, v in cyc.items()) + f" (tol CLOSES_TOL={ct} fixed, MOVING_CLOSES_TOL={mct} moving); steps: |d_resid|/d_rech {res:.1e} (tol {rs}), "
@@ -249,7 +249,7 @@ for m in re.finditer(r"lakes in the solve: \d+ leaf depressions with [^\n]*|DTTR
         x = kv(l)
         if x["loose"] == 0: across[-1] = x
 crossed = [x for x in across if x is not None]
-check("ACROSS (adaptive steps: the step across each move is accepted above the floor, the walk's cells in the second part, the other part under the tolerance)",
+check("ACROSS (adaptive steps: the step across each move is accepted above the floor, the extended FSM's cells in the second part, the other part under the tolerance)",
       len(across) >= 2 and len(crossed) == len(across)
       and all(x["accepted"] == 1 and x["dt"] > dt_min and x["ncpl"] > 0 and x["eint"] < x["tol"] for x in crossed),
       f"{len(across)} moves; " + "; ".join(f"dt {x['dt']:.4g} s accepted {int(x['accepted'])}, second part {int(x['ncpl'])} of {int(x['nest'])} cells "

@@ -5,7 +5,7 @@ Reads the SOLVETIME, RANKTIME and STEPTIME lines of a run made with output.trace
 and prints, for each run: whether the parts add up to what they split, on every rank; and each part for the
 mean rank, for the busiest rank and for rank 0, in seconds over the run.
 
-THE BUSIEST RANK is the one whose extended FSM on its own lake units took longest (RANKTIME walk), as in
+THE BUSIEST RANK is the one whose extended FSM on its own lake units took longest (RANKTIME efsm), as in
 results.txt, section 18. Rank 0 is shown beside it because rank 0 alone works on the whole fields between solves.
 Three parts of a SOLVETIME line are differences the model made (run_rest, between_steps, solver), so the sums
 over them are exact by construction; the sums marked CHECK below compare readings of different clocks.
@@ -59,6 +59,8 @@ def summarize(path):
                     solve[-1].setdefault(k, 0.0)
             elif line.startswith("RANKTIME "):
                 rank.append(fields(line))
+                if "walk" in rank[-1]:   # the extended FSM's part is `efsm` since 2026-12-26, `walk` before
+                    rank[-1].setdefault("efsm", rank[-1].pop("walk"))
             elif line.startswith("STEPTIME "):
                 steps.append(fields(line))
     if not solve:
@@ -82,7 +84,7 @@ def summarize(path):
         walls = sum(s["wall"] for s in steps)
         print(f"   CHECK step on rank 0 {solve[0]['step']:.3f} s against the STEPTIME walls of the {len(steps)} accepted steps "
               f"{walls:.3f} s (the difference is the rejected attempts: {solve[0]['rejected']:.0f})")
-    busiest = max(range(n), key=lambda r: rank[r]["walk"]) if rank and len(rank) == n else 0
+    busiest = max(range(n), key=lambda r: rank[r]["efsm"]) if rank and len(rank) == n else 0
     mean = {k: sum(s[k] for s in solve) / n for k in ORDER}
     if BRIEF:
         ranked = rank and len(rank) == n
@@ -97,7 +99,7 @@ def summarize(path):
                   f"{s['waterstep_reduce']:.1f}) + reswater {s['reswater']:.1f} (its sums {s['reswater_reduce']:.1f})")
             if r:
                 print(f"   {' ' * len(label)}  eval = ghost {s['ghost']:.1f} + resid {s['resid']:.1f} = cells {r['cells']:.1f} + lake_in {r['lake_in']:.1f} "
-                      f"+ walk {r['walk']:.1f} + exchange {r['exchange']:.1f} + lake_out {r['lake_out']:.1f}"
+                      f"+ efsm {r['efsm']:.1f} + exchange {r['exchange']:.1f} + lake_out {r['lake_out']:.1f}"
                       + "".join(f" + {k} {r[k]:.1f}" for k in RANKPARTS_SINCE_47 if k in r))
         for k in ["snes", "eval", "eval_wait", "solver", "conv"]:
             vals = [s[k] for s in solve]
@@ -117,7 +119,7 @@ def summarize(path):
 # RANKTIME's parts. The last three are read since results.txt, section 47; in a run made before it `cells` is
 # the evaluation less the four lake parts and holds them.
 RANKPARTS_SINCE_47 = ["lake_resid", "damping_wait", "rest"]
-RANKPARTS = ["residual", "cells", "lake_in", "walk", "exchange", "lake_out"] + RANKPARTS_SINCE_47
+RANKPARTS = ["residual", "cells", "lake_in", "efsm", "exchange", "lake_out"] + RANKPARTS_SINCE_47
 BRIEF = "--brief" in sys.argv[1:]
 for p in sys.argv[1:]:
     if p != "--brief":

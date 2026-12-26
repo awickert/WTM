@@ -173,8 +173,8 @@ snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in arms}
 check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
 if not ok: sys.exit(1)
 err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
-said = {a: re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
-                     r"walks that ran out of their event guard: (\d+)", err[a]) for a in arms}
+said = {a: re.search(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                     r"calls that ran out of their event guard: (\d+)", err[a]) for a in arms}
 if not all(said.values()):
     check("(every arm printed its lake report)", False, ", ".join(a for a, m in said.items() if not m)); sys.exit(1)
 level = lambda f, pit: float(z[pit] + f[pit])
@@ -273,11 +273,11 @@ sta = max(abs(d["d_stor_acc"] - d["d_stor_state"]) / abs(d["d_rech"]) / EPS for 
 nsteps = {a: len(bt[a]) for a in arms}
 dropped = [a for a in arms if "DROPPED" in err[a]]
 ranout = sum(int(said[a].group(6)) for a in arms)
-check("LEDGER (every step closes; storage accumulated == storage from the state; nothing DROPPED; no walk ran out)",
+check("LEDGER (every step closes; storage accumulated == storage from the state; nothing DROPPED; no call of the extended FSM ran out)",
       res < rt and sta < se and nsteps == {a: {"dt4": 10, "dt1": 40, "dt0p25": 160}[a.split("_")[1]] for a in arms}
       and not dropped and ranout == 0,
       f"{sum(nsteps.values())} steps: worst |d_resid|/d_rech {res:.2e} (tol RESID_TOL={rt}); worst |acc - state| {sta:.3g} eps of "
-      f"d_rech (tol STATE_EPS_MAX={se:.3g}); DROPPED in: {dropped or 'none'}; walks that ran out: {ranout}")
+      f"d_rech (tol STATE_EPS_MAX={se:.3g}); DROPPED in: {dropped or 'none'}; calls that ran out: {ranout}")
 
 # ---- CLOSES ----
 ct = float(os.environ["CLOSES_TOL"])

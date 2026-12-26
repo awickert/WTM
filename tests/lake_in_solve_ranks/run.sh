@@ -158,19 +158,19 @@ snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in arms}
 check("(every arm wrote its 7 reports)", all(len(v) == 7 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
 if not ok: sys.exit(1)
 err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
-UNITS = re.compile(r"lakes in the solve: (\d+) units of lakes, each walked on the rank that holds it; (\d+) lie on more than one rank; "
+UNITS = re.compile(r"lakes in the solve: (\d+) units of lakes, each run on the rank that holds it; (\d+) lie on more than one rank; "
                    r"(\d+) overflow links cross ranks, in (\d+) levels")
-HOME = re.compile(r"lakes in the solve: units given to ranks by (\w+) \(dev.lake_owners\); (\d+) of (\d+) lake cells are walked on the rank")
+HOME = re.compile(r"lakes in the solve: units given to ranks by (\w+) \(dev.lake_owners\); (\d+) of (\d+) lake cells are followed on the rank")
 CUT = re.compile(r"rank cut: (\w+) \(parallel.rank_cut\): (\d+) columns by (\d+) rows of rectangles;.*; widths([ \d]+); heights([ \d]+)")
-WALK = re.compile(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
-                  r"walks that ran out of their event guard: (\d+)")
+EFSM = re.compile(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                  r"calls that ran out of their event guard: (\d+)")
 units = {a: [tuple(map(int, m)) for m in UNITS.findall(err[a])] for a in arms}
 home = {a: HOME.findall(err[a]) for a in arms}
 cut = {a: CUT.search(err[a]) for a in arms}
-walk = {a: WALK.search(err[a]) for a in arms}
-if not all(units.values()) or not all(home.values()) or not all(cut.values()) or not all(walk.values()):
+efsm = {a: EFSM.search(err[a]) for a in arms}
+if not all(units.values()) or not all(home.values()) or not all(cut.values()) or not all(efsm.values()):
     check("(every arm printed its partition, its cut and its lake report)", False,
-          ", ".join(a for a in arms if not (units[a] and home[a] and cut[a] and walk[a]))); sys.exit(1)
+          ", ".join(a for a in arms if not (units[a] and home[a] and cut[a] and efsm[a]))); sys.exit(1)
 
 # ---- CROSSES ----
 many = [a for a in arms if a != "n1"]
@@ -184,14 +184,14 @@ check("CROSSES (several units; on every rank count a unit lies on more than one 
       and shape["n4land"] != shape["n4"] and shape["n4work"] != shape["n4"],
       f"units {least['n1'][0]}; on more than one rank / links crossing (fewest over the run's rebuilds): "
       + ", ".join(f"{a} {least[a][1]}/{least[a][2]}" for a in many)
-      + f"; lake cells walked at home: n3 {at_home['n3']}, n3c {at_home['n3c']}, n4 {at_home['n4']}, n4c {at_home['n4c']}; "
+      + f"; lake cells followed at home: n3 {at_home['n3']}, n3c {at_home['n3c']}, n4 {at_home['n4']}, n4c {at_home['n4c']}; "
       + "cuts (columns x rows, widths; heights): " + ", ".join(f"{a} {s[0]}x{s[1]} {' '.join(s[2])}; {' '.join(s[3])}" for a, s in shape.items() if a.startswith("n4")))
 
 # ---- SEES ----
 ponded = [int((f[land] > 1e-3).sum()) for f in snap["n1"]]
 check("SEES (lakes fill to a sill and spill; the table still moves while the arms are compared)",
-      all(int(walk[a].group(3)) > 0 and int(walk[a].group(4)) > 0 for a in arms) and ponded[1] < ponded[2] < ponded[3],
-      f"fills to a sill {int(walk['n1'].group(3))}, merges {int(walk['n1'].group(4))} (1 rank); ponded cells per report: {ponded}")
+      all(int(efsm[a].group(3)) > 0 and int(efsm[a].group(4)) > 0 for a in arms) and ponded[1] < ponded[2] < ponded[3],
+      f"fills to a sill {int(efsm['n1'].group(3))}, merges {int(efsm['n1'].group(4))} (1 rank); ponded cells per report: {ponded}")
 
 # ---- RANKS ----
 rtol = float(os.environ["RANKS_TOL"])
@@ -229,7 +229,7 @@ for a in arms:
     cum = max(cum, abs(B[-1]) / R[-1])
     per = max([per] + [abs(b1 - b0) / abs(r1 - r0) for (r0, b0), (r1, b1) in zip(zip([0.0] + R[:-1], [0.0] + B[:-1]), zip(R, B))])
 dropped = [a for a in arms if "DROPPED" in err[a]]
-ranout = sum(int(walk[a].group(6)) for a in arms)
+ranout = sum(int(efsm[a].group(6)) for a in arms)
 # ---- STORED ----
 # The run log's stored volume is the model's water at every report: the solve's own state and the water the
 # coupling owes the next step (REPORTTRACE, from the distributed state), against the table of record plus what
@@ -257,7 +257,7 @@ for a in arms:
         stored_apart = max(stored_apart, abs(S[k] - model) / abs(R[k] - (R[k - 1] if k else 0.0)))
 check("STORED (every arm, every report: the run log's stored volume is the solve's water and the water owed to it)",
       stored_apart < stt, f"largest |stored_volume - (solve + owed)| / the report's recharge {stored_apart:.1e} (tol STORED_TOL={stt})")
-check("LEDGER (every arm: every step and every report closes; storage accumulated == from the state; nothing DROPPED; no walk ran out)",
+check("LEDGER (every arm: every step and every report closes; storage accumulated == from the state; nothing DROPPED; no call of the extended FSM ran out)",
       all(len(bt[a]) == 12 for a in arms) and res < rt and sta < se and cum < ct and per < pt and not dropped and ranout == 0,
       f"{sum(len(v) for v in bt.values())} steps: worst |d_resid|/d_rech {res:.1e} (tol {rt}); |acc - state| {sta:.3g} eps (tol {se:.3g}); "
       f"budget_residual / recharge: cumulative {cum:.1e} (tol CLOSES_TOL={ct}), worst report {per:.1e} (tol REPORT_TOL={pt}); "
