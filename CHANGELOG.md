@@ -1544,7 +1544,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   guesses a unit's seconds from its lakes, its lakes squared and the water that passes through it (P - ET summed over
   the land upstream; `--climate PRECIP_TIF EVAP_TIF`, else the fitted runs' value), with constants fitted on four
   one-rank runs (`fit_unit_cost.py`): both Minneopa landscapes, and the DEM watershed with P - ET halved and doubled.
-  Each run left out of the fit is predicted within 14 % on the chain and the curve at 8, 16 and 32 ranks, against what
+  Each run left out of the fit is predicted within 15 % on the chain and the curve at 8, 16 and 32 ranks, against what
   the same tool gives from the measured seconds; with the land upstream in place of the water, the run at double
   P - ET came out at 0.66 of its chain (the first guess, lakes alone on one landscape, put the DEM watershed's chain at
   0.35 of it). `--unitwork <one-rank run>` uses a run's measured seconds by unit instead. A short run does not stand in: its
