@@ -9,11 +9,13 @@
 # THE RENAME OF 2026-12-26 CHANGES NO ANSWER (the lake walk is the extended FSM: its files, its identifiers, the timing
 # tags EFSMTIME and EFSMUNIT, and the FSM time line). One job, NEW (the renamed tree, built) against BASE (a build of
 # the same source before the rename):
-#   (a) the unit level (tests/check.sh unit), the frozen walk's check (margin_frozen_check.py) and every
+#   (a) the unit level (tests/check.sh unit; its log_schema and unit_tests again by hand on BASE and NEW, logs
+#       kept), the frozen extended FSM's check (margin_frozen_check.py) and every
 #       lake_in_solve* suite, NEW's binaries;
 #   (b) Minneopa Creek at 30 m (INPUTS, default inputs_3600_dem_outlet) on RANKS ranks (default 8) on partition.py's
 #       regions, agate_critpath.sbatch's config (dev.fill_spill_merge false), BASE and NEW in folders of their own
-#       under one stem, and every raster each writes compared byte for byte (cmp); then the lines of NEW's stderr that
+#       under one stem, and every raster each writes compared byte for byte (cmp), and band by band with every
+#       metadata item (a raster carries written_by_commit); then the lines of NEW's stderr that
 #       give the FSM time (one: rank 0's) against BASE's (one a rank);
 #   (c) benchmark/region_partition/test_partition.py, and again with --bites (REGION_NETWORKS, REGION_MINNEOPA_MASK);
 #   (d) suggest_ranks.py on a one-rank NEW run of the same config (EFSMUNIT lines) and on OLDUNIT, an older one-rank
@@ -34,6 +36,15 @@ echo "EFSM job $SLURM_JOB_ID, $(hostname); base $(git -C "$BASE" rev-parse --sho
 
 # (a) the unit level and the lake_in_solve suites
 ( cd "$NEW" && tests/check.sh unit 2>&1 | tail -6 ) | sed 's/^/EFSM unit: /'
+# the two parts of the unit level that can fail, run by hand on BOTH trees with their logs kept (check.sh keeps them
+# in the node's /tmp): what fails on BASE as well is not the rename's
+for w in base new; do
+    [ $w = base ] && tree=$BASE || tree=$NEW
+    ( cd "$tree/tests" && ./log_schema/run.sh "$tree/build/wtm.x" > "$RUNS/log_schema_$w.log" 2>&1 ); code=$?
+    echo "EFSM $w log_schema exit $code: $(grep -a 'FAIL\|LOG SCHEMA' "$RUNS/log_schema_$w.log" | head -3 | tr '\n' ' ' | cut -c1-300)"
+    ( cd "$tree/tests" && ./run_unit_tests.sh "$tree/build/test_dmda.x" > "$RUNS/unit_tests_$w.log" 2>&1 ); code=$?
+    echo "EFSM $w unit_tests exit $code: $(grep -a 'n=\|PASSED\|FAILED' "$RUNS/unit_tests_$w.log" | head -8 | tr '\n' ' ' | cut -c1-400)"
+done
 ( cd "$NEW" && python3 benchmark/minneopa/margin_frozen_check.py 2>&1 ) | sed 's/^/EFSM frozen walk: /'
 for s in "$NEW"/tests/lake_in_solve*/; do
     s=$(basename "$s"); [ -f "$NEW/tests/$s/run.sh" ] || continue
@@ -68,6 +79,31 @@ for f in "$RUNS"/base/*.tif; do
     else differ=$((differ + 1)); echo "EFSM cmp $b DIFFERS"; fi
 done
 echo "EFSM cmp: $same rasters identical, $differ differ, of $(ls "$RUNS"/base/*.tif | wc -l) (base) and $(ls "$RUNS"/new/*.tif | wc -l) (new)"
+# A raster carries the build that wrote it (written_by_commit), so the files of two builds differ in that tag. So also:
+# every band's bytes, and every metadata item, compared one by one, and the items that differ named.
+python3 - "$RUNS/base" "$RUNS/new" <<'PY'
+import glob, os, sys
+from osgeo import gdal
+gdal.UseExceptions()
+a_dir, b_dir = sys.argv[1], sys.argv[2]
+same_all = 0; files = sorted(glob.glob(os.path.join(a_dir, "*.tif")))
+for pa in files:
+    f = os.path.basename(pa); da, db = gdal.Open(pa), gdal.Open(os.path.join(b_dir, f))
+    bands = da.RasterCount == db.RasterCount and all(
+        da.GetRasterBand(i).ReadRaster() == db.GetRasterBand(i).ReadRaster()
+        and da.GetRasterBand(i).GetDescription() == db.GetRasterBand(i).GetDescription()
+        for i in range(1, da.RasterCount + 1))
+    geo = da.GetGeoTransform() == db.GetGeoTransform() and da.GetProjection() == db.GetProjection()
+    differ = []
+    for dom in set((da.GetMetadataDomainList() or []) + (db.GetMetadataDomainList() or [])):
+        ma, mb = da.GetMetadata(dom) or {}, db.GetMetadata(dom) or {}
+        differ += [f"{dom}:{k}" for k in sorted(set(ma) | set(mb)) if ma.get(k) != mb.get(k)]
+    ok = bands and geo
+    same_all += ok
+    print(f"EFSM bands {f}: {da.RasterCount} band(s) {'bit-identical' if bands else 'DIFFER'}, geotransform and "
+          f"projection {'same' if geo else 'DIFFER'}; metadata items that differ: {', '.join(differ) or 'none'}")
+print(f"EFSM bands: {same_all} of {len(files)} rasters have every band bit-identical")
+PY
 for w in base new; do
     echo "EFSM FSM time lines in $w's stderr: $(grep -ac 'FSM time (report)' "$RUNS/$w/efsm.err") in all, $(grep -a 'FSM time (report)' "$RUNS/$w/efsm.err" | head -1)"
 done
