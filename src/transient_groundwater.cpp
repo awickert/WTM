@@ -1511,6 +1511,18 @@ static int reject_for_crossings(AppCtx& uc, const Crossings& c) {
   return -1;
 }
 
+// THE COEFFICIENTS' SETTINGS, from the config: the storativity's surface width, the two transmissivity smoothing
+// widths, and the background transmissivity. One function, so that the time-stepping solve (update) and the steady
+// run (steady_solve) cannot set them differently.
+static void set_coefficient_widths(const Parameters& params) {
+  g_storativity_surface_smoothing_width = params.storativity_surface_smoothing;
+  g_ksat_soilbottom_smoothing_width     = params.ksat_soilbottom_smoothing;
+  g_ksat_surface_smoothing_width        = params.ksat_surface_smoothing;
+  g_T_bedrock = params.t_bedrock;
+  if (g_T_bedrock < 0.0)
+    throw std::runtime_error("-wtm_T_bedrock must be >= 0 (it is an additive transmissivity floor in m^2/s).");
+}
+
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
@@ -1596,9 +1608,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // behind use_picard. Storativity land-surface transition (sub-grid roughness); default 0.01 m,
   // always on. The two ksat/transmissivity widths default to 0 (=> exact piecewise Fan T); any
   // positive width rounds that boundary in every path that evaluates T (residual and operator).
-  g_storativity_surface_smoothing_width = params.storativity_surface_smoothing;
-  g_ksat_soilbottom_smoothing_width     = params.ksat_soilbottom_smoothing;
-  g_ksat_surface_smoothing_width        = params.ksat_surface_smoothing;
+  set_coefficient_widths(params);   // the three widths and the background transmissivity, shared with the steady run
   // -wtm_extended_soil is RETIRED: `surface_water.collection.method: extended_soil` is the one way in.
   // g_extended_soil is now set ONLY by the selector below, where the mode is resolved and where its
   // NONPHYSICAL banner is printed -- warn where the mode is in force, not where a request for it is parsed.
@@ -1641,9 +1651,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // integrated over the active flow thickness; it removes the deep-cell operator singularity by capping
   // T's dynamic range (e.g. 1e-8 -> ~3.7 orders vs surface). See the block above depthIntegratedTransmissivity.
   // Config-owned (transmissivity.additive_background_transmissivity); the -wtm_T_bedrock flag is GONE.
-  g_T_bedrock = params.t_bedrock;
-  if (g_T_bedrock < 0.0)
-    throw std::runtime_error("-wtm_T_bedrock must be >= 0 (it is an additive transmissivity floor in m^2/s).");
+  // (Set by set_coefficient_widths, above.)
 
   // Every kind of land edge (boundaries.land) is wired into all three solver paths: the matrix-free residual (Anderson/TR-BDF2), the
   // Newton analytic Jacobian (FD-verified), and the Picard operator+RHS (diagonal absorbing conductance).
