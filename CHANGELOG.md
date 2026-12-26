@@ -985,6 +985,25 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The shared flat clock evaporates by the July rule** (2026-12-26, branch clock-july). `LakeSheetClock`
+  (`src/extended_fsm.hpp`), which carries the even sheet a lake gives to a flat, kept its own copy of the rule of
+  2026-12-19: the land rate L times the depth ramp, and nothing below the extinction depth. Every other path of the
+  integrated model has taken Andy's July rule since 2026-12-26 (`min(L, P_met) + (L - P_met)_+ A`), so wherever the
+  clock ran with precipitation it was not the path's. It now takes the met part M and the deficit D from
+  `wtm::land_rate` with the network's precipitation (`wtm::split_rain`'s met): below the extinction depth
+  `x' = (Q - M) + s`, on the ramp `T = span / D`, and where precipitation meets the whole land rate (D = 0) a straight
+  line to the surface, as the path takes it. Without precipitation it is the same arithmetic as before. A unit case
+  with precipitation (`src/test_extended_fsm.cpp`) holds met + unmet = L, the met part below the extinction depth, and
+  every call against the frozen extended FSM; it fails on the old clock (the identity check throws: 40 cells differ)
+  and passes after. MEASURED, Agate job 11332104: every in-solve suite passes before and after; the clock ran in 158
+  model runs (now counted in the run's "lakes in the solve" lines), and the rasters moved in lake_in_solve (largest
+  1.947e-03 m), lake_in_solve_ranks, _restart, _adaptive and secant_not_in_solve (4.687e-02 m), lake_in_solve_budget
+  (1.337e-03 m), regions (1.877e-01 m, minneopa16) and bvp_equals_equilibrium (lake extents of 2 to 15 cells). The
+  references of golden_in_solve did not move. Every fixture whose rasters moved has P_met >= L on every land cell.
+  Minneopa DEM watershed, below2, 1 yr (job 11332105; P 0.891 > L 0.641 everywhere): 92 steps (10 rejected, 7 solves
+  at the 10000-iteration cap) and 72892 evaluations in 1177 s before, 10 steps and 1106 evaluations in 39 s after;
+  unit 430 21.2 s against 7.7 s; the table at 1 yr moved by a median 7.977e-05 m, largest 1.098e-01 m.
+
 - **`benchmark/minneopa/make_inputs.py` puts the ground where its rasters say at every grid** (2026-12-26). Its box
   (0.36 by 0.16 degree) is not whole cells at 360 or 120 cells per degree; it warped round(0.36 cpd) by
   round(0.16 cpd) cells over the box and wrote them as 1/cpd-degree cells from the box's southwest corner, so the
