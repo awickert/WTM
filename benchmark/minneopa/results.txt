@@ -5801,7 +5801,7 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      after (83 reads; 14 entries). The suite's one failure, test_cell_list.cpp:371, fails the same way without the fix.
 #      TIMING (unit 428's seconds, 1 yr below2; one shared node per job, run-to-run spread about +-50 s):
 #        perf job 11243669 (acn40), sequential: base 533.4 (wall 633 s), one entry a cell 374.7 (473 s), both 308.8 (389 s);
-#        job 11243631, alternated: one entry 376.4 and 369.0, both 306.1;
+#        job 11243631, alternated: one entry 376.4 and 369.0, both 306.1 and 309.1;
 #        job 11239450, alternated: base 474.8 and 453.7, one entry 348.2 and 373.8, both (heap-ordered release, since
 #        replaced) 413.1 and 319.1. Full run, job 11240874 (acn17): base wall 664 s (unit 505.7 s), both 467 s (309.7 s).
 #      perf on rank 6 (share of its samples x wall, an estimate): the evaporation paths ~88 s in every build; the stale
