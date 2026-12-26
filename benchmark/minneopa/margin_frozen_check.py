@@ -104,6 +104,39 @@ RULE_BOOKS = [
 for a, b in RULE_BOOKS:
     assert text.count(a) == 1, a
     text = text.replace(a, b)
+# THE CHANGE OF RULE OF 2026-12-26 (branch even-sheet; Andy: "The lake needs a continuous even surface"): a lump that
+# cannot fill the ground at a lake's level goes to its cells with room as one even sheet (LakeEvenSheet::lump, the
+# same depth on every cell with room, the cells with less room filling first), as a rate always did, where it was
+# divided by need (every cell equally fractionally full). Both places a lump is given: relevel, and a lake that
+# reaches the top of its ground with too little to fill it. It changes the answer wherever a lump is given to a
+# ground it cannot fill, so the frozen copy takes it, as text, through the present function, and the rest stays
+# verbatim.
+RULE_SHEET = [
+    ("""  // A lake takes more water than the level it had: go up through the grounds it now covers,
+""", """  // A LUMP THAT CANNOT FILL THE GROUND AT THE LAKE'S LEVEL goes to its cells with room as one even sheet
+  // (LakeEvenSheet::lump; the rule of 2026-12-26, put in by margin_frozen_check.py, RULE_SHEET).
+  LakeEvenSheet sheet;
+  const auto give_lump = [&](const int k, const double V) {
+    sheet.clear();
+    group(k, run[k].mg, [&](const std::size_t c) { sheet.add(c, net.area[c], S[c], surf[c]); });
+    return V - sheet.lump(V, [&](const std::size_t c, const bool full, const double d) { reach(c); S[c] = full ? surf[c] : S[c] + d; });
+  };
+  // A lake takes more water than the level it had: go up through the grounds it now covers,
+"""),
+    ("""        r.W -= spare;
+        group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
+""", """        r.W -= give_lump(k, spare);
+"""),
+    ("""            // the pores take what is above their ground; from here the lake gives, cell by cell
+            group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
+            r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+""", """            // the pores take what is above their ground, as one even sheet; from here the lake gives, cell by cell
+            r.W = at_top + (over - give_lump(k, over)); set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+"""),
+]
+for a, b in RULE_SHEET:
+    assert text.count(a) == 1, a
+    text = text.replace(a, b)
 # AND THE EVAPORATION RULE OF 2026-12-26 (branch deficit-ramp): below ground the depth ramp gates only the part of the
 # land rate that the cell's precipitation does not meet (wtm::land_rate, src/evaporation_path.hpp; Andy's July rule,
 # 896ab5cb, issue #4). The path takes the precipitation as an argument, so the frozen one's single call of it passes it.
@@ -146,11 +179,12 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for three changes of rule that the extended FSM made since: what a losing cell of the ground at a
-// lake's level lacks, made up below its surface too (partition, 2026-12-25), and two fixes of the water's books of
+// verbatim but for five changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// lake's level lacks, made up below its surface too (partition, 2026-12-25), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
-// lake is doing only where it goes over a ground), and the evaporation rule of 2026-12-26 (the depth ramp gates only
-// the deficit: the path is passed each cell's precipitation), in four blocks: LakeStandingMemo (its
+// lake is doing only where it goes over a ground), a lump that cannot fill a ground given as one even sheet
+// (2026-12-26, LakeEvenSheet), and the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
+// path is passed each cell's precipitation), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -180,5 +214,5 @@ if "--write" in sys.argv:
     print("written:", path)
 else:
     same = open(path).read() == out
-    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c) and 2026-12-26 (deficit ramp):", "yes" if same else "NO")
+    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c) and 2026-12-26 (the even sheet, the deficit ramp):", "yes" if same else "NO")
     sys.exit(0 if same else 1)

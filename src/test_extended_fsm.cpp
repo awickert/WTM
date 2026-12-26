@@ -709,6 +709,68 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
     }
 }
 
+TEST_CASE("lake even sheet: a lump is the same depth on every cell with room, the cells with less room fill first, and all of it is given") {
+  // Andy, 2026-12-26: "The lake needs a continuous even surface." Five cells of one ground with room 0.05, 0.1
+  // (area 2), 0.4, 0.8 and none, handed 0.6 m^3: the first two fill (0.05 + 0.2), and the 0.35 left is the same
+  // depth, 0.175, on the two that remain. Divided by need, as a lump was until 2026-12-26, the cell with room 0.8
+  // took 0.6 x 0.8 / 1.45 and the cell with room 0.05 was not full.
+  wtm::LakeEvenSheet sheet;
+  const std::vector<double> room{0.4, 0.05, 0.8, 0.1, 0.0}, area{1.0, 1.0, 1.0, 2.0, 1.0};
+  for (std::size_t c = 0; c < room.size(); c++) sheet.add(c, area[c], -room[c], 0.0);
+  CHECK(sheet.rooms() == 4);                                  // the cell at its surface has no room
+  CHECK(sheet.room_area() == 5.0);
+  CHECK(sheet.rate(0.6) == 0.6 / 5.0);
+  std::vector<double>      got(room.size(), -1.0);
+  std::vector<std::size_t> order;
+  std::vector<char>        full(room.size(), 0);
+  const double left = sheet.lump(0.6, [&](const std::size_t c, const bool f, const double d) { order.push_back(c); full[c] = f; got[c] = f ? room[c] : d; });
+  CHECK(left == 0.0);
+  CHECK(order == std::vector<std::size_t>{1, 3, 0, 2});      // by room, least first
+  CHECK(full[1] == 1); CHECK(full[3] == 1); CHECK(full[0] == 0); CHECK(full[2] == 0);
+  CHECK(got[0] == doctest::Approx(0.175).epsilon(1e-15));
+  CHECK(got[2] == got[0]);                                    // the same depth on every cell that is not full
+  CHECK(got[4] == -1.0);                                      // a cell with no room is given nothing
+  double given = 0.0;
+  for (std::size_t c = 0; c < 4; c++) given += area[c] * got[c];
+  CHECK(given == doctest::Approx(0.6).epsilon(1e-15));        // all of it is given
+  // a lump that fills every cell: the rest is handed back
+  wtm::LakeEvenSheet all;
+  for (std::size_t c = 0; c < room.size(); c++) all.add(c, area[c], -room[c], 0.0);
+  CHECK(all.lump(2.0, [](std::size_t, bool f, double) { CHECK(f); }) == doctest::Approx(2.0 - 1.45).epsilon(1e-14));
+}
+
+TEST_CASE("lake network: a lake that reaches a ground it cannot fill lays one even sheet on it, and no water is made or lost") {
+  // Basin A: a pit at 0 holding 1 + `over` m of standing water, and a flat ground at 1 of five cells with room
+  // 0.05, 0.1, 0.1, 0.4 and 0.8 (stored water below their surface). The lake rises to the flat at once with `over`
+  // to spare, which cannot fill it. Over a stage too short for anything else to happen, the three cells with least
+  // room are full and the other two have risen by the same depth (0.175 of 0.6): the even sheet. Divided by need,
+  // the cell with room 0.4 rose by 0.1655 and the one with room 0.8 by 0.331. Over a long stage the lake goes on
+  // giving the same depth per time to every cell with room, and the cells reach their surface in the order of
+  // their room: at the end a cell that had less room never has less water than one that had more.
+  Sharp sharp;
+  const std::vector<double> room{0.05, 0.1, 0.4, 0.8, 0.1};
+  for (const double over : {0.6, 0.1})
+    for (const double tau : {1e-7, 0.5, 3.0}) {
+      Two w = two_basins({0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0 + over, 0.8, 0.02, 0.3);
+      const std::size_t pit = w.a[0];
+      w.inflow[pit] = 3.0;                                    // the lake gains 1.0 a unit of time over open water
+      for (std::size_t i = 0; i < room.size(); i++) w.stored0[w.a[1 + i]] = -room[i];   // losing cells (0.02 < 0.1)
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
+      CAPTURE(over); CAPTURE(tau);
+      CHECK_FALSE(r.ran_out);
+      CHECK(r.dropped == 0.0);
+      CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-12).scale(1.0));
+      if (over == 0.6 && tau < 1e-6) {
+        for (const std::size_t i : {0, 1, 4}) CHECK(r.stored_end[w.a[1 + i]] == 0.0);   // full, at their surface
+        CHECK(r.stored_end[w.a[3]] == doctest::Approx(-0.4 + 0.175).epsilon(1e-5).scale(1.0));
+        CHECK(r.stored_end[w.a[4]] == doctest::Approx(-0.8 + 0.175).epsilon(1e-5).scale(1.0));
+      }
+      for (std::size_t i = 0; i < room.size(); i++)
+        for (std::size_t j = 0; j < room.size(); j++)
+          if (room[i] < room[j]) CHECK(r.stored_end[w.a[1 + i]] >= r.stored_end[w.a[1 + j]]);
+    }
+}
+
 TEST_CASE("lake network: a lake is one object with a level and an area, named by its deepest leaf; cells are tagged by leaf") {
   // THE TAG ARRAY is the hierarchy's own: leaf_of[cell] is the leaf depression the cell lies in. A
   // cell's lake is not stored per cell; it is the lake that holds the cell's leaf, and a lake is
@@ -1093,6 +1155,68 @@ TEST_CASE("lake network: a lake that gives to a flat ground reads its rate once 
     CHECK(seen.rate_reads < seen.shed_writes);                  // (1)
     CHECK(seen.shed_waiting_most <= static_cast<long>(w.net.z.size()));   // (2)
   }
+}
+
+TEST_CASE("lake network: a lake giving to a flat on the line ramp: the shared flat clock arrives where planning every cell again does, and writes only the next arrival") {
+  // THE SHARED FLAT CLOCK (2026-12-26, wtm::LakeSheetClock). The flat of the case above, on the line ramp (the model's),
+  // with four kinds of cell: at their surface and gaining, below it and gaining, below it and losing (the lake makes up
+  // what they lack), and below the extinction depth (they rise to it on a straight line and then on the ramp). The
+  // lake covers what the losing cells lack, so the clock carries the cells with room: a sharing out moves two common
+  // numbers and writes the next arrival, and plans no cell. What it promises:
+  //   (1) the answer is the frozen extended FSM's, which plans every cell again at every sharing out, to rounding
+  //       (calls_held_beside: every call; the unit the clock ran in is held to the tolerance, ExtendedFsmBeside::close);
+  //   (2) a sharing out writes the shedding of the cells that arrive next, not of every cell: the cells' shedding
+  //       changes a few times an arrival (planned again, it changed for every cell with room at every arrival).
+  Sharp sharp;
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  const long         near0 = b.n.near_calls;
+  const std::size_t   flat = 40;
+  std::vector<double> za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {1.0, 2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.inflow[w.a[0]] = 3.0;                                // the pit: its lake rises to the flat
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      const double      n = static_cast<double>(1 + i);
+      switch (i % 4) {
+        case 0: w.stored0[c] = 0.0; w.inflow[c] = 0.5; break;              // at its surface, gaining: it sheds
+        case 1: w.stored0[c] = -0.02 * n; w.inflow[c] = 0.2; break;        // room, gaining
+        case 2: w.stored0[c] = -0.015 * n; w.inflow[c] = 0.05; break;      // room, losing (the land rate is 0.1)
+        default: w.stored0[c] = storedVolume(-DEXT, POR) - 0.01 * n; w.inflow[c] = 0.3; break;   // below the extinction depth
+      }
+    }
+    wtm::ExtendedFsmTiming seen;
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+    CAPTURE(tau);
+    std::fprintf(stderr, "SHEET CLOCK tau %.1f: %ld starts, %ld sharings by the clock, %ld declined; %ld cells' shedding changed, %ld arrivals (%zu cells)\n",
+                 tau, seen.sheet_starts, seen.sheet_steps, seen.sheet_declined, seen.shed_writes, seen.shed_arrivals, w.net.z.size());
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(seen.sheet_starts > 0);                          // guards: the clock carried the ground,
+    CHECK(r.sheet_steps > 0);
+    CHECK(seen.shed_arrivals >= static_cast<long>(flat / 8));   // and cells with room arrived one after another
+    CHECK(seen.shed_writes < static_cast<long>(6 * flat));      // (2)
+  }
+  CHECK(b.n.near_calls > near0);                           // (1): the calls were held, to the tolerance
+}
+
+TEST_CASE("identity check: a count that differs by one stay is logged in a call held to the tolerance, and still differs in an unclocked call") {
+  // THE STAYS (the coordinator, 2026-12-26; wtm::ExtendedFsmBeside::counts_held). In a call with a unit any clock ran in,
+  // the events, spills and stays are logged and counted, not held; in a call whose units all ran by turns every count is
+  // held exactly. Two answers alike but for one stay more: held where the call is near, not held where it is exact; and
+  // one merge more is not held either way.
+  wtm::ExtendedFsmResult a, b;
+  a.events = b.events = 40; a.merges = b.merges = 3; a.spills = b.spills = 2; a.stays = 7; b.stays = 6;
+  bool events_same = true;
+  CHECK_FALSE(wtm::ExtendedFsmBeside::counts_held(a, b, true, events_same));    // unclocked: one stay more differs
+  CHECK_FALSE(events_same);
+  CHECK(wtm::ExtendedFsmBeside::counts_held(a, b, false, events_same));         // a clock ran: logged and counted
+  CHECK_FALSE(events_same);
+  b.stays = 7; b.merges = 4;
+  CHECK_FALSE(wtm::ExtendedFsmBeside::counts_held(a, b, false, events_same));   // a merge is held either way
+  CHECK(events_same);
 }
 
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {

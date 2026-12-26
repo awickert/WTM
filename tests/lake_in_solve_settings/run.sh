@@ -65,6 +65,7 @@ SEPARATE = {
     "dev.storage_form": "volume",
 }
 INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
+              "dev.lake_clocks_from": "58",
               # run.type: bvp (2026-12-26): its keys belong to the integrated model
               "bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001",
               "bvp.max_iterations": "10000"}
