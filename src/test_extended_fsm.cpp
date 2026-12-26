@@ -1202,6 +1202,23 @@ TEST_CASE("lake network: a lake giving to a flat on the line ramp: the shared fl
   CHECK(b.n.near_calls > near0);                           // (1): the calls were held, to the tolerance
 }
 
+TEST_CASE("identity check: a count that differs by one stay is logged in a call held to the tolerance, and still differs in an unclocked call") {
+  // THE STAYS (the coordinator, 2026-12-26; wtm::ExtendedFsmBeside::counts_held). In a call with a unit any clock ran in,
+  // the events, spills and stays are logged and counted, not held; in a call whose units all ran by turns every count is
+  // held exactly. Two answers alike but for one stay more: held where the call is near, not held where it is exact; and
+  // one merge more is not held either way.
+  wtm::ExtendedFsmResult a, b;
+  a.events = b.events = 40; a.merges = b.merges = 3; a.spills = b.spills = 2; a.stays = 7; b.stays = 6;
+  bool events_same = true;
+  CHECK_FALSE(wtm::ExtendedFsmBeside::counts_held(a, b, true, events_same));    // unclocked: one stay more differs
+  CHECK_FALSE(events_same);
+  CHECK(wtm::ExtendedFsmBeside::counts_held(a, b, false, events_same));         // a clock ran: logged and counted
+  CHECK_FALSE(events_same);
+  b.stays = 7; b.merges = 4;
+  CHECK_FALSE(wtm::ExtendedFsmBeside::counts_held(a, b, false, events_same));   // a merge is held either way
+  CHECK(events_same);
+}
+
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
   // AN IDENTITY (wtm::ExtendedFsmCheck). The extended FSM keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
