@@ -432,14 +432,14 @@ struct AppCtx {
   Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr;
   long lakes_version = 0, lake_member_version = -1;
   // model: integrated with a runoff split: the rate (m/s) at which water runs off each cell without
-  // entering its ground, on rank 0 for the lake walk; empty when there is no split. Constant
+  // entering its ground, on rank 0 for the extended FSM; empty when there is no split. Constant
   // through a solve, so it is gathered once before it.
   std::vector<double> lake_direct_full;
   // The lake network held in parts, each unit on the rank that holds it (src/extended_fsm_parts.hpp).
   wtm::ExtendedFsmParts* extended_fsm_parts = nullptr;
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)
-  double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
+  double lake_dropped = 0.0;   // water a call of the extended FSM found above a lake's top at the end of a stage (m^3); must stay 0
   // model: integrated: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
   // src/lake_link_tally.hpp). link_eval is the last residual evaluation's, reset at the start of each; link_stage[0]
   // and [1] are each stage's at its accepted state, parked where that stage's exfiltration is (update()).
@@ -448,8 +448,8 @@ struct AppCtx {
   double link_run_sent = 0.0, link_run_received = 0.0;   // this rank's, summed over the accepted steps (m^3)
   long   link_steps_apart = 0;                           // accepted steps whose totals over the ranks differ by more than rounding
   double link_worst_apart = 0.0;                         // the largest such difference, as a share of what was sent
-  // Records the pipe between ranks refused (no link of the rank brings them, or they came after the unit they were for
-  // was walked: wtm::ExtendedFsmPartsPipe), and their water (m^3): this rank's, over EVERY evaluation of the run, accepted or
+  // Records the pipe between ranks refused (no link of the rank brings them, or they came after the extended FSM ran on
+  // the unit they were for: wtm::ExtendedFsmPartsPipe), and their water (m^3): this rank's, over EVERY evaluation of the run, accepted or
   // not. Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
@@ -467,9 +467,9 @@ struct AppCtx {
   double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
   // output.trace.timing: THIS RANK'S clock time in each part of the residual, summed over the run's
   // evaluations (transient_groundwater.cpp, FormFunctionLocal), reported rank by rank at the end of the
-  // run as RANKTIME (WTM.cpp). The parts under model: integrated: the lake fields brought to the walk
-  // (lake_in), the walk of this rank's own lake units (walk), the exchanges with other ranks inside the
-  // walk, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
+  // run as RANKTIME (WTM.cpp). The parts under model: integrated: the lake fields brought to the extended FSM
+  // (lake_in), the extended FSM on this rank's own lake units (walk), the exchanges with other ranks inside the
+  // extended FSM, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
   // (lake_out). `cells` is the pass over this rank's cells, from the entry into the evaluation to the end of
   // that pass, read by its own clock. (Until 2026-12-24 it was the evaluation less the four lake parts, and so
   // held whatever else the evaluation did: benchmark/minneopa/results.txt, section 47.) After the lakes: the
@@ -477,11 +477,11 @@ struct AppCtx {
   // the one call to all ranks made there, the sum for dev.scaled_residual's damping at the first evaluation of
   // a solve, is kept by itself (damping_wait). cells + lake_in + walk + exchange + lake_out + lake_resid + tail
   // is the evaluation.
-  long   lake_standing_taken = 0, lake_standing_made = 0;   // walks that took up the kept standing lakes, and that made them (this rank)
+  long   lake_standing_taken = 0, lake_standing_made = 0;   // calls of the extended FSM that took up the kept standing lakes, and that made them (this rank)
   double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   double rank_time_cells = 0.0, rank_time_lake_resid = 0.0, rank_time_tail = 0.0, rank_time_damping_wait = 0.0;
   long   rank_evaluations = 0;
-  wtm::LakeWalkTiming* lake_walk_timing = nullptr;   // output.trace.timing: the walk's seconds by part and by unit (this rank); null when off
+  wtm::LakeWalkTiming* lake_walk_timing = nullptr;   // output.trace.timing: the extended FSM's seconds by part and by unit (this rank); null when off
   wtm::SolveTiming solve_timing;   // output.trace.timing: this rank's seconds outside the residual, by part (SOLVETIME; src/solve_timing.hpp)
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be

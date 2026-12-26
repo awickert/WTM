@@ -97,7 +97,7 @@ struct Parameters {
   // there, and a key so that a test can turn it off and compare. Not built for the FillSpillMerge
   // coupling: the separate model does not take the key.
   bool scaled_residual     = true;
-  // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank walks each lake unit under
+  // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank runs the extended FSM on each lake unit under
   // the integrated model. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
   // subcatchments of the overflow tree to a rank, of equal numbers of cells (src/extended_fsm_parts.hpp, build).
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
@@ -241,7 +241,7 @@ struct Parameters {
 
   // output.trace: [dt|water_step|budget|fsm] -- PRINTING ONLY, never the answer.
   bool trace_dt = false, trace_water_step = false, trace_budget = false, trace_fsm = false;
-  bool trace_timing = false;   // output.trace.timing: clock time by step (STEPTIME), by rank inside the residual (RANKTIME) and outside it (SOLVETIME), by part of the lake walk (EFSMTIME) and by lake unit (EFSMUNIT); the cells a lake reaches (LAKEREACH)
+  bool trace_timing = false;   // output.trace.timing: clock time by step (STEPTIME), by rank inside the residual (RANKTIME) and outside it (SOLVETIME), by part of the extended FSM (EFSMTIME) and by lake unit (EFSMUNIT); the cells a lake reaches (LAKEREACH)
   // output.extra_rasters.post_groundwater -- write the table AFTER the groundwater solve and BEFORE
   // FillSpillMerge, beside the ordinary (post-FSM) snapshot. The two are different quantities and the
   // names matter: an error measured against the ordinary snapshot is the WTM ERROR (the model's answer),

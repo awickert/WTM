@@ -960,8 +960,8 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
 // only what was negative and not covered by standing water, and what leaves is booked by the way it goes. The fullness
 // census (fsm_n_*) is this call's.
 //
-// model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs the extended walk on g_drainage
-// with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
+// model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs FillSpillMerge on cells
+// (xfsm::extended_fill_spill_merge, src/fsm_on_cells.hpp) on g_drainage with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
 // this file says FillSpillMerge of a step that both models take, it is this call.
 //
 // It is also the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
@@ -2003,8 +2003,8 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
 //   moved_* cells_* max_*   |the whole placement| (m^3), the cells where it is not 0, and its largest at one cell (m)
 //   ceiling_* ceiling_other_*   cells where its table stands higher than the solve's (the lake ceiling is raised
 //                     there), and by how much at most, in depressions and not
-//   followed_differ   land cells where "the lake walk follows it" (lake_target_vec) and "it lies in a depression"
-//                     disagree: 0 if the walk follows every cell of every depression and no other
+//   followed_differ   land cells where "the extended FSM follows it" (lake_target_vec) and "it lies in a depression"
+//                     disagree: 0 if the extended FSM follows every cell of every depression and no other
 //   at ...            the cell of the largest placement: column, row, ground, the solve's table, the table
 //                     FillSpillMerge was run on, its table, the placement the grid carried before, and its kind
 static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, const AppCtx& uc,
@@ -2943,14 +2943,14 @@ static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context) {
 // WHY IT CAN GO. In the integrated model FillSpillMerge is offered nothing: the solve books what any cell sheds as
 // leaving (transient_groundwater.cpp, book_shed), and the runoff split reaches a depression's lake inside the solve
 // or is booked as leaving (gather_infiltration_excess_to_zero). Every cell of every depression is a lake member that
-// the walk answers for, and every other cell has the ground as its ceiling (set_lake_ceiling). So all
+// the extended FSM answers for, and every other cell has the ground as its ceiling (set_lake_ceiling). So all
 // FillSpillMerge can move is water standing on the solve's table, inside lakes the solve has already leveled
 // (FSMWHERE says where it still moves some; benchmark/minneopa/results.txt, section 86).
 //
 // WHERE EACH QUANTITY IS DECIDED, all from the pass just solved, none carried from an earlier pass or step:
 //   the table of record   the solve's table (gathered here), with the skim this pass gave back laid on
 //                         (FlowPlacement::returned, take_step; empty when none was): the only water the solve has not
-//                         delivered. Not leveled: its lakes are the walk's. Nothing is in transit.
+//                         delivered. Not leveled: its lakes are the extended FSM's. Nothing is in transit.
 //   the placement         none: nothing is routed, so P, owed and pending (the next step's guess) are zero, and the
 //                         step start adds no guess to the grid (take_step).
 //   the recharge grid     not changed: no placement to add, and no saturation excess to take off. This model writes
@@ -4405,15 +4405,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // output.trace.timing: WHERE EACH RANK'S CLOCK TIME WENT (Andy, 2026-12-22, asking what in the depression
   // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
   // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
-  // brought to the walk and the answers taken back, `walk` the walk of the lake units it holds, and `exchange`
-  // the exchanges with other ranks inside the walk, in which a rank also WAITS for the ranks upstream of it;
+  // brought to the extended FSM and the answers taken back, `walk` the extended FSM on the lake units it holds, and
+  // `exchange` the exchanges with other ranks inside it, in which a rank also WAITS for the ranks upstream of it;
   // then `lake_resid`, the lake cells' residuals written, `damping_wait`, the time inside the sum over all
-  // ranks that dev.scaled_residual makes at the first evaluation of a solve (a rank with a short walk waits
-  // there for the rank with the longest), and `rest`, the end of the evaluation without that wait. EVERY PART
+  // ranks that dev.scaled_residual makes at the first evaluation of a solve (a rank with a short call of the
+  // extended FSM waits there for the rank with the longest), and `rest`, the end of the evaluation without that wait. EVERY PART
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
-  // cells, and the events its walks met; and the cells it holds with the land cells among them, which
+  // cells, and the events its calls of the extended FSM met; and the cells it holds with the land cells among them, which
   // are the cells its pass computes (parallel.rank_cut, parallel.layout).
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
@@ -4482,11 +4482,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
         }
     }
-    // EFSMTIME (WALKTIME until 2026-12-26): the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
+    // EFSMTIME (WALKTIME until 2026-12-26): the same extended FSM, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
     // sent), and what keeping the dry cells' shedding cost (wtm::LakeShedding): the cells gone over in making its
-    // sums once a walk, the times a cell's shedding changed after that, the cells that arrived at their surface, and
+    // sums once a call, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
-    // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its walks, and the times
+    // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
     // a cell's shedding changed in them.
     if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
       const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
@@ -4526,7 +4526,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                       static_cast<long>(b[6]), static_cast<long>(b[7]), static_cast<long>(b[8]), static_cast<long>(b[9]), static_cast<long>(b[10]),
                       static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
         }
-      // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
+      // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
       // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
       long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
       for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
@@ -4535,8 +4535,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       if (me == 0)
         for (int r = 0; r < nrank; r++)
         {
-          // walks, and summed over them: the cells a lake acted on while the units were walked (the margin: ground
-          // the level crossed, stood on or gave to), and the cells under water at the end of the walk.
+          // calls (walks=), and summed over them: the cells a lake acted on while the extended FSM ran on the units
+          // (the margin: ground the level crossed, stood on or gave to), and the cells under water at the end of the call.
           const long* a = &reach_all[static_cast<std::size_t>(r) * 5];
           PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                       a[3], a[4]);
@@ -4566,10 +4566,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           }
     }
   }
-  // model: integrated: what the lake walks met, summed over every solver trial of the run (rank 0), and
-  // above all whether any walk ended on its guard and not at the end of its stage. That must never
-  // happen in silence: such a walk's answer is not the lakes' answer.
-  // Every rank walks its own units, so the counts are summed over the ranks (the walks are
+  // model: integrated: what the calls of the extended FSM met, summed over every solver trial of the run (rank 0),
+  // and above all whether any call ended on its guard and not at the end of its stage. That must never
+  // happen in silence: such a call's answer is not the lakes' answer.
+  // Every rank runs the extended FSM on its own units, so the counts are summed over the ranks (the calls are
   // counted once: each rank makes one at every evaluation).
   if (params.lake_path) {
     long mine[5] = {user_context.lake_events, user_context.lake_spills, user_context.lake_merges, user_context.lake_splits,
@@ -4594,7 +4594,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
   // The standing lakes are settled once for a starting water table and kept (wtm::LakeStandingMemo): how often
-  // they were made and how often a walk took them up without rebuilding (rank 0's count; every rank keeps its own).
+  // they were made and how often a call took them up without rebuilding (rank 0's count; every rank keeps its own).
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
                 user_context.lake_standing_made, user_context.lake_standing_taken);
@@ -4612,10 +4612,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                   "lakes in the solve: in %ld of %lld step(s) the water received across rank links differed from the water sent "
                   "by more than rounding, by up to %.3e of what was sent  <-- the budget does not close across the links\n",
                   user_context.link_steps_apart, static_cast<long long>(params.solves_done), user_context.link_worst_apart);
-    // A record the pipe between ranks had no link for, or that came after the unit it was for was walked, was
-    // REFUSED and never reached its lake (wtm::ExtendedFsmPartsPipe). Every link is known on both ranks and a unit is walked
-    // only once all of its links have come, so this must not happen.
-    // (Summed over the ranks above, with the walks' counts.)
+    // A record the pipe between ranks had no link for, or that came after the extended FSM ran on the unit it was for,
+    // was REFUSED and never reached its lake (wtm::ExtendedFsmPartsPipe). Every link is known on both ranks and the
+    // extended FSM runs on a unit only once all of its links have come, so this must not happen.
+    // (Summed over the ranks above, with the calls' counts.)
     if (user_context.link_refused_records > 0)
       PetscPrintf(PETSC_COMM_WORLD,
                   "lakes in the solve: %ld record(s) of water sent across rank links, %.6e m3 over all the run's evaluations, "
@@ -4648,7 +4648,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                 "of a cell to its neighbors, from %.3f to %.3f)\n",
                 1.0 / (1.0 + user_context.residual_rho_max), 1.0 / (1.0 + user_context.residual_rho_min),
                 user_context.residual_rho_min, user_context.residual_rho_max);
-  // ...and any water a walk found above a lake's top at the end of a stage, which the end state
+  // ...and any water a call of the extended FSM found above a lake's top at the end of a stage, which the end state
   // does not hold. Said only when it happened; it must not.
   if (params.lake_path && user_context.lake_dropped > 0.0)
     PetscPrintf(PETSC_COMM_WORLD,

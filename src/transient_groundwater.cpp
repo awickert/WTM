@@ -59,7 +59,7 @@ static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside For
 // moving steadily, the first stage's answer lies nearer to where that motion carries it:
 //   h^n + (gamma dt / dt_before) (h^n - h^(n-1)).
 // Only where the solve starts is changed, not what it solves. Counted in evaluations of the
-// residual, each of which is a pass over the cells and a walk of the lakes
+// residual, each of which is a pass over the cells and a call of the extended FSM on the lakes
 // (benchmark/red_lakes/results_profile.txt): Corsica, 100 yr, 2,623 -> 2,472 at 1-yr steps,
 // 1,631 -> 1,559 at 5-yr and 1,631 -> 1,545 at 10-yr; Red Lakes, 20 yr, 470 -> 441; the errors
 // against a finely stepped run the same to three figures. Under model: integrated only: the shipped
@@ -362,8 +362,8 @@ static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
 // owned cell, in m of water: u = the cell's stored water at the iterate minus where its booked terms take it
 // (the residual before any scaling, times the specific yield it was divided by); at a cell held at its ceiling
 // the water the residual sheds is booked as exfiltration, so u there is what is left after that; at a cell a lake
-// answers for, its stored water minus the walk's target. f is the residual the solver sees; cls 0 ocean, 1 free,
-// 2 held at its ceiling, 3 followed by a lake walk. Printed per stage at the accepted iterate (ledger_stage_trace).
+// answers for, its stored water minus the extended FSM's target. f is the residual the solver sees; cls 0 ocean,
+// 1 free, 2 held at its ceiling, 3 followed by the extended FSM. Printed per stage at the accepted iterate (ledger_stage_trace).
 static const bool       g_ledger_on          = std::getenv("WTM_LEDGER_TRACE") != nullptr;
 static std::vector<double> g_ledger_u, g_ledger_f, g_ledger_cls;
 
@@ -2326,19 +2326,19 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const auto x          = layout.read_own(user_context.x);
     const auto fsm_delta  = layout.read_own(user_context.fsm_delta_vec);
     const auto lake_stage = layout.read_own(user_context.lake_stage);
-    double local_max = 0.0, local_sq = 0.0;    // INTEGRATOR population: cells FSM did not touch, not walked
+    double local_max = 0.0, local_sq = 0.0;    // INTEGRATOR population: cells FSM did not touch, not in the extended FSM
     long   local_n = 0;
-    double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in, or walked
+    double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in, or the extended FSM followed
     long   local_cn = 0;
     // WTM_ESTDUMP (estimate_dump()): every term of the estimate, cell by cell, one line per owned land
     // cell per call. Answer-neutral.
     static long       estdump_call = 0;
     std::FILE* const  estdump      = estimate_dump();
     ++estdump_call;
-    // THE CELLS THE LAKE WALK ANSWERS FOR GO IN THE SECOND PART (model: integrated; 2026-12-24). The walk
-    // sets their stored water itself, event by event through the stage (src/extended_fsm.hpp), and the
-    // solve's residual there is the walk's target, so the line through h^n and Y_gamma measures how the
-    // walk's path bends within the step (a lake reaching new ground, its sill, a merge), not an error of
+    // THE CELLS THE EXTENDED FSM ANSWERS FOR GO IN THE SECOND PART (model: integrated; 2026-12-24). The extended
+    // FSM sets their stored water itself, event by event through the stage (src/extended_fsm.hpp), and the
+    // solve's residual there is its target, so the line through h^n and Y_gamma measures how the
+    // extended FSM's path bends within the step (a lake reaching new ground, its sill, a merge), not an error of
     // the two stages. Read at the last evaluation, which after stage 2 is at the accepted w^{n+1} (the
     // explicit evaluation above), so the set is a function of the solution.
     // UNTIL THEN THE SPLIT IN THE INTEGRATED MODEL WAS MADE BY THE COUPLING'S HISTORY, and it was not the same on
@@ -2350,8 +2350,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // either side of the 1e-9 m bound (routing_touched). Those cells carried a deviation of 0.097 m each,
     // so the integrator part was 2.02e-02 on 1 rank and 2.63e-02 on 4, with the solution and every
     // cell's deviation the same to 2e-10. Under the integrated model the coupling's values fill every decade from
-    // 1e-10 m to 1e-1 m, so no bound separates them, and the walk's set does not need one.
-    // With FillSpillMerge's coupling no cell is walked, and this changes nothing there.
+    // 1e-10 m to 1e-1 m, so no bound separates them, and the extended FSM's set does not need one.
+    // With FillSpillMerge's coupling the extended FSM follows no cell, and this changes nothing there.
     const auto walk_target = g_lake_path && user_context.lake_target_vec ? layout.read_own(user_context.lake_target_vec)
                                                                          : wtm::OwnView<const double>();
     for (int n = 0; n < layout.own(); n++) {
@@ -2437,7 +2437,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                      lake_stage ? (double)lake_stage[c] : 0.0, dev, second ? 1 : 0,
                      walk_target ? (double)walk_target[c] : NOT_A_LAKE);
       }
-      if (second) {  // COUPLING population, and the cells the lake walk answers for
+      if (second) {  // COUPLING population, and the cells the extended FSM answers for
         if (dev > local_cmax) local_cmax = dev;
         local_csq += dev * dev;
         local_cn++;
@@ -3315,7 +3315,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
 // is Jacobi's scaling: each cell is then moved by about what its own equation asks with its
 // neighbors held. Every cell's equation is multiplied by a positive number, so THE ROOT IS THE SAME;
 // only the path of the iteration to it changes. A lake cell's residual, written after this loop
-// from the lake's walk, is divided by that cell's own number as well.
+// from the extended FSM, is divided by that cell's own number as well.
 //
 // It is built for the integrated model only, with its lakes or without. With the shipped method's coupling passes a solve of a
 // later pass was measured to stall (same record), which is not understood yet.
@@ -3338,7 +3338,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
 // rejected trial iterate". With Anderson it almost never was: the solver's last evaluation is the
 // one whose norm the stopping test accepted, at the iterate it returns. Counted on
 // benchmark/red_lakes, that extra evaluation was 96 of 565, each as costly as any other (the whole
-// cell loop and the whole lake walk). It is made only when the heads differ in any cell on any
+// cell loop and the whole extended FSM). It is made only when the heads differ in any cell on any
 // rank, or the stage or the step length does, from those of the last evaluation; an evaluation
 // at the same point writes the same things, so the answer is the same to the last bit.
 static bool evaluated_at_accepted(AppCtx& uc) {
@@ -3369,7 +3369,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     user_context->last_eval_stage = user_context->tr_stage;
     user_context->last_eval_dt    = user_context->deltat;
     user_context->evals_made++;
-    user_context->link_eval = wtm::LakeLinkTally{};   // this evaluation's water across rank links (the walk's exchange, below)
+    user_context->link_eval = wtm::LakeLinkTally{};   // this evaluation's water across rank links (the extended FSM's exchange, below)
   }
   // Matrix-free 2nd-order-in-time (solver.method: anderson solver.time_integration: bdf2): once a history exists, the storage
   // term is the 3-level BDF2 difference of the stored VOLUME (genuine 2nd order), head-scaled by the
@@ -3445,7 +3445,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   const auto evap_stage1   = read_if(path_on && tr_stage == 2, user_context->tr_evap_stage1);
   const auto exfiltration  = write_if(g_active_set, user_context->exfiltration_vec);   // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
   const auto evap_path     = write_if(path_on, user_context->evap_path_vec);
-  // The lake cells' fields go back before the lakes are walked, below.
+  // The lake cells' fields go back before the extended FSM runs on the lakes, below.
   auto       lake_member   =   // 1: the lake network answers for this cell, below
       read_if(lakes_on && user_context->lake_member_vec, user_context->lake_member_vec);
   auto       lake_q_s1     = read_if(lake_carried, user_context->tr_lake_q_stage1);
@@ -3719,7 +3719,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
   // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
   // ceiling, so the pin is not applied to these cells; what goes over the last sill has left for
-  // the ocean inside the walk and is booked as that when the step is accepted (it is NOT handed to
+  // the ocean inside the extended FSM and is booked as that when the step is accepted (it is NOT handed to
   // the routing: benchmark/marginal_lake_evaporation/path_in_solve/README.md).
   // output.trace.timing: THE PASS OVER THIS RANK'S CELLS ENDS HERE, and is read here (RANKTIME's `cells`). Every
   // part of the evaluation after it is read by its own clock as well, each from where the one before it ended,
@@ -3730,7 +3730,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   if (lakes_on) {
     for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
     for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
-    // EVERY RANK WALKS THE UNITS IT HOLDS (src/extended_fsm_parts.hpp). The fields come to this rank's lake
+    // EVERY RANK RUNS THE EXTENDED FSM ON THE UNITS IT HOLDS (src/extended_fsm_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
     // unit (wtm::ExtendedFsmPartsPipe), and the answers go back through the same scatter.
     const wtm::ExtendedFsmParts& parts = *user_context->extended_fsm_parts;
@@ -3753,7 +3753,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       //   STAGE 2 ALSO TAKES WHAT BDF2 CARRIES OVER OF STAGE 1'S RUNOFF, C2 x stage 1's part (2026-12-24). The
       // history term used to carry it, in each lake cell's change of stored water; a lake cell now carries
       // its own inflow through the ground instead (trbdf2::lake_stage2_carried), and the runoff, which runs
-      // to the lake wherever it falls, is handed to the walk as runoff here. (Carried in the cell's own
+      // to the lake wherever it falls, is handed to the extended FSM as runoff here. (Carried in the cell's own
       // inflow, it soaked into the ground of a dry cell: tests/lake_in_solve SPLIT-SAME 3.43e-02 m between
       // 4-yr and 0.25-yr steps, job 11060639.) The two parts sum to the plain rate, C3 + C2 gamma = 1 - gamma.
       std::vector<double> direct_stage;
@@ -3767,11 +3767,11 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
       // as long as the starting water of its lake cells and the network are the same.
       static wtm::LakeStandingMemo standing;
-      // And so are the walk's arrays (wtm::LakeWalkSpace): made once, filled again at every walk.
+      // And so are the extended FSM's arrays (wtm::LakeWalkSpace): made once, filled again at every call.
       static wtm::LakeWalkSpace walk_space;
-      // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the walk hands a unit's records
-      // to the pipe, received as the walk takes them as its feeds. A record the pipe has no link for, or one that
-      // came after the unit it was for was walked, is REFUSED: counted in this evaluation's tally and in the run's,
+      // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the extended FSM hands a unit's
+      // records to the pipe, received as it takes them as its feeds. A record the pipe has no link for, or one that
+      // came after the extended FSM ran on the unit it was for, is REFUSED: counted in this evaluation's tally and in the run's,
       // which counts every evaluation, and said at the end of the run.
       wtm::ExtendedFsmPartsPipe between_ranks(parts, tau, &user_context->link_eval);
       wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(
@@ -3790,7 +3790,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
       parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
       parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
-      walk_space.take_back(r);                              // the result's arrays, for the next walk
+      walk_space.take_back(r);                              // the result's arrays, for the next call
       rank_t_tail = MPI_Wtime();
       user_context->rank_time_lake_out += rank_t_tail - rank_t_out;
     }
@@ -3825,8 +3825,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(c.v)];
         part[1] += 1.0;
       }
-      // A CALL TO ALL THE RANKS, AFTER THE WALK: a rank that holds few lakes or none is here early and stays
-      // until the rank with the longest walk has arrived. Read by itself (RANKTIME's `damping_wait`).
+      // A CALL TO ALL THE RANKS, AFTER THE EXTENDED FSM: a rank that holds few lakes or none is here early and
+      // stays until the rank with the longest call of the extended FSM has arrived. Read by itself (RANKTIME's `damping_wait`).
       const double rank_t_sum = MPI_Wtime();
       MPI_Allreduce(part, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
       user_context->rank_time_damping_wait += MPI_Wtime() - rank_t_sum;

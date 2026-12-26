@@ -191,7 +191,7 @@ inline std::vector<std::pair<int, int>> rank_shapes(const int nx, const int ny, 
 // the cuts: (m - 1) * ny + (n - 1) * nx, which is what the ranks exchange as ghost cells), and of those the one
 // with the fewest columns. (Andy, 2026-12-24: "you can cut in any orientation".) The rule reads the loads alone,
 // and on a watershed it takes strips, which even the pass best and cut more lakes between ranks than squarer
-// rectangles do: on Minneopa the walk's exchange waits longer under them and the evaluation as a whole is
+// rectangles do: on Minneopa the extended FSM's exchange waits longer under them and the evaluation as a whole is
 // shorter on 16 ranks and no longer on 64 (benchmark/minneopa/results.txt, section 47e). It was taken out for
 // a day's commit (ac365fdd) on the exchange alone and put back when all the rounds were in.
 // `tried`, if given, receives every shape with its fullest rectangle.
