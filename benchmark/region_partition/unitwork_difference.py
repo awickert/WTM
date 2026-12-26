@@ -19,7 +19,7 @@ def read(path):
     units, rank, steps = {}, None, []
     with open(path, errors="replace") as f:
         for line in f:
-            if line.startswith("UNITWORK rank="):
+            if line.startswith(("EFSMUNIT rank=", "UNITWORK rank=")):   # EFSMUNIT since 2026-12-26
                 kv = dict(q.split("=") for q in line.split()[1:])
                 units[int(kv["unit"])] = kv
             elif line.startswith("RANKTIME rank="):

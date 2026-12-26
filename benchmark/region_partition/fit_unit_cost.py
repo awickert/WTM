@@ -219,7 +219,7 @@ def main(argv=None):
         with open(uw) as fh:
             byidx = {}
             for line in fh:
-                if line.startswith("UNITWORK rank="):
+                if line.startswith(("EFSMUNIT rank=", "UNITWORK rank=")):   # EFSMUNIT since 2026-12-26
                     kv = dict(q.split("=") for q in line.split()[1:])
                     byidx[int(kv["unit"])] = (float(kv.get("events", 0)), float(kv.get("turns", 0)))
         for u, r in enumerate(L["units"]):

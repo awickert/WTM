@@ -50,7 +50,7 @@ run() {   # run <stem> <inputs folder> <binary> [perf]
         ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind=cores -n 1 "$bin" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     fi
     echo "EFSMPASS $stem exit $code wall $((SECONDS - t0)) s, load before $load"
-    grep -aE "^(RANKTIME|WALKTIME|LAKEREACH|SOLVETIME) " "$RUNS/$stem.out" | sed "s/^/    /"
+    grep -aE "^(RANKTIME|EFSMTIME|WALKTIME|LAKEREACH|SOLVETIME) " "$RUNS/$stem.out" | sed "s/^/    /"
     [ "$code" = 0 ] || tail -5 "$RUNS/$stem.err"
 }
 for arm in $ARMS; do
