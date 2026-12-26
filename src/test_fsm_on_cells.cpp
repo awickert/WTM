@@ -1,4 +1,4 @@
-// Unit tests for stage 0 of the extended FillSpillMerge (src/extended_fsm.hpp;
+// Unit tests for stage 0 of the extended FillSpillMerge (src/fsm_on_cells.hpp;
 // benchmark/EXTENDED_FSM_DESIGN.md, sections 8 and 9).
 //
 // A. THE SUBSET TEST. With every vertical term zero and all the water arriving at once, the
@@ -21,7 +21,7 @@
 
 #include "ArrayPack.hpp"
 #include "raster_arrays.hpp"
-#include "extended_fsm.hpp"
+#include "fsm_on_cells.hpp"
 #include "fill_spill_merge.hpp"
 #include "lake_evaporation.hpp"
 #include "parameters.hpp"
@@ -526,7 +526,7 @@ TEST_CASE("subset: random rough terrain with random water") {
   CHECK(with_merge > 20);
   CHECK(with_ocean > 20);
   CHECK(with_soak > 20);
-  std::printf("[extended_fsm] subset test: %d cases on %d grids; largest table difference %.3e m; "
+  std::printf("[fsm_on_cells] subset test: %d cases on %d grids; largest table difference %.3e m; "
               "largest ocean difference %.3e of the water handed in\n",
               g_cases, g_grids, g_worst_table, g_worst_ocean);
 }
@@ -824,7 +824,7 @@ TEST_CASE("losses on random terrain: one pass, closed books, monotone, and settl
   CHECK(lakes > 500);
   CHECK(at_sill > 50);
   CHECK(partial_edge > 20);
-  std::printf("[extended_fsm] losses on random terrain: %ld lakes (%ld at their sill), %ld cells at a partial rate; "
+  std::printf("[fsm_on_cells] losses on random terrain: %ld lakes (%ld at their sill), %ld cells at a partial rate; "
               "books close to %.2e; current FillSpillMerge moves the result by at most %.2e m; "
               "most overflow steps in a call: %ld for %ld depressions\n",
               lakes, at_sill, partial_edge, worst_books, worst_settled, worst_steps_num, worst_steps_den);

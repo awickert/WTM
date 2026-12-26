@@ -1,5 +1,5 @@
-#ifndef WTM_EXTENDED_FSM_HPP
-#define WTM_EXTENDED_FSM_HPP
+#ifndef WTM_FSM_ON_CELLS_HPP
+#define WTM_FSM_ON_CELLS_HPP
 
 // THE EXTENDED FILLSPILLMERGE (benchmark/EXTENDED_FSM_DESIGN.md): the node solve and the walk on the
 // depression hierarchy, as pure functions, with the current FillSpillMerge as the reference it has to
@@ -69,7 +69,7 @@
 // refuses).
 //
 // Pure functions over plain arrays and the existing DepressionHierarchy: no PETSc, no MPI, no I/O.
-// Unit tests: src/test_extended_fsm.cpp.
+// Unit tests: src/test_fsm_on_cells.cpp.
 
 #include "dephier.hpp"
 #include "network_hierarchy.hpp"
@@ -571,7 +571,7 @@ struct Walk {
 
 // The extended FillSpillMerge on a hierarchy built by GetDepressionHierarchy. The hierarchy is
 // read only. With evap_wet and to_ground zero (or null) the table it returns is the one the current
-// FillSpillMerge writes (infiltration off), which src/test_extended_fsm.cpp checks cell by cell.
+// FillSpillMerge writes (infiltration off), which src/test_fsm_on_cells.cpp checks cell by cell.
 template <class elev_t>
 Result extended_fill_spill_merge(const richdem::dephier::DepressionHierarchy<elev_t>& deps, const CellInputs& in) {
   if (!in.z || !in.area || !in.porosity || !in.w || !in.arriving)

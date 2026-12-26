@@ -15,7 +15,7 @@
 #include "lake_network.hpp"
 #include "lake_network_from_hierarchy.hpp"
 #include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
-#include "extended_fsm.hpp"            // ...and the moving of it between solves
+#include "fsm_on_cells.hpp"            // ...and the moving of it between solves
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
