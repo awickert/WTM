@@ -93,7 +93,7 @@ def main():
         hf = m3(z36 + wf)[both]
         d = hc - hf
         gw = (wc[both] < 0) & (m3(wf)[both] < 0)
-        dg = d[gw]
+        dg = d[gw] if gw.any() else np.array([np.nan])   # no cell below ground in both: printed as nan
         print(f"{c} ({name}) vs {K}x{K} mean of {f}: head d = coarse - fine: median |d| {np.median(abs(d)):.4f} m, p90 "
               f"{np.percentile(abs(d), 90):.4f}, p99 {np.percentile(abs(d), 99):.4f}, mean {d.mean():+.4f} m | groundwater-only "
               f"{int(gw.sum())} cells: median |d| {np.median(abs(dg)):.4f}, p90 {np.percentile(abs(dg), 90):.4f}, mean {dg.mean():+.4f} m | "
