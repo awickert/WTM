@@ -63,6 +63,27 @@ struct LineRamp {
   double extinction_depth;   // m, > 0
 };
 
+// THE PATH'S OWN RATE WHERE THE STORED WATER STANDS STILL (run.type: steady, 2026-12-26;
+// benchmark/STEADY_RUN_DESIGN.md). On the line ramp the path below ground obeys dV/dt = q - L A(V), so a cell
+// whose stored water does not move evaporates L A(V) and no other amount, whatever the stage's length: the
+// steady run's evaporation is this, and it is the path's, not a second rule. For a cell no lake stands on
+// (the path's `pondable` false): the land rate at and above the surface, nothing at and below the
+// extinction depth, and the line between. `slope` is d(rate)/d(stored water), 0 off the line.
+// tests: "steady rate" in src/test_evaporation_path.cpp holds it to evaporation_path.
+struct SteadyEvaporation {
+  double rate;    // m/s
+  double slope;   // 1/s
+};
+inline SteadyEvaporation steady_evaporation(const double stored, const double land, const double porosity,
+                                            const LineRamp ramp) {
+  const double surface = storedVolume(0.0, porosity);
+  const double dry     = storedVolume(-ramp.extinction_depth, porosity);
+  const double span    = surface - dry;
+  if (stored >= surface) return {land, 0.0};
+  if (stored <= dry) return {0.0, 0.0};
+  return {land * (stored - dry) / span, land / span};
+}
+
 struct EvapPath {
   double stored_end;    // stored water at the end of the stage (m), before any ceiling is applied
   double evaporated;    // evaporation over the stage (m of water)
