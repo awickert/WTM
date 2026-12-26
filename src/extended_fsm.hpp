@@ -4366,7 +4366,9 @@ struct ExtendedFsmBeside {
   // head or a depth of water (a lake's level, a cell's stored water, evaporation and shedding) the unit's deepest
   // range of levels; for an area the unit's area; for a moment the stage's length. (Until then the floor was 1e-9 in
   // each number's own units, which a cell's water summed over thousands of sharings out passed by 5e-11 m and a
-  // lump's moment, 1e-8 s off at 1.9 s into a stage of months, did not: benchmark/minneopa/results.txt.) The events
+  // lump's moment, 1e-8 s off at 1.9 s into a stage of months, did not: benchmark/minneopa/results.txt.) THE FLOOR FOR
+  // A MOMENT, the stage's length, was added to cover the moments of lumps handed on, which the sheet clock moves by
+  // rounding (accepted by the coordinator, 2026-12-26). The events
   // and spills of a call with such a unit are logged and counted (events_apart), not held; a call whose units all
   // ran by turns, with no flat clock, is held to the last bit.
   static constexpr double clocks_tolerance = 1.0e-9;
