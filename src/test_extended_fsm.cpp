@@ -1306,8 +1306,9 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
   //   FROZEN  (1) every cell's evaporation and stored water; (2) the identity check against the frozen extended FSM,
   //           which plans every cell with evaporation_path; (3) yes: no call differs (strict: a difference throws).
   //   guard   the clock carried the ground in every call (sheet starts), and with the precipitation on.
+  //   And with precipitation 0.15, above the land rate: nothing to fade, every cell below ground on a straight line at
+  //   (Q - L) + s to its surface (evaporation_path's branch for no deficit), and the deep cells evaporating L.
   Sharp sharp;
-  const double            P = 0.04, met = wtm::land_rate(LAND, P).met;
   wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   const long              differ0 = b.n.differ, near0 = b.n.near_calls;
   const std::size_t       flat = 50;
@@ -1315,7 +1316,9 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
   for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
   za.push_back(3.5); za.push_back(4.5);
   long deep = 0, below = 0;
+  for (const double P : {0.04, 0.15})
   for (const double tau : {1.0, 2.0, 4.0}) {
+    const double met = wtm::land_rate(LAND, P).met;
     Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
     w.inflow[w.a[0]] = 3.0;
     for (std::size_t i = 0; i < flat; i++) {
@@ -1332,7 +1335,7 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
     w.net.precip.assign(w.net.z.size(), P);
     wtm::ExtendedFsmTiming seen;
     const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
-    CAPTURE(tau);
+    CAPTURE(P); CAPTURE(tau);
     CHECK_FALSE(r.ran_out);
     CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
     CHECK(seen.sheet_starts > 0);                            // guard
@@ -1352,8 +1355,8 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
       }
     }
   }
-  CHECK(deep == 30);
-  CHECK(below > 40);
+  CHECK(deep == 60);
+  CHECK(below > 80);
   CHECK(b.n.differ == differ0);                              // FROZEN
   CHECK(b.n.near_calls > near0);                             // (held, to the tolerance, in the units the clock ran in)
 }
