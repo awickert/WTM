@@ -88,6 +88,9 @@ CASES = [
     dict(name="spill_wet",      region="svspill", lakes=True, bvp_lakes="raster:wet"),
     dict(name="spill_spill",    region="svspill", lakes=True, bvp_lakes="spill"),
     dict(name="spill_full",     region="svspill", lakes=True, bvp_lakes="full"),
+    # THE OPEN QUESTION (make_inputs.py, svspill_noet): the spilling lake with its rim column at its level
+    dict(name="spill_noet_spill", region="svspill_noet", lakes=True, bvp_lakes="spill"),
+    dict(name="spill_noet_full",  region="svspill_noet", lakes=True, bvp_lakes="full"),
     dict(name="spilltilt_atground", region="svspilltilt", lakes=True, bvp_lakes="raster:atground"),
     dict(name="spilltilt_spill", region="svspilltilt", lakes=True, bvp_lakes="spill"),
     dict(name="flat_atground",  region="svflat",  lakes=True, bvp_lakes="raster:atground"),

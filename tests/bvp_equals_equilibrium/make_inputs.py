@@ -36,6 +36,10 @@ LAKES (model: integrated with its lakes, the extended FSM):
            rule on master the land rate is met from the rain at any depth while it is below P (wtm::land_rate), so
            what removes the ambiguity is the lake leaving its sill, not a depth dependence: at 0.01 and 0.02 m/yr the
            lake still spills and the starts still differ by 0.157 and 0.155 m (job 11330012).
+  svspill_noet  svspill as it was, with NO evaporation: the lake fills to its sill (12.0 m) and spills, its rim column
+           at the lake's level. THE OPEN QUESTION: here the time model's equilibrium is not unique (four starts
+           1.616424e-01 m apart, job 11330012; benchmark/BVP_DESIGN.md). The one fixture that tests this
+           configuration; it stays until Andy decides the physics.
   svspilltilt  the bowl of svspill with NO evaporation, on a plane tilted 0.013 m a row to the north: the lake spills,
            and one sill cell stands at the full lake's level.
   svflat   a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake stands on
@@ -127,6 +131,7 @@ z, j, i = plane(NYL, NXL, 0.2, base=10.0)
 zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
 write("svbowl", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
 write("svspill", zb, coast_west(NYL, NXL), evap=0.1)   # land evaporation: see svspill in the docstring
+write("svspill_noet", zb, coast_west(NYL, NXL))         # the spilling lake, the open question: see the docstring
 # THE SAME BOWL, SPILLING, ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it), with no
 # evaporation: no two neighbors stand level, so only the one sill cell has the ground at the full lake's level. On
 # svspill the bowl's west rim is a column of cells all at the sill's level.
@@ -147,5 +152,5 @@ write("svtwo", zt, coast_west(NYL, NXL), evap=0.1, owe=1.0)
 zll2, jl2, il2 = plane(LLY, LLX, 0.5, rise_north=4.0)
 zllb = zll2 - bowl(jl2, il2, (20, 6), 4.0, 30.0)
 write("svllake", zllb, mll, cpd=20.0, south=60.0, ksat=2e-3, evap=0.1, owe=1.5)
-print("wrote", OUT, "-- svdeep svseep svet svhet svll svout svbowl svspill svspilltilt svflat svtwo svllake")
+print("wrote", OUT, "-- svdeep svseep svet svhet svll svout svbowl svspill svspill_noet svspilltilt svflat svtwo svllake")
 print(f"svflat: sill {sill:.6f} m, {int(shelf.sum())} shelf cells")

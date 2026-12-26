@@ -72,7 +72,13 @@ ladder = sys.argv[2] == "1"
 # the lake at the sill, 12.0 m, against the time run's 11.096 m: 9.043e-01 m of water (head 3.122e+00 m). That is two
 # answers to two different problems, not a disagreement between the models. The spilling lake's spill and full arms
 # are tested on svspilltilt (spilltilt_spill) and svflat (flat_full), which agree.
+# THE OPEN QUESTION, on svspill_noet (svspill as it was, no evaporation; make_inputs.py): when a spilling lake's rim
+# cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all at
+# the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job 11330012;
+# 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
 EXPECT = {
+    "spill_noet_spill": "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
+    "spill_noet_full":  "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
     "spill_spill": "the lake settles 0.9 m below its sill (land ET); spill holds it at the sill: two problems",
     "spill_full":  "the lake settles 0.9 m below its sill (land ET); full holds it at the sill: two problems",
 }
