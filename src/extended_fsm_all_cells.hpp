@@ -10,10 +10,11 @@
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for three changes of rule that the extended FSM made since: what a losing cell of the ground at a
-// lake's level lacks, made up below its surface too (partition, 2026-12-25), and two fixes of the water's books of
+// verbatim but for four changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// lake's level lacks, made up below its surface too (partition, 2026-12-25), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
-// lake is doing only where it goes over a ground), in four blocks: LakeStandingMemo (its
+// lake is doing only where it goes over a ground), and a lump that cannot fill a ground given as one even sheet
+// (2026-12-26, LakeEvenSheet), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -553,6 +554,14 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     return (a == k) ? -1 : a;
   };
 
+  // A LUMP THAT CANNOT FILL THE GROUND AT THE LAKE'S LEVEL goes to its cells with room as one even sheet
+  // (LakeEvenSheet::lump; the rule of 2026-12-26, put in by margin_frozen_check.py, RULE_SHEET).
+  LakeEvenSheet sheet;
+  const auto give_lump = [&](const int k, const double V) {
+    sheet.clear();
+    group(k, run[k].mg, [&](const std::size_t c) { sheet.add(c, net.area[c], S[c], surf[c]); });
+    return V - sheet.lump(V, [&](const std::size_t c, const bool full, const double d) { reach(c); S[c] = full ? surf[c] : S[c] + d; });
+  };
   // A lake takes more water than the level it had: go up through the grounds it now covers,
   // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
   const auto relevel = [&](const int k) {
@@ -567,8 +576,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         went_under(k, r.mg);
         r.mg++; set_regime(k, MOVING);
       } else {
-        r.W -= spare;
-        group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
+        r.W -= give_lump(k, spare);
         set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
         return;
       }
@@ -1848,9 +1856,8 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
           if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); continue; }   // not there yet
           over = std::max(0.0, over);
           if (need > over) {
-            // the pores take what is above their ground; from here the lake gives, cell by cell
-            group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
-            r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+            // the pores take what is above their ground, as one even sheet; from here the lake gives, cell by cell
+            r.W = at_top + (over - give_lump(k, over)); set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
           } else if (over - need > 1e-12 * (1.0 + at_top)) {
             // water stands above full ground: it is under water now, and falls back if it cannot stay
             r.W -= need;

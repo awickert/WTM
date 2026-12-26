@@ -337,6 +337,9 @@ struct ExtendedFsmResult {
   // grounds (the margin version; F4 of benchmark/minneopa/margin_walk_design.md): under water outside them, or not
   // under water inside them. It must be zero; the extended FSM says so on the error stream whenever it is not.
   long outside_prefix = 0;
+  // The sharings out made (and clocks started) by the shared flat clock (LakeSheetClock). Where it ran, a unit is the old
+  // sharing's to rounding, not to the last bit: it is marked in `near` below, as a unit with per-lake clocks is.
+  long sheet_steps = 0;
   // BY NODE, WITH THE IDENTITY CHECK ON (extended_fsm_beside) and empty without it: 1 where the node's unit ran with
   // per-lake clocks or takes in what such a unit of this part sent it, so that the check holds what it answers to the
   // tolerance (ExtendedFsmBeside::close) and every other node to the last bit (ExtendedFsmClocks).
@@ -405,6 +408,10 @@ struct ExtendedFsmTiming {
   // (`clock_rebuilds`), and the lakes that became or stopped being full, taken locally (`clock_toggles`).
   long                      clock_units = 0, turn_units = 0;
   long                      clock_moments = 0, clock_brings = 0, clock_sent = 0, clock_rules = 0, clock_rebuilds = 0, clock_toggles = 0;
+  // THE SHARED FLAT CLOCK (2026-12-26; LakeSheetClock): the times it started, the sharings out it made, and the times a
+  // sharing out could not start it because the ground's cells with room have more than one land rate or porosity
+  // (or the ramp is not the line), so that it went on the old way.
+  long                      sheet_starts = 0, sheet_steps = 0, sheet_declined = 0;
 };
 
 // WHAT ONE CELL IS TO THE EXTENDED FSM, ONE DEFINITION EACH (2026-12-25, the margin version): each is used
@@ -1177,6 +1184,175 @@ struct LakeCellState {
 inline double lake_cell_lacks(const ExtendedFsm& net, const std::size_t c, const double inflow) {
   return inflow < net.land[c] ? net.land[c] - inflow : 0.0;
 }
+// THE EVEN SHEET: WHAT A LAKE GIVES A GROUND WITH ROOM (2026-12-26; Andy: "The lake needs a continuous even surface").
+// When a lake's level reaches a ground whose pores are not all full, what it has for that ground beyond what the
+// losing cells lack goes to the cells with room as ONE SHEET: the same depth of water on every cell with room. One
+// definition, for water that comes as a rate and water that comes as a lump, here and in the frozen extended FSM:
+//   room     a cell has room when its stored water is below its surface (has_room), and its room is the
+//            difference
+//   a rate   P (m^3 per time) is the same depth per time on every cell with room: P over their area (rate)
+//   a lump   V (m^3) that cannot fill them all is the same depth d on every cell with room, where a cell whose room
+//            is less than d fills to its surface and what it could not take spreads over the rest: d is such that
+//            the sum of area x min(d, room) is V (lump). It is a water-filling: the cells are sorted by room once,
+//            and those with the least room fill first. The rate is the lump's sheet for a lump so small that
+//            no cell fills.
+// Until 2026-12-26 a lump was divided by NEED (each cell given spare x its own room x area / all the room: every
+// cell equally fractionally full) while a rate went by area: two rules for one situation. A lump's sheet is now the
+// rate's.
+//   The cells are added in the order the caller goes over the ground (add), and the sums are made in that order, so
+// that the rate is (P over the area summed in that order), the number partition has always made.
+class LakeEvenSheet {
+ public:
+  static bool has_room(const double S, const double surf) { return S < surf; }
+  void   clear() { cells_.clear(); area_ = 0.0; }
+  // a cell of the ground as it stands now: taken only if it has room
+  void   add(const std::size_t c, const double area, const double S, const double surf) {
+    if (!has_room(S, surf)) return;
+    cells_.push_back({c, area, surf - S});
+    area_ += area;
+  }
+  double room_area() const { return area_; }
+  std::size_t rooms() const { return cells_.size(); }
+  // a cell with room has reached its surface: it leaves the sheet (LakeSheetClock; the list is not kept after a lump)
+  void   leave(const double area) { area_ -= area; }
+  // A RATE: the depth per time every cell with room is given.
+  double rate(const double P) const { return P / area_; }
+  // A LUMP V (m^3): `give(c, full, d)` for every cell with room, in the order of their room, least first: `full`, it
+  // fills to its surface; otherwise its stored water rises by d. Returns what was left over: nothing, unless V
+  // fills every cell (then what is beyond their room), which the caller keeps.
+  template <class Give>
+  double lump(const double V, Give&& give) {
+    std::stable_sort(cells_.begin(), cells_.end(), [](const Cell& a, const Cell& b) { return a.room < b.room; });
+    double      left = V, open_area = area_, d = 0.0;
+    std::size_t i = 0;
+    for (; i < cells_.size(); i++) {
+      d = left / open_area;
+      if (d < cells_[i].room) break;                         // this cell and every one after it take d
+      left -= cells_[i].area * cells_[i].room;
+      open_area -= cells_[i].area;
+    }
+    for (std::size_t j = 0; j < cells_.size(); j++) give(cells_[j].c, j < i, d);
+    return i < cells_.size() ? 0.0 : std::max(0.0, left);
+  }
+
+ private:
+  struct Cell { std::size_t c; double area, room; };
+  std::vector<Cell> cells_;
+  double            area_ = 0.0;
+};
+
+// THE SHARED FLAT CLOCK: THE EVEN SHEET CARRIED BY ONE NUMBER, NOT BY EVERY CELL (2026-12-26, branch even-sheet).
+// A lake that gives to a ground with room shares its surplus out again whenever its rate changes, and its rate
+// changes every time a cell of the ground reaches its surface. Until this type every cell of the ground was then
+// brought to now on its old share and planned again on its new one: on the Minneopa DEM watershed from 2 m below
+// ground, 590,814 sharings over flats of 3,519 cells on average, 2.08e9 cell plans in one unit in the first year
+// (benchmark/minneopa/results.txt, section 94).
+//   Under the even sheet every cell with room is given the same depth per time, s, beside what it lacks. A cell's
+// stored water, as x = V - its surface, then moves by its own inflow and by s alone (LineRamp; T = span / land):
+//     below the extinction depth   x' = Q + s                Q = inflow + what it lacks: no evaporation there
+//     on the ramp                  x' = (Q - land) + s - x/T
+// linear in s, with a coefficient that is the same for every cell of one land rate and porosity. So the sheet
+// reaches every cell through ONE NUMBER for each part of the path: D, the depth the sheet has given (D' = s), below
+// the extinction depth, and beta, that depth as the ramp's evaporation answers it (beta' = s - beta/T), on the ramp.
+// Each cell is its own path, which does not depend on the lake, plus that number:
+//     x(t) = x0 + Q (t - t0) + D(t)                       below (since the clock started at t0)
+//     x(t) = beta(t) + bT + K e^{-(t - t0)/T},  b = Q - land   on the ramp
+// with K fixed where the cell entered the ramp (the clock's start, or the moment it crossed the extinction depth).
+// A change of the sheet changes D and beta from then on and touches no cell. When each cell arrives is then a
+// closed form (a straight line to the extinction depth and one logarithm), and the earliest is found by going over
+// them (next): no cell is planned, and nothing is written but the arrival of the next.
+//   EXACT, NOT APPROXIMATE: the same path as evaporation_path takes, written another way, so the same arrivals to
+// rounding. Against today's plan-everything sharing (a copy of evaporation_path's LineRamp branch, line for line),
+// 24 trials of 200 cells, losing and gaining, rooms to 0.5 and 3 m: the same cells arrived in the same order, the
+// largest difference of an arrival 1.1e-15 of the stage (benchmark/minneopa/sheet_clock_proto.py). Losing cells all take Q = land, so they share one path and arrive in the order of
+// their room; gaining cells differ by their own surplus b, and their order follows from the closed forms.
+//   It runs while the lake covers what its losing cells lack and has room to give to; the stage's own extended FSM
+// starts it at the end of a sharing out (partition) and stops it, bringing every cell it carries to now as its own
+// state and plan, wherever anything else is to read those cells (a lump handed to the lake, the end of the unit's
+// run) or the lake no longer covers what they lack. It needs the line ramp and one land rate and porosity over the
+// cells with room (one T); where they differ the sharing goes on the old way, and that is counted.
+struct LakeSheetClock {
+  struct Cell {
+    std::size_t c;
+    double      area, lacks, Q, b;   // lacks: what the lake makes up for it; Q = its inflow + lacks; b = Q - land
+    double      x0;                  // its stored water less its surface when the clock started
+    double      K;                   // on the ramp: x = beta + bT + K u (u below)
+    char        ramp;                // on the ramp (1) or below the extinction depth (0)
+  };
+  int                      k = -1;   // the lake whose ground it carries; -1: off
+  double                   t0 = 0.0, t = 0.0, s = 0.0, D = 0.0, beta = 0.0;   // started; brought to; the sheet since t; D and beta at t
+  double                   u = 1.0;     // e^{-(t - t_u)/T}, from a moment t_u the clock chose (rebase)
+  double                   T = 0.0, xd = 0.0, land = 0.0, surf = 0.0;          // the ground's one time constant, extinction depth (as x), land rate, surface
+  double                   lack = 0.0;                                         // what the ground's losing cells lack (m^3 per time), fixed while it runs
+  double                   gas = 0.0;   // the ground's gaining cells at their surface: area x (inflow - land), summed
+  LakeEvenSheet            room;        // the area of the cells with room (rate)
+  std::vector<Cell>        cells;       // the cells with room
+  std::vector<std::size_t> fronts, due; // places in `cells`: those whose arrival stands written; those that arrived
+
+  // ON THE RAMP each cell is x = beta + bT + K u: its own exponential, e^{-(t - te)/T} from where it entered the ramp,
+  // is K u with one u for every cell, so that bringing a cell to now is a multiplication and no cell needs an
+  // exponential of its own. (u is made 1 again, and every K multiplied by it, when it falls below 1e-150: rebase.)
+  // BELOW THE EXTINCTION DEPTH a cell has been there since the clock started: x = x0 + Q (t - t0) + D.
+  double x_now(const Cell& e) const { return e.ramp ? beta + e.b * T + e.K * u : e.x0 + e.Q * (t - t0) + D; }
+  // what reached the cell since the clock started, beside its storage (m of water): its inflow, what it lacks, the sheet
+  double water_in(const Cell& e) const { return e.Q * (t - t0) + D; }
+  void start(const double now) { t0 = t = now; D = 0.0; beta = 0.0; u = 1.0; for (Cell& e : cells) e.K = e.x0 - e.b * T; }
+  // the common numbers brought to `to` on the sheet s, and every cell that crossed the extinction depth on the way
+  // moved to the ramp at the moment it crossed
+  void advance(const double to) {
+    const double dt = to - t;
+    if (!(dt > 0.0)) return;
+    if (dt > 300.0 * T) { advance(t + 300.0 * T); advance(to); return; }   // (so that no exponential underflows)
+    const double sT = s * T;
+    for (Cell& e : cells) {
+      if (e.ramp) continue;
+      const double x = x_now(e), up = e.Q + s;
+      if (!(up > 0.0) || x + up * dt < xd) continue;
+      const double tc = std::max(0.0, (xd - x) / up);        // from t
+      const double uc = u * std::exp(-tc / T), bc = sT + (beta - sT) * std::exp(-tc / T);
+      e.K = (xd - bc - e.b * T) / uc;
+      e.ramp = 1;
+    }
+    D += s * dt;
+    beta = sT + (beta - sT) * std::exp(-dt / T);
+    u *= std::exp(-dt / T);
+    t = to;
+    if (u < 1e-150) {                                        // rebase
+      for (Cell& e : cells) if (e.ramp) e.K *= u;
+      u = 1.0;
+    }
+  }
+  // THE NEXT ARRIVAL on the sheet s from now: the cells that reach their surface first (`fronts`, places in `cells`)
+  // and when, or infinity when none does before `until`. On the ramp a cell arrives after T log(1 + r), r = -x / ((s + b) T),
+  // so the earliest is the least r and one logarithm is taken; below the extinction depth after a straight line to
+  // it and then the same.
+  double next(const double until) {
+    const double never = std::numeric_limits<double>::infinity();
+    fronts.clear();
+    double      best_r = never;
+    for (std::size_t at = 0; at < cells.size(); at++) {      // the ramp: the least r
+      const Cell& e = cells[at];
+      if (!e.ramp) continue;
+      const double kk = (s + e.b) * T;
+      if (!(kk > 0.0)) continue;
+      const double r = std::max(0.0, -x_now(e) / kk);
+      if (r < best_r) { best_r = r; fronts.assign(1, at); }
+      else if (r == best_r) fronts.push_back(at);
+    }
+    double best = best_r < never ? t + T * std::log1p(best_r) : never;
+    for (std::size_t at = 0; at < cells.size(); at++) {      // below: each in full
+      const Cell& e = cells[at];
+      if (e.ramp) continue;
+      const double up = e.Q + s, kk = (s + e.b) * T;
+      if (!(up > 0.0) || !(kk > 0.0)) continue;
+      const double when = t + std::max(0.0, (xd - x_now(e)) / up) + T * std::log1p(-xd / kk);
+      if (when < best) { best = when; fronts.assign(1, at); }
+      else if (when == best) fronts.push_back(at);
+    }
+    if (!(best < until)) { fronts.clear(); return never; }
+    return best;
+  }
+};
 // A CELL AT THE START OF A CALL, ON ITS OWN: what stands above its surface is its lake's, it has evaporated
 // nothing, and its plan is its own path. One definition: the extended FSM makes a cell with it (make_cell), its pass on
 // the way in takes what each cell sheds and each cell's own answer from it, and the identity check holds the
@@ -1552,6 +1728,7 @@ struct LakeAnswer {
   bool                          ran_out = false;
   double                        dropped = 0.0;
   long                          outside_prefix = 0;
+  long                          sheet_steps = 0;   // (ExtendedFsmResult::sheet_steps)
   struct NodeTrace { int k, active; double W; std::size_t mg; };
   std::vector<NodeTrace>        trace;
   std::vector<char>             near;   // (ExtendedFsmResult::near)
@@ -1971,6 +2148,57 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     return (a == k) ? -1 : a;
   };
 
+  // THE SHARED FLAT CLOCKS (LakeSheetClock), one for each lake that gives to its ground under one: a pool, and the
+  // clock of each lake (-1: none).
+  std::vector<LakeSheetClock> sheets;
+  std::vector<int>            sheet_of(nn, -1);
+  bool                        sheet_in_unit = false;   // a clock ran in the unit now run (the identity check: ExtendedFsmResult::near)
+  // THE CLOCK STOPS: every cell it carries is brought to now as its own state, on the share it had, and planned
+  // again, as the old sharing would have left it (to rounding), and the lake's ground is the old sharing's again.
+  // Called wherever anything other than the clock is to read those cells: partition when the lake no longer covers
+  // what they lack, a lump handed to the lake (relevel), the end of the unit's run.
+  const auto sheet_stop = [&](const int k) {
+    const int i = sheet_of[k];
+    if (i < 0) return;
+    LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
+    sc.advance(t);
+    shed_hold(k);
+    for (const std::size_t at : sc.fronts) {                 // a front whose written arrival has come reaches its surface
+      if (!(shed.arrives(sc.cells[at].c) <= t)) continue;
+      LakeSheetClock::Cell& e = sc.cells[at];
+      LakeCellState&        cs = open(e.c);
+      reach(e.c);
+      cs.E += sc.water_in(e) + e.x0;                         // what reached it, less what it stored (to its surface)
+      cs.S = cs.surf; cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
+      plan(e.c);
+      e.c = static_cast<std::size_t>(-1);                    // (done)
+    }
+    for (const LakeSheetClock::Cell& e : sc.cells) {
+      if (e.c == static_cast<std::size_t>(-1)) continue;
+      reach(e.c);
+      LakeCellState& cs = open(e.c);
+      const double   x  = std::min(0.0, sc.x_now(e));
+      cs.E += sc.water_in(e) - (x - e.x0);                   // what reached it, less what it stored
+      cs.S = std::min(sc.surf + x, cs.surf);
+      cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
+      plan(e.c);
+    }
+    shed_release(k);
+    sc.k = -1; sc.cells.clear(); sc.fronts.clear();
+    sheet_of[k] = -1;
+  };
+  // A LUMP THAT CANNOT FILL THE GROUND AT THE LAKE'S LEVEL goes to its cells with room as one even sheet
+  // (LakeEvenSheet::lump), and the lake keeps only what is beyond all their room, if rounding leaves any. One
+  // definition, for a lake handed water (relevel) and a lake that reaches the top of its ground with too little to
+  // fill it (step (4)).
+  LakeEvenSheet sheet;
+  const auto give_lump = [&](const int k, const double V) {
+    sheet.clear();
+    group(k, run[k].mg, [&](const std::size_t c) { const LakeCellState& cs = open(c); sheet.add(c, net.area[c], cs.S, cs.surf); });
+    return V - sheet.lump(V, [&](const std::size_t c, const bool full, const double d) {
+      reach(c); LakeCellState& cs = open(c); cs.S = full ? cs.surf : cs.S + d;
+    });
+  };
   // A lake takes more water than the level it had: go up through the grounds it now covers,
   // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
   //   What a lake is doing changes only where it goes over a ground: one that is handed too little to rise goes on
@@ -1979,6 +2207,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   const auto relevel = [&](const int k) {
     if (clocks) touch_fn(k);
     Run& r = run[k];
+    sheet_stop(k);                                           // its ground's cells as their own (a shared flat clock stops)
     while (r.mg < r.gs && r.W > volume_at(k, zg(k, r.mg), r.mg) + 1e-12) {
       const double spare = r.W - volume_at(k, zg(k, r.mg), r.mg);
       double need = 0.0, ag = 0.0;
@@ -1989,8 +2218,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         went_under(k, r.mg);
         r.mg++; set_regime(k, MOVING);
       } else {
-        r.W -= spare;
-        group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (spare * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
+        r.W -= give_lump(k, spare);
         set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
         return;
       }
@@ -2059,12 +2287,151 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     for (std::size_t q = r.g0[r.mg]; q < r.g0[r.mg + 1]; q++) b -= shed.now(cl[q]);   // what is in the lake's sum, as it is in it
     return b;
   };
+  // A CELL THE SHARED FLAT CLOCK CARRIES REACHES ITS SURFACE: it is its own cell again, at its surface, held there by
+  // what it lacks (losing) or shedding its surplus (gaining), as the old sharing out leaves such a cell. `pays`: its
+  // arrival came out as now while it was a rounding error below its surface, and the lake makes that up, as partition
+  // does with a cell full the instant it is planned.
+  const auto sheet_arrive = [&](LakeSheetClock& sc, const std::size_t at, const int k, const bool pays) {
+    const LakeSheetClock::Cell e = sc.cells[at];
+    reach(e.c);
+    LakeCellState& cs = open(e.c);
+    const double   x  = pays ? std::min(0.0, sc.x_now(e)) : 0.0;
+    cs.E += sc.water_in(e) - (x - e.x0);                     // what reached it, less what it stored
+    if (pays) run[k].W -= e.area * (-x);
+    cs.S = cs.surf; cs.base_t = t;
+    if (inflow[e.c] < net.land[e.c]) { cs.pin = 1; cs.give = e.lacks; }
+    else { cs.pin = 0; cs.give = 0.0; sc.gas += e.area * (inflow[e.c] - net.land[e.c]); }
+    plan(e.c);
+    sc.room.leave(e.area);
+    sc.cells[at] = sc.cells.back(); sc.cells.pop_back();
+  };
+  // THE NEXT ARRIVAL ON THE SHEET THAT NOW STANDS (LakeSheetClock::next), and sheet_write: the shedding of the cells
+  // that arrive then, each with the feed its plan would have, area x (b + s).
+  const auto sheet_write = [&](LakeSheetClock& sc, const int k, const double best) {
+    if (sc.fronts.empty()) return;
+    shed_hold(k);
+    for (const std::size_t at : sc.fronts) { const LakeSheetClock::Cell& e = sc.cells[at]; shed_set(e.c, e.area * (e.b + sc.s), best); }
+    shed_release(k);
+  };
+  // A SHARING OUT BY THE CLOCK: the clock brought to now, the cells whose written arrival has come brought to their
+  // surface, the sheet made again from the lake's rate, and the next arrival written. No other cell is touched. False
+  // (and the clock stopped) where the lake no longer covers what its losing cells lack or has no cell with room left:
+  // partition then goes on the old way.
+  const auto sheet_partition = [&](const int k) -> bool {
+    const int i = sheet_of[k];
+    if (i < 0) return false;
+    LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
+    Run&            r  = run[k];
+    if (timing) timing->sheet_steps++;
+    res.sheet_steps++; sheet_in_unit = true;
+    sc.advance(t);
+    shed_hold(k);
+    sc.due.clear();
+    for (const std::size_t at : sc.fronts) {
+      const std::size_t c = sc.cells[at].c;
+      if (shed.arrives(c) <= t) sc.due.push_back(at);
+      else shed_set(c, 0.0, never);                          // taken back: the sheet is made again below
+    }
+    sc.fronts.clear();
+    std::sort(sc.due.begin(), sc.due.end(), std::greater<std::size_t>());   // (the last places first: each leaves by the back)
+    for (const std::size_t at : sc.due) sheet_arrive(sc, at, k, false);
+    shed_release(k);
+    for (;;) {
+      const double R = lake_without_ground(k) + sc.gas;      // as partition counts it: the ground's gaining cells at their surface added
+      if (!(R > 0.0 && R >= sc.lack) || sc.cells.empty()) { sheet_stop(k); return false; }
+      sc.s = sc.room.rate(R - sc.lack);                      // the even sheet
+      const double best = sc.next(tau);
+      if (best <= t) {                                       // full the instant the sheet stands: out of the lake's water
+        sc.due = sc.fronts;
+        std::sort(sc.due.begin(), sc.due.end(), std::greater<std::size_t>());
+        for (const std::size_t at : sc.due) sheet_arrive(sc, at, k, true);
+        sc.fronts.clear();
+        continue;
+      }
+      sheet_write(sc, k, best);
+      r.giving = sc.lack + sc.s * sc.room.room_area();
+      r.R_at = pooled(k);
+      return true;
+    }
+  };
+  // THE CLOCK STARTS at the end of a sharing out by the old way that leaves the lake covering what its losing cells lack
+  // and giving the sheet s to cells with room: those cells are taken from their state now, every other cell of the
+  // ground keeps the plan the sharing gave it, and only the next arrival stays written. It needs the line ramp and one
+  // land rate and porosity over the cells with room; otherwise it does not start, and that is counted.
+  const auto sheet_start = [&](const int k, const double s, const double lack, const double gas) {
+    if constexpr (!std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
+      (void)k; (void)s; (void)lack; (void)gas;
+      if (timing) timing->sheet_declined++;
+    } else {
+      int i = -1;
+      for (std::size_t j = 0; j < sheets.size() && i < 0; j++) if (sheets[j].k < 0) i = static_cast<int>(j);
+      if (i < 0) { sheets.emplace_back(); i = static_cast<int>(sheets.size()) - 1; }
+      LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
+      sc.cells.clear(); sc.fronts.clear(); sc.room.clear();
+      double land = NaN, por = NaN;
+      bool   one = true;
+      group(k, run[k].mg, [&](const std::size_t c) {
+        const LakeCellState& cs = open(c);
+        if (!LakeEvenSheet::has_room(cs.S, cs.surf)) return;
+        if (sc.cells.empty()) { land = net.land[c]; por = net.porosity[c]; }
+        else if (!(net.land[c] == land && net.porosity[c] == por)) one = false;
+        LakeSheetClock::Cell e;
+        e.c = c; e.area = net.area[c]; e.lacks = lake_cell_lacks(net, c, inflow[c]); e.Q = inflow[c] + e.lacks; e.b = 0.0;
+        e.x0 = cs.S - cs.surf; e.K = 0.0;
+        e.ramp = cs.S >= storedVolume(-ramp.extinction_depth, net.porosity[c]) ? 1 : 0;   // as evaporation_path decides it
+        sc.cells.push_back(e);
+        sc.room.add(c, net.area[c], cs.S, cs.surf);
+      });
+      if (sc.cells.empty() || !one || !(land > 0.0) || !(ramp.extinction_depth > 0.0)) {
+        sc.cells.clear();
+        if (timing) timing->sheet_declined++;
+        return;
+      }
+      const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
+      sc.k = k; sc.s = s;
+      sc.T = (surf - dry) / land; sc.xd = dry - surf; sc.land = land; sc.surf = surf; sc.lack = lack; sc.gas = gas;
+      if (!(sc.T > 0.0)) {                                   // (no ramp to speak of: a porosity of nothing)
+        sc.k = -1; sc.cells.clear();
+        if (timing) timing->sheet_declined++;
+        return;
+      }
+      for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - land;
+      sc.start(t);
+      // A cell the old sharing planned as not yet full that comes out as arriving now (they differ by rounding): the
+      // clock does not start, and the old sharing's plans stand.
+      const double best = sc.next(tau);
+      if (best <= t) {
+        sc.k = -1; sc.cells.clear(); sc.fronts.clear();
+        if (timing) timing->sheet_declined++;
+        return;
+      }
+      sheet_of[k] = i;
+      if (timing) timing->sheet_starts++;
+      res.sheet_steps++; sheet_in_unit = true;               // (the identity check holds the unit to the tolerance from here)
+      shed_hold(k);
+      for (const LakeSheetClock::Cell& e : sc.cells) shed_set(e.c, 0.0, never);   // only the next arrival stays written
+      shed_release(k);
+      sheet_write(sc, k, best);
+    }
+  };
+  // A WRITTEN ARRIVAL HAS COME: the clock must share out again whatever the lake's rate reads. (Its feed, area x (b + s),
+  // can be lost in the rounding of the lake's dry sum where s is tiny, and the rate would then read the same; the old
+  // sharing out had every cell's own arrival written and did not depend on it.) One test, for the rules (GIVING).
+  const auto sheet_due = [&](const int k) {
+    const int i = sheet_of[k];
+    if (i < 0) return false;
+    const LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
+    for (const std::size_t at : sc.fronts) if (shed.arrives(sc.cells[at].c) <= t) return true;
+    return false;
+  };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
   //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
   //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   below its surface                               it takes its share of what the lake has left after that.
+  //   below its surface                               it takes its share of what the lake has left after that:
+  //                                                   the same depth per time on every cell with room (the
+  //                                                   even sheet, LakeEvenSheet::rate).
   // If the lake cannot make up all that the losing cells lack, it gives them what it has in
   // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
   // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
@@ -2082,6 +2449,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   const auto partition = [&](const int k) {
     if (clocks) touch_fn(k);
     Run& r = run[k];
+    if (sheet_partition(k)) return;                          // the shared flat clock carries the ground (LakeSheetClock)
     shed_hold(k);
     group(k, r.mg, [&](const std::size_t c) {
       settle(k, c);                                           // (and reaches it: every cell of the ground the lake gives to, here and below)
@@ -2096,13 +2464,15 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     // with a per-call ledger). Such a cell is brought to its surface out of the lake's water and the
     // ground is shared out again; each round takes at least one cell out of the room, so they end.
     for (;;) {
-      double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
+      double R = lake_without_ground(k), lack = 0.0, gas = 0.0;
+      sheet.clear();                                          // the cells with room, and their area
       group(k, r.mg, [&](const std::size_t c) {
         const LakeCellState& cs = open(c);
         lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
-        if (cs.S < cs.surf) room_area += net.area[c];
-        else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+        if (LakeEvenSheet::has_room(cs.S, cs.surf)) sheet.add(c, net.area[c], cs.S, cs.surf);
+        else if (inflow[c] >= net.land[c]) { const double g = net.area[c] * (inflow[c] - net.land[c]); R += g; gas += g; }
       });
+      const double room_area = sheet.room_area();
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
         group(k, r.mg, [&](const std::size_t c) {
@@ -2119,7 +2489,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         cs.give = 0.0; cs.pin = 0;
         if (gives) {
           cs.give = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
-          if (cs.S < cs.surf) { if (covers) cs.give += (R - lack) / room_area; }
+          if (LakeEvenSheet::has_room(cs.S, cs.surf)) { if (covers) cs.give += sheet.rate(R - lack); }   // the even sheet
           else if (covers && inflow[c] < net.land[c]) cs.pin = 1;
         }
         r.giving += net.area[c] * cs.give;
@@ -2129,10 +2499,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       bool full_at_once = false;
       group(k, r.mg, [&](const std::size_t c) {
         LakeCellState& cs = open(c);
-        if (cs.S < cs.surf && shed.arrives(c) <= t) { reach(c); r.W -= net.area[c] * (cs.surf - cs.S); cs.S = cs.surf; full_at_once = true; }
+        if (LakeEvenSheet::has_room(cs.S, cs.surf) && shed.arrives(c) <= t) { reach(c); r.W -= net.area[c] * (cs.surf - cs.S); cs.S = cs.surf; full_at_once = true; }
       });
       if (full_at_once) continue;
       if (!gives) { set_regime(k, MOVING); r.giving = 0.0; return; }   // nothing to give: the ground is let go
+      if (covers) sheet_start(k, sheet.rate(R - lack), lack, gas);   // from here the clock carries the cells with room
       r.R_at = pooled(k);
       return;
     }
@@ -2239,9 +2610,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); return; }   // not there yet
         over = std::max(0.0, over);
         if (need > over) {
-          // the pores take what is above their ground; from here the lake gives, cell by cell
-          group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (over * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
-          r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+          // the pores take what is above their ground, as one even sheet; from here the lake gives, cell by cell
+          r.W = at_top + (over - give_lump(k, over)); set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
         } else if (over - need > 1e-12 * (1.0 + at_top)) {
           // water stands above full ground: it is under water now, and falls back if it cannot stay
           r.W -= need;
@@ -2847,7 +3217,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     } else if (r.regime == GIVING) {
       // Shared out again whenever the lake's rate is no longer the one it was shared out at
       // (a cell of the ground has reached its surface, or the lake's own inflow has changed).
-      if (!(pooled(k) == r.R_at)) {
+      if (!(pooled(k) == r.R_at) || sheet_due(k)) {
         if (look_only) return true;
         partition(k);
         return true;
@@ -3254,6 +3624,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   };
   lap(ExtendedFsmTiming::UNIT_SETUP);
   clocks = extended_fsm_clocks().for_unit(U.size());
+  sheet_in_unit = false;
   if (timing) { if (clocks) timing->clock_units++; else timing->turn_units++; }
   const bool near_now = want_near && (clocks || near_unit[ui] != 0);
   if (clocks) {
@@ -3769,10 +4140,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     if (check) check_list();
     lap(ExtendedFsmTiming::EVENT);
   }
+  for (const int k : U) sheet_stop(k);                     // every cell a shared flat clock carries, brought to the end as its own
   clocks = false;
-  // (the identity check: what a unit with clocks answers, and what any unit it sends to answers, is held to the
-  // tolerance; ExtendedFsmResult::near)
-  if (near_now) {
+  // (the identity check: what a unit with clocks, per-lake or the shared flat clock, answers, and what any unit it sends
+  // to answers, is held to the tolerance; ExtendedFsmResult::near)
+  if (near_now || (want_near && sheet_in_unit)) {
     for (const int k : U) {
       res.near[static_cast<std::size_t>(k)] = 1;
       const int l = net.nodes[k].spill_leaf;
@@ -3905,7 +4277,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   if (!sp.defer_end || lake_ledger_trace_on() || lake_split_trace_on()) lake_end_finish(net, sp.cells, sp.end, res.evaporated, res.shed);
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
-  res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix;
+  res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix; res.sheet_steps = a.sheet_steps;
   res.near = std::move(a.near);
   if (lake_ledger_trace_on()) {
     static long call = 0;
@@ -3980,20 +4352,81 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // brought to 1e5 moments in a call carries about 1e5 x 1.1e-16 = 1e-11 of itself, the spills 1e-12; 1e-9 leaves a
 // hundred times that. What is not rounding is a decision that went the other way (a rate on the other side of zero),
 // and that is a difference of the size of the water itself: the tolerance is not meant to hide it, and does not. The
-// merges, splits and stays are held exactly either way; the events and spills of a call with such a unit are logged
+// merges and splits are held exactly either way; the events, spills and stays of a call with such a unit are logged
 // and counted, not held (the comparison, below, says why). What crosses to another part from such a
 // unit is held by the water it hands over in the stage (LakeSent::volume) and its lumps, each to the tolerance: the
 // rate's changes may fall at moments a rounding apart, or be written where the frozen one wrote a change by rounding
 // alone. EVERY OTHER UNIT IS HELD TO THE LAST BIT, as before (ExtendedFsmResult::near says which is which).
 struct ExtendedFsmBeside {
   bool  on = false, strict = false;
-  // the tolerance with per-lake clocks (above): a proposal
+  // THE TOLERANCE, ONE DEFINITION FOR BOTH WAYS A UNIT IS NOT THE FROZEN COPY TO THE LAST BIT: per-lake clocks
+  // (ExtendedFsmClocks) and the shared flat clock (LakeSheetClock). Decided 2026-12-26 (the coordinator, for Andy, who
+  // delegated it): a number is held to 1e-9 of itself, with an absolute floor of 1e-9 of its unit's own scale (`floor`
+  // below): for a volume (a lake's volume, water sent or handed over in a lump, water dropped) the unit's water; for a
+  // head or a depth of water (a lake's level, a cell's stored water, evaporation and shedding) the unit's deepest
+  // range of levels; for an area the unit's area; for a moment the stage's length. (Until then the floor was 1e-9 in
+  // each number's own units, which a cell's water summed over thousands of sharings out passed by 5e-11 m and a
+  // lump's moment, 1e-8 s off at 1.9 s into a stage of months, did not: benchmark/minneopa/results.txt.) THE FLOOR FOR
+  // A MOMENT, the stage's length, was added to cover the moments of lumps handed on, which the sheet clock moves by
+  // rounding (accepted by the coordinator, 2026-12-26). The events, spills and stays of a call with such a unit are
+  // logged and counted (events_apart), not held; a call whose units all ran by turns, with no flat clock, is held to the
+  // last bit (counts_held).
   static constexpr double clocks_tolerance = 1.0e-9;
-  // Two numbers the same: to the last bit if `exact`, else to the tolerance (not-a-number only as not-a-number).
-  static bool close(const double a, const double b, const bool exact) {
+  // Two numbers the same: to the last bit if `exact`, else to the tolerance with the floor `floor` (not-a-number only
+  // as not-a-number).
+  static bool close(const double a, const double b, const bool exact, const double floor = 1.0) {
     if (exact) return lake_same_bits(a, b);
     if (a != a || b != b) return a != a && b != b;
-    return std::fabs(a - b) <= clocks_tolerance * std::max({1.0, std::fabs(a), std::fabs(b)});
+    return std::fabs(a - b) <= clocks_tolerance * std::max({floor, std::fabs(a), std::fabs(b)});
+  }
+  // THE COUNTS: held exactly, but the events, the spills (lakes filling to their sill) and the stays (lakes coming to
+  // rest on a ground) in a call with a unit held to the tolerance (any clock ran in it), which are written to the log
+  // (`counts`) and counted (events_apart), not held. Measured on the DEM watershed at 58 from a saturated start: on one
+  // rank the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (Agate jobs 11258496 and
+  // 11266440); on 8 ranks the events in 68 to 277 calls a rank with clocked units, and on one rank the spills in 130
+  // calls, 191 more (job 11266440); every cell, lake and send held to the tolerance in every call, and the merges,
+  // splits and stays exactly. Why the clocks count other events and spills is not measured; a likely cause is that each
+  // lake's event falls at its own moment, where a turn takes every lake whose event lies within 1e-12 of the earliest,
+  // and a lake whose rate is a rounding from zero at its sill may fill twice.
+  //   THE STAYS TOO (the coordinator, 2026-12-26). From the start 2 m below ground, where lakes give to flats and come
+  // to rest on them, the stays differ by one in 68 calls of one rank with per-lake clocks alone (fork-master 8a65b36f,
+  // job 11276010), and in those and 2 more with the sheet clock (job 11274830), always with the events, and with every
+  // cell, lake and send held to the tolerance: an event a rounding apart taken once more. A call whose units all ran by
+  // turns still holds every count exactly (unit case: "a count that differs ... in an unclocked call").
+  //   `events_same`: whether the counts the clocks may move are the same (for events_apart and the log).
+  static bool counts_held(const ExtendedFsmResult& r, const ExtendedFsmResult& o, const bool all_exact, bool& events_same) {
+    events_same = r.events == o.events && r.spills == o.spills && r.stays == o.stays;
+    return (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits && r.ran_out == o.ran_out &&
+           close(r.dropped, o.dropped, all_exact);
+  }
+  // A UNIT'S OWN SCALES, for the floor: its water (the area x (|stored water| + |inflow| x the stage) of its cells, m^3),
+  // its deepest range of levels (its cells' highest ground less its lowest, plus the deepest stored water, m), and its
+  // area (m^2). By node (each node's unit); the identity check makes them once a call.
+  struct Scales { std::vector<double> water, range, area; };
+  static Scales scales_of(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau) {
+    std::size_t nu = 0;
+    for (const long u : net.unit_of) nu = std::max(nu, static_cast<std::size_t>(u + 1));
+    std::vector<double> w(nu, 0.0), lo(nu, std::numeric_limits<double>::infinity()), hi(nu, -std::numeric_limits<double>::infinity()), deep(nu, 0.0), ar(nu, 0.0);
+    for (std::size_t c = 0; c < net.z.size(); c++) {
+      if (net.leaf_of[c] < 0) continue;
+      const long u = net.unit_of[static_cast<std::size_t>(net.leaf_of[c])];
+      if (u < 0) continue;
+      const std::size_t i = static_cast<std::size_t>(u);
+      w[i] += net.area[c] * (std::fabs(stored0[c]) + std::fabs(inflow[c]) * tau);
+      lo[i] = std::min(lo[i], net.z[c]); hi[i] = std::max(hi[i], net.z[c]);
+      deep[i] = std::max(deep[i], std::fabs(stored0[c]));
+      ar[i] += net.area[c];
+    }
+    Scales sc;
+    const std::size_t nn = net.nodes.size();
+    sc.water.assign(nn, 1.0); sc.range.assign(nn, 1.0); sc.area.assign(nn, 1.0);
+    for (std::size_t k = 0; k < nn && k < net.unit_of.size(); k++) {
+      const long u = net.unit_of[k];
+      if (u < 0 || static_cast<std::size_t>(u) >= nu || !(hi[static_cast<std::size_t>(u)] >= lo[static_cast<std::size_t>(u)])) continue;
+      const std::size_t i = static_cast<std::size_t>(u);
+      sc.water[k] = std::max(1.0, w[i]); sc.range[k] = std::max(1.0, hi[i] - lo[i] + deep[i]); sc.area[k] = std::max(1.0, ar[i]);
+    }
+    return sc;
   }
   FILE* log = nullptr;
   // (one struct, so that a unit case that makes a call differ on purpose, to show the check bites, can put the
@@ -4009,7 +4442,7 @@ struct ExtendedFsmBeside {
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
     long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
     long near_calls = 0, near_nodes = 0;                      // calls with a unit held to the tolerance (per-lake clocks), and its nodes summed
-    long events_apart = 0;                                    // of those, the calls whose events or spills count is not the frozen copy's (logged, not held)
+    long events_apart = 0;                                    // of those, the calls whose events, spills or stays count is not the frozen copy's (logged, not held)
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -4035,7 +4468,7 @@ struct ExtendedFsmBeside {
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
                  "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
-                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld, their events or spills counted otherwise %ld\n",
+                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake or sheet clocks) %ld, their nodes %ld, their events, spills or stays counted otherwise %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
@@ -4073,16 +4506,20 @@ inline void extended_fsm_beside_units(const bool differ) {
 // What one call of the exchange was handed, held against what another was: the same records, to the last bit; or, for
 // a record from a node that `near` marks (per-lake clocks: ExtendedFsmResult::near), the same lumps and the same water
 // handed over in a stage that ends at `end`, each to the tolerance (ExtendedFsmBeside::close).
-inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, const std::vector<char>* near = nullptr, const double end = 0.0) {
+inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, const std::vector<char>* near = nullptr, const double end = 0.0,
+                          const ExtendedFsmBeside::Scales* sc = nullptr) {
   if (a.size() != b.size()) return false;
   for (std::size_t i = 0; i < a.size(); i++) {
     const LakeSent &x = a[i].sent, &y = b[i].sent;
     const bool exact = !(near && a[i].from >= 0 && static_cast<std::size_t>(a[i].from) < near->size() && (*near)[static_cast<std::size_t>(a[i].from)]);
     if (!exact) {
+      // the floors (ExtendedFsmBeside::close): the sending unit's water for what is handed over, the stage for a moment
+      const std::size_t k = static_cast<std::size_t>(a[i].from);
+      const double      water = sc && k < sc->water.size() ? sc->water[k] : 1.0, rate = water / std::max(end, 1.0), when = std::max(end, 1.0);
       if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || x.lump.size() != y.lump.size()) return false;
       for (std::size_t j = 0; j < x.lump.size(); j++)
-        if (!ExtendedFsmBeside::close(x.lump[j].t, y.lump[j].t, false) || !ExtendedFsmBeside::close(x.lump[j].amount, y.lump[j].amount, false)) return false;
-      if (!ExtendedFsmBeside::close(x.rate.integral_to(end), y.rate.integral_to(end), false) || !ExtendedFsmBeside::close(x.last, y.last, false)) return false;
+        if (!ExtendedFsmBeside::close(x.lump[j].t, y.lump[j].t, false, when) || !ExtendedFsmBeside::close(x.lump[j].amount, y.lump[j].amount, false, water)) return false;
+      if (!ExtendedFsmBeside::close(x.rate.integral_to(end), y.rate.integral_to(end), false, water) || !ExtendedFsmBeside::close(x.last, y.last, false, rate)) return false;
       continue;
     }
     if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !lake_same_bits(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
@@ -4167,6 +4604,10 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   }
   const std::vector<double>& r_evaporated = deferred ? evaporated_now : r.evaporated;
   const std::vector<double>& r_shed       = deferred ? shed_now : r.shed;
+  // each unit's own scales, for the tolerance's floors (ExtendedFsmBeside::close; made only where a unit is held to it)
+  bool any_near = false;
+  for (const char nr : r.near) any_near = any_near || nr != 0;
+  const ExtendedFsmBeside::Scales scales = any_near ? ExtendedFsmBeside::scales_of(net, stored0, inflow, tau) : ExtendedFsmBeside::Scales{};
   // the frozen extended FSM: what came in is handed to it again; what it hands out is held against what the call did
   const int          far_levels = pipe ? pipe->levels() : 0;
   int                call = 0;
@@ -4178,7 +4619,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     std::vector<LakeFar> went, coming;
     for (const LakeFar& a : recording->sent) if (at_this_call(a)) went.push_back(a);
     std::stable_sort(went.begin(), went.end(), [](const LakeFar& a, const LakeFar& b) { return a.from < b.from; });
-    if (!lake_same_far(went, going, &r.near, tau)) sends_differ++;
+    if (!lake_same_far(went, going, &r.near, tau, &scales)) sends_differ++;
     for (const LakeFar& a : recording->taken) if (at_this_call(a)) coming.push_back(a);
     return coming;
   };
@@ -4196,12 +4637,14 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   // answers for, to the tolerance (ExtendedFsmResult::near, ExtendedFsmBeside::close)
   const auto node_exact = [&](const long k) { return !(k >= 0 && static_cast<std::size_t>(k) < r.near.size() && r.near[static_cast<std::size_t>(k)]); };
   const auto cell_exact = [&](const std::size_t c) { return node_exact(net.leaf_of[c]); };
+  const auto range_of = [&](const long k) { return k >= 0 && static_cast<std::size_t>(k) < scales.range.size() ? scales.range[static_cast<std::size_t>(k)] : 1.0; };
   bool       all_exact = true;
   for (const char n : r.near) all_exact = all_exact && n == 0;
   const auto cell_same = [&](const std::size_t c) {
-    const bool exact = cell_exact(c);
-    return ExtendedFsmBeside::close(r.stored_end[c], o.stored_end[c], exact) && ExtendedFsmBeside::close(r_evaporated[c], o.evaporated[c], exact) &&
-           ExtendedFsmBeside::close(r_shed[c], o.shed[c], exact) && r.lake[c] == o.lake[c];
+    const bool   exact = cell_exact(c);
+    const double range = range_of(net.leaf_of[c]);
+    return ExtendedFsmBeside::close(r.stored_end[c], o.stored_end[c], exact, range) && ExtendedFsmBeside::close(r_evaporated[c], o.evaporated[c], exact, range) &&
+           ExtendedFsmBeside::close(r_shed[c], o.shed[c], exact, range) && r.lake[c] == o.lake[c];
   };
   long cells_differ = 0;
   const bool sized = r.stored_end.size() == o.stored_end.size() && r_evaporated.size() == o.evaporated.size() && r_shed.size() == o.shed.size() &&
@@ -4213,21 +4656,14 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   bool lakes_same = r.lakes.size() == o.lakes.size();
   for (std::size_t i = 0; lakes_same && i < r.lakes.size(); i++) {
     const Lake &a = r.lakes[i], &b = o.lakes[i];
-    const bool  exact = node_exact(a.node);
-    lakes_same = a.name == b.name && a.node == b.node && ExtendedFsmBeside::close(a.level, b.level, exact) && ExtendedFsmBeside::close(a.area, b.area, exact) &&
-                 ExtendedFsmBeside::close(a.volume, b.volume, exact) && ExtendedFsmBeside::close(a.evaporated, b.evaporated, exact);
+    const bool        exact = node_exact(a.node);
+    const std::size_t k = static_cast<std::size_t>(a.node);
+    const double      range = range_of(a.node), area = k < scales.area.size() ? scales.area[k] : 1.0, water = k < scales.water.size() ? scales.water[k] : 1.0;
+    lakes_same = a.name == b.name && a.node == b.node && ExtendedFsmBeside::close(a.level, b.level, exact, range) && ExtendedFsmBeside::close(a.area, b.area, exact, area) &&
+                 ExtendedFsmBeside::close(a.volume, b.volume, exact, water) && ExtendedFsmBeside::close(a.evaporated, b.evaporated, exact, water);
   }
-  // THE COUNTS: held exactly, but the events and the spills (lakes filling to their sill) in a call with a unit run with
-  // clocks, which are written to the log (`counts`) and counted (events_apart), not held. Measured on the DEM watershed
-  // at 58: on one rank the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (Agate jobs
-  // 11258496 and 11266440); on 8 ranks the events in 68 to 277 calls a rank with clocked units, and on one rank the
-  // spills in 130 calls, 191 more (job 11266440); every cell, lake and send held to the tolerance in every call, and the
-  // merges, splits and stays exactly. Why the clocks count other events and spills is not measured; a likely cause is
-  // that each lake's event falls at its own moment, where a turn takes every lake whose event lies within 1e-12 of the
-  // earliest, and a lake whose rate is a rounding from zero at its sill may fill twice.
-  const bool events_same = r.events == o.events && r.spills == o.spills;
-  const bool counts_same = (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits &&
-                           r.stays == o.stays && r.ran_out == o.ran_out && ExtendedFsmBeside::close(r.dropped, o.dropped, all_exact);
+  bool       events_same = true;
+  const bool counts_same = ExtendedFsmBeside::counts_held(r, o, all_exact, events_same);
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
   const long standing_unlike = memo && memo->made != made0 ? memo->standing_unlike : 0;           // the call made them: cells kept by a flag they do not fit
@@ -4264,7 +4700,8 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   if (!same) N.differ++;
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
-                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d\n",
+                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d "
+                 "\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
                  sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0);
   if (B.log && (!counts_same || !events_same))                                 // which counts: the call's, then the frozen extended FSM's
