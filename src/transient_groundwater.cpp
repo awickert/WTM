@@ -3767,8 +3767,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
       // as long as the starting water of its lake cells and the network are the same.
       static wtm::LakeStandingMemo standing;
-      // And so are the extended FSM's arrays (wtm::LakeWalkSpace): made once, filled again at every call.
-      static wtm::LakeWalkSpace walk_space;
+      // And so are the extended FSM's arrays (wtm::ExtendedFsmSpace): made once, filled again at every call.
+      static wtm::ExtendedFsmSpace walk_space;
       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the extended FSM hands a unit's
       // records to the pipe, received as it takes them as its feeds. A record the pipe has no link for, or one that
       // came after the extended FSM ran on the unit it was for, is REFUSED: counted in this evaluation's tally and in the run's,

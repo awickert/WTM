@@ -186,7 +186,7 @@ struct LakeShedding {
 // Until this struct every walk made them all and gave them up at its end: on that watershed from a saturated
 // start 2.6 of the walk's 18.7 seconds, and a walk is made at every evaluation of the residual
 // (benchmark/minneopa/results.txt, section 36). The caller now keeps them here and hands the same
-// LakeWalkSpace to every walk; without one a walk makes its own, as before.
+// ExtendedFsmSpace to every walk; without one a walk makes its own, as before.
 //   KEEPING THEM GAINS NOTHING BY ITSELF: the time is in FILLING them, 27 MB a walk on the busiest of four
 // ranks, not in making them (section 36). So what is kept is not filled where the walk writes an entry before
 // it reads it:
@@ -202,7 +202,7 @@ struct LakeShedding {
 // every entry of the arrays that are not filled, so that a walk that read one before writing it would show it.
 //   The result's arrays leave with the result. A caller that is done with a result hands them back
 // (take_back) and the next walk uses them again; a caller that keeps the result loses nothing.
-struct LakeWalkSpace {
+struct ExtendedFsmSpace {
   std::vector<double> surf, S, E, base_t, plan_S, plan_E, give;   // per grid cell
   std::vector<char>   wet, held, pin;
   LakeShedding        shed;
@@ -226,7 +226,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
                                            LakeStandingMemo* memo = nullptr, ExtendedFsmTiming* timing = nullptr,
-                                           LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr) {
+                                           LakeWalkCheck* check = nullptr, ExtendedFsmSpace* space = nullptr) {
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -238,10 +238,10 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
-  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or this walk's own. What an earlier walk left in them is not
+  // THE ARRAYS ARE THE CALLER'S (ExtendedFsmSpace), or this walk's own. What an earlier walk left in them is not
   // read: each is either filled here, as it was when the walk made it, or written before it is read.
-  LakeWalkSpace  space_of_this_walk;
-  LakeWalkSpace& sp = space ? *space : space_of_this_walk;
+  ExtendedFsmSpace  space_of_this_walk;
+  ExtendedFsmSpace& sp = space ? *space : space_of_this_walk;
   ExtendedFsmResult res;
   res.stored_end = std::move(sp.stored_end); res.evaporated = std::move(sp.evaporated); res.shed = std::move(sp.shed_out); res.lake = std::move(sp.lake);
   res.stored_end.assign(ncell, NaN);
@@ -277,7 +277,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // through shed_set alone, below.
   const double        never = std::numeric_limits<double>::infinity();
   std::vector<double> &surf = sp.surf, &S = sp.S, &E = sp.E, &base_t = sp.base_t, &plan_S = sp.plan_S, &plan_E = sp.plan_E;
-  surf.resize(ncell);                                      // (not filled: LakeWalkSpace)
+  surf.resize(ncell);                                      // (not filled: ExtendedFsmSpace)
   S.resize(ncell);
   plan_S.resize(ncell);
   plan_E.resize(ncell);
@@ -435,7 +435,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // takes its children's sums, ground into ground (LakeNode::ground_in_parent). So a lake that
   // forms by merging brings its table with it, and no cell is visited for it.
   std::vector<double>& ground_in = sp.ground_in;           // by node (first_ground): each ground's sum of area times inflow
-  ground_in.resize(grounds_in_all);                        // (not filled: LakeWalkSpace)
+  ground_in.resize(grounds_in_all);                        // (not filled: ExtendedFsmSpace)
   std::vector<char>   ground_in_made(nn, 0);
   const std::function<const double*(int)> ground_inflow = [&](const int k) -> const double* {
     const LakeNode& nd = net.nodes[k];
@@ -459,7 +459,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   };
   // by node: [g] = sum over its first g grounds of area (inflow - rate under water); one entry more than it has grounds
   std::vector<double>& under_water = sp.under_water;
-  under_water.resize(grounds_in_all + nn);                 // (not filled: LakeWalkSpace)
+  under_water.resize(grounds_in_all + nn);                 // (not filled: ExtendedFsmSpace)
   std::vector<char>   under_water_made(nn, 0);
   const auto under = [&](const int k) { return under_water.data() + first_ground[k] + k; };
   //                 Dry cells that will reach their surface later in the stage wait in order of
@@ -507,7 +507,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // crosses between land and water is an event of the walk, and each side is charged for its own time.
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
-  under_since.resize(grounds_in_all);                      // (not filled: LakeWalkSpace)
+  under_since.resize(grounds_in_all);                      // (not filled: ExtendedFsmSpace)
   const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
     const double time_under = clock[k] - under_since[first_ground[k] + g];

@@ -1273,17 +1273,17 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
 }
 
 TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a walk on its own arrays gives") {
-  // AN IDENTITY (wtm::LakeWalkSpace). A call of the extended FSM made every one of its arrays and gave them up
+  // AN IDENTITY (wtm::ExtendedFsmSpace). A call of the extended FSM made every one of its arrays and gave them up
   // at its end; the caller now keeps them and hands them to the next call, which fills them as it filled its
   // own. So a call on kept arrays must give, to the last bit and in every cell, what the same call gives on
-  // arrays of its own, whatever the call before left in them. Here one LakeWalkSpace goes through calls of different
+  // arrays of its own, whatever the call before left in them. Here one ExtendedFsmSpace goes through calls of different
   // landscapes in turn, of different sizes, wet and dry, with merges, splits, lakes resting on a ground and
   // giving to one, cells that arrive part way through, a cell that lies in no lake's leaf, kept standing
   // lakes, every lake in one call; sometimes the result's arrays are handed back and sometimes not. Before
   // each call the kept arrays that the call does not fill are spoiled (not-a-number in every entry): they
   // are not filled because the extended FSM writes an entry before it reads it, and one read too early would show.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
-  wtm::LakeWalkSpace space;
+  wtm::ExtendedFsmSpace space;
   long walks = 0, differ = 0, merges = 0, splits = 0, stays = 0, wet_cells = 0, in_no_leaf = 0, handed_back = 0;
   const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
