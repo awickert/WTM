@@ -7,14 +7,18 @@ exactly (fT is the same winter factor at every resolution here). Each variant is
 make_inputs.py folder, with minneopa_t0_slope.tif replaced.
 
   fine  : inputs at 3600 cells per degree (about 31 x 22 m), the 1 m average (make_inputs.py 3600 outlet)
-  coarse: inputs at 3600/K cells per degree (K 3: 1200, about 93 x 67 m; K 10: 360; K 30: 120, Fan's 30")
+  coarse: inputs at 3600/K cells per degree (K 3: 1200, about 93 x 67 m; 6: 600; 12: 300; 24: 150; 36: 100).
+          CAUTION: make_inputs.py is right only where the box (0.36 x 0.16 degrees) holds a whole number of
+          cells (cells per degree a multiple of 25): it warps the box onto round(0.36 cpd) x round(0.16 cpd)
+          cells and writes them as cells of 1/cpd degrees from the south edge, so at 360 or 120 the DEM is
+          stretched against its grid (job 11229951: 360 against the 10 x 10 means, |d| median 0.33 m, up to 21 m).
           (make_inputs.py <cpd> outlet); the grids share the northwest corner and nest K x K. A coarse grid may
           reach a fraction of a cell past the fine one at the south and east (make_inputs.py rounds the cell count):
           those coarse cells take the mean of the fine cells they hold (they lie outside the watershed).
   M0 model grid  : the slope each folder already has (not written again)
   M1 calibration : the slope at 30" (Fan et al. 2013's grid), of the 30" block averages of the 3600 DEM, by
                    make_inputs.py's own gradient (dy from 1/cpd degrees, dx = dy cos(LAT0)); every cell takes the
-                   slope of the 30" cell that holds it (30 / K must be an integer). Written for 3600 and the coarse grid.
+                   slope of the 30" cell that holds its center. Written for 3600 and the coarse grid.
   M2 rescaled    : the coarse slope times (dx_cal / dx_coarse)^(-beta), beta given on the command line
   M3 aggregated  : the arithmetic mean over the K x K fine cells of f' (the T-preserving mean at the base of the
                    1.5 m soil), given to the coarse grid as its slope
@@ -84,7 +88,7 @@ def main():
     in36, in12, out, K = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
     betas = [float(b) for b in sys.argv[5:]]
     CPD = 3600 // K
-    assert 3600 % K == 0 and 30 % K == 0, K
+    assert 3600 % K == 0, K
     with rasterio.open(os.path.join(in36, "minneopa_t0_topography.tif")) as s:
         z36 = s.read(1).astype(np.float64)
         prof36 = s.profile
@@ -115,7 +119,7 @@ def main():
     # M1: 30" (120 cells per degree) = 30 x 30 of the 3600 grid (partial blocks at the south and east edges)
     z120 = block_nanmean(z36, 30)
     s120 = grad_slope(z120, 120)
-    for name, k, shape, prof, src in (("3600", 30, z36.shape, prof36, in36), (str(CPD), 30 // K, z12.shape, prof12, in12)):
+    for name, k, shape, prof, src in (("3600", 30, z36.shape, prof36, in36), (str(CPD), None, z12.shape, prof12, in12)):
         t = prof["transform"]   # each cell: the 30" cell that holds its center
         iy = np.floor((prof36["transform"].f - (t.f - (np.arange(shape[0]) + 0.5) * -t.e)) * 120 + 1e-9).astype(int)
         ix = np.floor(((t.c + (np.arange(shape[1]) + 0.5) * t.a) - prof36["transform"].c) * 120 + 1e-9).astype(int)
