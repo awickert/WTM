@@ -9,12 +9,14 @@
 # A COARSE SPIN-UP FOR THE DEM WATERSHED AT 30 m (2026-12-26; the hand-down is a PROPOSAL, handdown.py).
 # A run from a saturated start spends most of its evaluations in its first steps, every depression full and spilling
 # (results sections 90, 91). Here each coarse grid of GRIDS (default 600 1200 1800 cells per degree, about 180, 90 and
-# 60 m; inputs_<cpd>_dem_outlet_1m from agate_coarse_inputs.sbatch) goes to equilibrium from saturated, its settled
+# 60 m; inputs from agate_coarse_inputs.sbatch, CIN below) goes to equilibrium from saturated, its settled
 # table is handed down to the 30 m grid (inputs_3600_dem_outlet_1m), and the 30 m run goes on from it to equilibrium.
 # References on the same inputs and build: the 30 m run from saturated (first and last, the two compared for the node's
 # noise) and from 2 m below ground. Every run: section 90's config (agate_critpath.sbatch's regions arm: make_config.sh
 # with the grid's cells per degree, then dt 20 days, error_tol 1.0, dev.fill_spill_merge false), 8 hierarchy ranks
 # (partition.py on the grid's own network), srun --cpu-bind=cores.
+# A coarse grid's land is CIN (default shed3600: inputs_<cpd>_shed3600_1m, the 30 m watershed's outline on that grid,
+# coarse_watershed_from_fine.py; ownshed for the grid's own DEM watershed where it closes).
 #     sbatch --output=<dir>/coarsesp-%j.out --export=ALL,TOOLS=<clone>,RUNS=<folder> benchmark/minneopa/agate_coarse_spinup.sbatch
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm
@@ -23,6 +25,8 @@ TOOLS=${TOOLS:?the clone with the scripts and the inputs}
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 GRIDS=${GRIDS:-600 1200 1800}
 N=8
+CIN=${CIN:-shed3600}
+inputs() { [ "$1" = 3600 ] && echo "inputs_3600_dem_outlet_1m" || echo "inputs_$1_${CIN}_1m"; }
 BIND=${BIND:-cores}
 M=$TOOLS/benchmark/minneopa
 source "$TOOLS/scripts/msi_env.sh" test >/dev/null
@@ -30,7 +34,7 @@ export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"
 echo "COARSE job $SLURM_JOB_ID, build $(git -C "$BUILD" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $N ranks, cpu-bind $BIND, grids $GRIDS"
 for c in 3600 $GRIDS; do
-    IN=$M/inputs_${c}_dem_outlet_1m
+    IN=$M/$(inputs $c)
     mkdir -p "$RUNS/g$c/network"
     "$BUILD/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/g$c/network" > "$RUNS/g$c/export.out" || exit 1
     python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/g$c/network" --mask "$IN/minneopa_t0_mask.tif" \
@@ -40,12 +44,12 @@ done
 run() {   # run <cpd> <stem> <start: saturated or a raster>
     local c=$1 stem=$2 start=$3 load t0 code
     "$M/make_config.sh" "$c" "$RUNS" "$stem" 5000yr 50yr regions "$RUNS/g$c/minneopa_owner_$N.tif"
-    sed -i -e "s|/inputs_${c}_basin'|/inputs_${c}_dem_outlet_1m'|" \
+    sed -i -e "s|/inputs_${c}_basin'|/$(inputs $c)'|" \
            -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
            -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$RUNS/$stem.yaml"
     [ "$start" = saturated ] || sed -i -e "s|^  initial_water_table: saturated.*|  initial_water_table: '$start'   # the start of this arm|" "$RUNS/$stem.yaml"
-    grep -q "inputs_${c}_dem_outlet_1m'" "$RUNS/$stem.yaml" || { echo "COARSE $stem: the inputs are not set"; exit 1; }
+    grep -q "/$(inputs $c)'" "$RUNS/$stem.yaml" || { echo "COARSE $stem: the inputs are not set"; exit 1; }
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
     ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$N" "$BUILD/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "COARSE $stem exit $code wall $((SECONDS - t0)) s, load before $load, start $start;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (run|stepping|attempts|rejected|passes|evals)=[0-9.]+' | tr -d '\n')"
@@ -56,7 +60,7 @@ last() { ls "$RUNS/$1"_0*yr.tif | sort | tail -1; }
 run 3600 fine_sat_r1 saturated
 for c in $GRIDS; do
     run "$c" "coarse_$c" saturated
-    python3 "$M/handdown.py" "$(last coarse_$c)" "$M/inputs_${c}_dem_outlet_1m" "$M/inputs_3600_dem_outlet_1m" "$RUNS/start_from_$c.tif" || exit 1
+    python3 "$M/handdown.py" "$(last coarse_$c)" "$M/$(inputs $c)" "$M/inputs_3600_dem_outlet_1m" "$RUNS/start_from_$c.tif" || exit 1
 done
 python3 "$M/handdown.py" --below=2 "$M/inputs_3600_dem_outlet_1m" "$RUNS/start_below2.tif"
 for c in $GRIDS; do run 3600 "fine_from_$c" "$RUNS/start_from_$c.tif"; done
