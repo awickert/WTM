@@ -379,12 +379,14 @@ solver:
                                # request, exactly as MODFLOW's attaches to adding the ATS package.
 #   error_tol:                 # target per-step local error, in meters of WATER like
                                # run.equilibrium_stop.tol -- an absolute depth, not a ratio.
-                               # OMIT to track run.equilibrium_stop.tol, which is the derivation that
-                               # matters: a step should resolve what the run cares about. Middle of the
-                               # three gates. Setting it looser than the run's tol means stopping on
-                               # steps the run cannot resolve. Omitted, it is the stop's tol (capped at
-                               # 0.5) on an equilibrium run that stops early, 0.5 on one that does not
-                               # (tol: 0), and 0.1 on a transient run, which has no stop to track.
+                               # Omitted, it is 0.5 on an equilibrium run (the free-surface ring
+                               # bound) and 0.1 on a transient run. On an equilibrium run it does not
+                               # follow run.equilibrium_stop.tol, and need not: the stop and the solves'
+                               # tolerances set the settled answer, and the steps only the path to it.
+                               # Until 2026-12-26 it tracked the stop's tol (0.001); on Minneopa 0.5 took
+                               # 3199 evaluations against 4826 (DEM watershed) and 2778 against 4248
+                               # (HUC-10), every table within 0.4 mm of an eq_tol 1e-5 reference
+                               # (benchmark/minneopa/results.txt, section 94). Middle of the three gates.
                                #
                                # IT DOES NOT BOUND THE ERROR OF THE ANSWER. It is a PER-STEP LOCAL
                                # target; the path error accumulates over the steps taken and is much
