@@ -92,7 +92,13 @@ base = {m: run(f"{W}/{m}.yaml") for m in ("integrated", "separate")}
 
 for here, owner, keys in (("integrated", "separate", SEPARATE), ("separate", "integrated", INTEGRATED)):
     got = {k: added(here, k, v) for k, v in keys.items()}
-    bad = [k for k, (rc, out) in got.items() if rc == 0 or belongs(k, owner, here) not in out]
+    # A key inside a section the owner holds whole (INTEGRATED_SECTIONS) is refused by its SECTION's name: the
+    # schema walk names the section and does not descend into it (src/parameters.cpp, collect_unknown_keys).
+    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: separate file prints "'bvp' belongs
+    # to model: integrated", and this check failed for all four bvp keys (steady.* before the rename) until it took
+    # the section's name for them.
+    named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in INTEGRATED_SECTIONS and owner == "integrated" else k, owner, here)
+    bad = [k for k, (rc, out) in got.items() if rc == 0 or named(k) not in out]
     check(f"REFUSED (model: {here}, each setting of the {owner} model)", not bad,
           f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {', '.join(bad)}" if bad else ""))
 
