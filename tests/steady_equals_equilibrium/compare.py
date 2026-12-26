@@ -119,8 +119,13 @@ def emit(template, path, tokens, settings, drops=()):
         set_key(cfg, k, v.replace("@INPUTS@", tokens["INPUTS"]) if isinstance(v, str) else v)
     for k in drops:
         drop_key(cfg, k)
+    # The template's OPTIONAL markers (tests/config_identity.py) are comments, which a YAML round trip drops: they are
+    # carried over by hand. routing: off is written bare, as a config states it (a quoted 'off' is compared as the
+    # string with the run's resolved false).
+    optional = "".join(l + "\n" for l in txt.splitlines() if l.startswith("# OPTIONAL:") or l.startswith("#   ("))
+    body = yaml.safe_dump(cfg, sort_keys=False).replace("routing: 'off'", "routing: off")
     with open(path, "w") as f:
-        yaml.safe_dump(cfg, f, sort_keys=False)
+        f.write(optional + body)
 
 
 def run(cmd, log):
@@ -177,7 +182,10 @@ def one(a, inputs, c, lv, L):
     drops_eq, drops_st = [], []
     if not c["lakes"]:
         common["surface_water.routing"] = "off"
-        drops_eq.append("surface_water.coupling")
+        # What a run with no lakes resolves its coupling to (one pass; the tolerance as stated), stated so that the
+        # config declares everything its run resolves to (tests/lib.sh, DECLARED).
+        common["surface_water.coupling.iterations"] = 1
+        drops_st.append("surface_water.coupling")
     # THE TIME RUN
     eq_settings = dict(common)
     eq_settings.update({"run.equilibrium_stop.tol": L["eq"], "solver.convergence.water_volume_tol": L["wvt"]})
