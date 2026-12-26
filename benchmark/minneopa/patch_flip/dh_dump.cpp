@@ -12,8 +12,8 @@
 //
 // OUTPUT, in <outdir>:
 //   cells.tsv  one line a listed cell: c x y z(bits) exit_kind exit_level(bits) label final_label leaves_by
-//   deps.tsv   one line a depression: d pit_cell out_cell out_elev(bits) parent odep geolink lchild rchild ocean_parent
-//              cell_count dep_vol spill_leaves_by
+//   deps.tsv   one line a depression: d pit_cell pit_elev(bits) out_cell out_elev(bits) parent odep geolink lchild rchild
+//              ocean_parent cell_count dep_vol spill_leaves_by
 // Labels are written as signed 64-bit numbers, so that NO_VALUE reads -1 from either build (int32 2147483647 and uint32
 // 4294967295 both become -1).
 //
@@ -111,11 +111,11 @@ int main(int argc, char** argv) {
   }
   std::fclose(f);
   f = std::fopen((outdir + "/deps.tsv").c_str(), "w");
-  std::fprintf(f, "d\tpit_cell\tout_cell\tout_elev\tparent\todep\tgeolink\tlchild\trchild\tocean_parent\tcell_count\tdep_vol\t"
+  std::fprintf(f, "d\tpit_cell\tpit_elev\tout_cell\tout_elev\tparent\todep\tgeolink\tlchild\trchild\tocean_parent\tcell_count\tdep_vol\t"
                   "spill_leaves_by\n");
   for (std::size_t d = 0; d < h.deps.size(); d++) {
     const auto& D = h.deps[d];
-    std::fprintf(f, "%zu\t%lld\t%lld\t%08x\t%lld\t%lld\t%lld\t%lld\t%lld\t%d\t%u\t%.17g\t%d\n", d, lab(D.pit_cell), lab(D.out_cell),
+    std::fprintf(f, "%zu\t%lld\t%08x\t%lld\t%08x\t%lld\t%lld\t%lld\t%lld\t%lld\t%d\t%u\t%.17g\t%d\n", d, lab(D.pit_cell), bits(D.pit_elev), lab(D.out_cell),
                  bits(D.out_elev), lab(D.parent), lab(D.odep), lab(D.geolink), lab(D.lchild), lab(D.rchild), D.ocean_parent ? 1 : 0,
                  static_cast<unsigned>(D.cell_count), D.dep_vol, static_cast<int>(h.spill_leaves_by[d]));
   }
