@@ -232,3 +232,54 @@ Shared with other agents' branches: `src/WTM.cpp` (dispatch and a lake-level fun
 `src/transient_groundwater.cpp` gains functions and changes none of the transient ones.
 
 No test's answer can move: the steady run is a new run type, and no existing path reads anything it adds.
+
+## 9. What was measured (2026-12-26, Agate; numbers pasted from the job logs named)
+
+THE CLOSED FORMS (tests/steady_analytic; jobs 11253907, 11255166): parabola within 4.9e-10 m, the discrete obstacle
+problem (seepage face, 9 of 21 cells at the ground) within 1.1e-10 m, two parabolas to a held lake within 2.3e-10 m
+and that lake's exchange within 1.4e-9 of the closed form, by Anderson, Picard and Newton alike. With the cap at the
+ground taken out (job 11252621) the seepage arm fails by 1.372 m and the others pass.
+
+MINNEOPA, THE DEM WATERSHED (inputs_3600_dem_outlet_1m, 8 hierarchy ranks pinned, make_config.sh's config; jobs
+11252631, 11255167; tolerance_share 1e-3; walls on shared nodes, load 25 to 92):
+
+    lakes    solver     result                       iterations  evaluations  solve wall
+    ground   anderson   converged                    474         475          58.5 s
+    ground   newton     converged                    12          13           3.0 s
+    ground   picard     DIVERGED_LINEAR_SOLVE        8           9            38.4 s
+    spill    anderson   converged                    328         329          24.7 s
+    spill    newton     converged                    10          11           3.5 s
+    spill    picard     DIVERGED_LINEAR_SOLVE        9           10           37.2 s
+    full     anderson   converged                    282         283          1.2 s
+    full     newton     converged                    10          11           1.3 s
+    full     picard     DIVERGED_LINEAR_SOLVE        18          19           42.1 s
+
+Newton from saturation needed no continuation here: the line search was enough. Picard with a full step blew up
+(its last iterate's largest imbalance 7.6e4, 2.7e2 and 9.4e1 m/yr), as the Python prototype's Picard left about
+12,000 deep cells oscillating by up to 38 m; the model's Newton and Anderson converge those cells. The guard (cells
+with no conducting face) held 4 cells at the converged answers.
+
+AS A START (equilibrium runs, the same config, each settled by the third 50-yr report):
+
+    start                 evaluations   against saturation (3144)   settled table vs saturation's
+    full, Anderson        2031          0.646                       max 2.7e-04 m, no cell over 1 mm
+    full, Newton          2059          0.655                       max 2.6e-04 m
+    spill, Anderson       2728          0.868                       max 4.2e-04 m
+    spill, Newton         2708          0.861                       max 4.8e-04 m
+    ground, Anderson      2587          0.823                       max 6.4e-04 m
+    ground, Newton        2756          0.877                       max 7.0e-04 m
+    (Python prototype, same config: poisson_spill 2161, full 2503)
+
+Every start still took its steps the same way (each step length three times, then doubled from the first step of 60
+days), and every run stopped at the third report; the start shortens the first report only. On tests/steady_start's
+110-m fixture (324 land cells) the starts cut 1342 evaluations to 770 (spill) and 181 (ground).
+
+IS IT THE MODEL'S EQUILIBRIUM FOR THOSE LAKES? (jobs 11253908, 11254842, 11255308; Newton, tolerance_share 1e-6.)
+Given the saturated start's settled lakes, the steady answer against that settled table, at the cells not held:
+  the cells with water above their ground held: 27,336 of 294,652 over 1 mm, max 0.375 m, every one LOWER;
+  with the cells at a lake's own level held too (the hold rule became `at or above`): 17,003 over 1 mm;
+  with every cell at or above its ground held (121,015): median 2.3e-07 m, 16,608 of 290,841 over 1 mm (5.7 %),
+  2,016 over 1 cm, max 0.343 m, all lower, in 85 patches within 30 cells of a lake, the settled depth there about 1 m.
+The settled run is settled there (last report's change, median 2.2e-08 m). So the time-stepping model has a source of
+water near its lakes that these steady equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the steady
+cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
