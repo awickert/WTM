@@ -190,13 +190,13 @@ for a in ARMS:
               f"|difference| / sent {rel:.1e}; fault lines {len(faults)} (tol {LINK_TOL:g}, and none)")
     for x in faults:
         print(f"{P} links {a} FAULT: {x[:300]}")
-    walks = next((re.search(r"ran out of their event guard: (\d+)", x) for x in L if "ran out of their event guard" in x), None)
+    calls = next((re.search(r"ran out of their event guard: (\d+)", x) for x in L if "ran out of their event guard" in x), None)
     below = next((x for x in L if x.startswith("cells below every neighbor")), None)
     clamp = next((x for x in L if "CLAMPED at solver.time_step.dt_min" in x), None)
     cap = next((x for x in L if x.startswith("coupling passes:") and "reached the cap" in x), None)
     c = counts(a)
-    ok = walks is not None and int(walks.group(1)) == 0 and not below and not clamp and not cap
-    print(f"{P} faults {a} {verdict(ok)}: walks out of their guard {walks.group(1) if walks else 'NO LINE'}; "
+    ok = calls is not None and int(calls.group(1)) == 0 and not below and not clamp and not cap
+    print(f"{P} faults {a} {verdict(ok)}: calls out of their guard {calls.group(1) if calls else 'NO LINE'}; "
           f"cells below every neighbor: {below[30:200] if below else 'none said'}; steps clamped at the floor: {clamp[:80] if clamp else 'none said'}; "
           f"steps accepted at the pass cap: {cap[17:120] if cap else 'none said'}; steps rejected {c['rejected']} (information)")
     holes = [x for x in L if x.startswith("WARNING step") and "under the head of every neighbor" in x]
@@ -335,7 +335,7 @@ for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "eq_n4_tol1_dt17280
     bins = (f"below 1: {int((f < 1).sum())}, 1: {int((f == 1).sum())}, between 1 and 1.5: {int(((f > 1) & (f < 1.5)).sum())}, "
             f"1.5: {int((f == 1.5).sum())}")
     print(f"{T} steps {a}: {len(acc)} accepted DTTRACE lines (the passes a step ends on); est / tol largest {ratio.max():.3e}, median {np.median(ratio):.3e}; "
-          f"eint / tol (the part that may reject) largest {ri.max():.3e}, median {np.median(ri):.3e}; ecpl / tol (the walk's part, which may only "
+          f"eint / tol (the part that may reject) largest {ri.max():.3e}, median {np.median(ri):.3e}; ecpl / tol (the extended FSM's part, which may only "
           f"withhold growth) largest {rc.max():.3e}, median {np.median(rc):.3e}, above 1 at {int((rc > 1).sum())}; the factor: {bins}; "
           f"dt first {dts[0]:.4f} yr, largest {max(dts):.2f} yr; DTCOST its_step (first 40) {its[:40]}")
     St = [kv(x) for x in lines(a) if x.startswith("STEPTIME")]

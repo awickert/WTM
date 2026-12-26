@@ -7,8 +7,8 @@
 #SBATCH --time=1:00:00
 #
 # PER-LAKE CLOCKS ON THE DEM WATERSHED'S UNITS (2026-12-26, the chain floor, option a). Section 90's one-rank run of the
-# DEM watershed (list_n1_r1.yaml) on the lake-clocks build (branch lake-clocks, dbaafa7f), once with the walk by turns
-# (WTM_WALK_TURNS set) and once with per-lake clocks, pinned; each unit's UNITWORK seconds both ways give the ratio
+# DEM watershed (list_n1_r1.yaml) on the lake-clocks build (branch lake-clocks, dbaafa7f), once with the extended FSM by turns
+# (WTM_WALK_TURNS set: that branch's switch, kept as it is there) and once with per-lake clocks, pinned; each unit's UNITWORK seconds both ways give the ratio
 # clocks / turns unit by unit (chain_options.py --clocks reads the two outputs).
 #     sbatch --export=ALL,TREE=<lake-clocks build>,S90=<section 90 run folder>,RUNS=<folder> agate_chain_clocks.sbatch
 set -uo pipefail

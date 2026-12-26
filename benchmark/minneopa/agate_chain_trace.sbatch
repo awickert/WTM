@@ -9,7 +9,7 @@
 # THE CHAIN OF OVERFLOW IN THE EXTENDED FSM, TRACED (2026-12-26, item 3 of the pre-timing list: the chain floor).
 # Section 90's runs again (its configs and owner maps: the DEM watershed on hierarchy ranks, saturated start to
 # equilibrium), ranks pinned (srun --cpu-bind=cores, as section 92), on a tree with trial_chain_trace.patch applied
-# (not in the model): with WTM_CHAINTRACE=<dir> every rank writes the moments of every evaluation and walk on the
+# (not in the model): with WTM_CHAINTRACE=<dir> every rank writes the moments of every evaluation and call of the extended FSM on the
 # node's one steady clock (ChainTrace in the patch); chain_trace.py reads them. Arms, in this order:
 #   plain_n16     the patched binary, no trace (what the trace costs, and a repeat of section 92's ipb_n16)
 #   trace_n16     the same with the trace

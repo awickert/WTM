@@ -79,7 +79,7 @@ def main():
     r, name, grid, c = best
     print(f"{mask.split('/')[-1]}: {M} by {N} cells, {int(land.sum())} of them land; {size} ranks as {m} columns by {n} rows of rectangles; {name} "
           f"(correlation of land cells with seconds {r:.4f})")
-    print(f"the pass over the cells, {owners} run of {out.split('/')[-1]}: seconds summed over the walks, by rank")
+    print(f"the pass over the cells, {owners} run of {out.split('/')[-1]}: seconds summed over the evaluations, by rank")
     print("rank  land cells  share of the land  seconds  seconds per million land cells")
     for k in range(size):
         print(f"{k:4d}  {c[k]:10d}  {100 * c[k] / c.sum():16.2f}%  {s[k]:7.3f}  {1e6 * s[k] / max(c[k], 1):10.3f}")
