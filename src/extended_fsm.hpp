@@ -968,25 +968,29 @@ struct LakeShedding {
     if (!held_) throw std::logic_error("LakeShedding::release: the writes are not held");
     Released out;
     out.wrote = held_wrote_;
-    above_.clear();
+    below_.clear();
     for (std::size_t q = 0; q < held_places_.size(); q++) {
       const std::size_t i = held_places_[q];
       held_mark_[i - n_] = 0;
       if (sum_[i] == held_was_[q]) continue;                 // written and written back
       out.changed++;
-      if (i > 1) above_.push_back(i >> 1);
+      if (i > 1) below_.push_back(i >> 1);
     }
     held_places_.clear(); held_was_.clear();
-    // each sum of two to make again, the largest place first: both its parts (2i, 2i + 1) are final by then
-    std::make_heap(above_.begin(), above_.end());
-    while (!above_.empty()) {
-      std::pop_heap(above_.begin(), above_.end());
-      const std::size_t i = above_.back(); above_.pop_back();
-      while (!above_.empty() && above_.front() == i) { std::pop_heap(above_.begin(), above_.end()); above_.pop_back(); }
+    // Each sum of two to make again, made once, the largest place first: both its parts (2i, 2i + 1) are final by
+    // then. Two lists, each largest first: the sums just above the changed cells (below_), and those above a sum that
+    // changed (above_, which stays in that order because it is filled in that order); the larger head is made next.
+    std::sort(below_.begin(), below_.end(), std::greater<std::size_t>());
+    above_.clear();
+    std::size_t b = 0, a = 0, last = 0;
+    while (b < below_.size() || a < above_.size()) {
+      const std::size_t i = (a < above_.size() && (b >= below_.size() || above_[a] > below_[b])) ? above_[a++] : below_[b++];
+      if (i == last) continue;                               // (already made)
+      last = i;
       const double both = sum_[2 * i] + sum_[2 * i + 1];
       if (sum_[i] == both) continue;                         // unchanged: the sum above it needs nothing from it
       sum_[i] = both;
-      if (i > 1) { above_.push_back(i >> 1); std::push_heap(above_.begin(), above_.end()); }
+      if (i > 1 && (above_.empty() || above_.back() != (i >> 1))) above_.push_back(i >> 1);
     }
     held_ = false;
     return out;
@@ -1084,7 +1088,7 @@ struct LakeShedding {
   // the writes held (hold, release): the places written, each once, with what they held at hold(); the sums to make again
   bool                              held_ = false, held_wrote_ = false;
   std::vector<char>                 held_mark_;              // per place in the order
-  std::vector<std::size_t>          held_places_, above_;
+  std::vector<std::size_t>          held_places_, below_, above_;
   std::vector<double>               held_was_;
 };
 
