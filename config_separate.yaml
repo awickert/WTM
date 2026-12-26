@@ -174,7 +174,14 @@ evaporation:
                                # `curve`: the smooth quintic, flat at both ends, that was the only shape
                                # before. The two differ by up to a tenth of the land rate, so water tables
                                # that stand below ground differ between them.
-                               # tapers.surface_transition: true needs `curve`, stated.
+                               # tapers.surface_transition: true needs `curve`, stated: that taper puts the
+                               # rate and its slope into the solver at every trial table, and the line's
+                               # corners would be kinks there. (The integrated model follows each cell's
+                               # path exactly and needs no slope, so it takes the line always.)
+                               # WHAT IS FADED differs: tapers.depth_extinction fades only the deficit, the
+                               # ET beyond precipitation (Andy's rule of July 2026, issue #4, 896ab5cb), as
+                               # model: integrated does since 2026-12-26; et_iterated's ET_eff fades ALL of
+                               # ET (ET_input * A), unchanged.
   tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
                                # the keys above (et_sigmoid.* for the first, extinction_depth for the
                                # second). With both tapers off AND et_iterated off the model is stiffest
