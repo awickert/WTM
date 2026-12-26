@@ -25,7 +25,9 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
 LAKES (model: integrated with its lakes, the extended FSM):
   svbowl   svdeep's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water evaporation 1.5 m/yr and
            land evaporation 0.1 m/yr: the lake settles below its sill, at the level its budget sets.
-  svspill  the same bowl with no evaporation: the lake fills to its sill and spills.
+  svspill  the same bowl with no evaporation: the lake fills to its sill and spills. Its west rim is a column of
+           cells whose ground is the sill level.
+  svspilltilt  svspill on a plane tilted 0.013 m a row to the north: one sill cell at the full lake's level.
   svflat   a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake stands on
            the shelf at no depth ("a lake at a flat at its own level").
   svtwo    two bowls of different depth on one plane, open-water evaporation 1.0 m/yr: two lakes.
@@ -113,6 +115,11 @@ z, j, i = plane(NYL, NXL, 0.2, base=10.0)
 zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
 write("svbowl", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
 write("svspill", zb, coast_west(NYL, NXL))
+# THE SAME SPILLING BOWL ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it): no two
+# neighbors stand level, so only the one sill cell has the ground at the full lake's level. On svspill the bowl's
+# west rim is a column of cells all at the sill's level.
+zt_, jt_, it_ = plane(NYL, NXL, 0.2, rise_north=0.013, base=10.0)
+write("svspilltilt", zt_ - bowl(jt_, it_, (7, 15), 5.0, 6.0), coast_west(NYL, NXL))
 # THE SHELF: every cell of the bowl's rim ring (between radius 3.5 and 5) that lies below the sill is raised to the
 # sill exactly, so that the full lake stands on a flat at its own level.
 r = np.hypot(j - 7, i - 15)
@@ -128,5 +135,5 @@ write("svtwo", zt, coast_west(NYL, NXL), evap=0.1, owe=1.0)
 zll2, jl2, il2 = plane(LLY, LLX, 0.5, rise_north=4.0)
 zllb = zll2 - bowl(jl2, il2, (20, 6), 4.0, 30.0)
 write("svllake", zllb, mll, cpd=20.0, south=60.0, ksat=2e-3, evap=0.1, owe=1.5)
-print("wrote", OUT, "-- svdeep svseep svet svhet svll svout svbowl svspill svflat svtwo svllake")
+print("wrote", OUT, "-- svdeep svseep svet svhet svll svout svbowl svspill svspilltilt svflat svtwo svllake")
 print(f"svflat: sill {sill:.6f} m, {int(shelf.sum())} shelf cells")
