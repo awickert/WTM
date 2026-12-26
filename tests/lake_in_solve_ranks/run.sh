@@ -278,7 +278,9 @@ for a in arms:
     rt_ = reports(a)
     if len(rt_) != len(S): stored_apart = float("inf"); break
     for k, d in enumerate(rt_):
-        model = d["stored_solve_land"] + d["stored_log_ocean"] + d["handoff"]
+        # The land alone on both sides (wtm::in_the_books, src/across.hpp). Until 2026-12-26 the run log's stored volume
+        # was summed over every place of the raster, and this side added the sea's part (stored_log_ocean) to match.
+        model = d["stored_solve_land"] + d["handoff"]
         stored_apart = max(stored_apart, abs(S[k] - model) / abs(R[k] - (R[k - 1] if k else 0.0)))
 check("STORED (every arm, every report: the run log's stored volume is the solve's water and the water owed to it)",
       stored_apart < stt, f"largest |stored_volume - (solve + owed)| / the report's recharge {stored_apart:.1e} (tol STORED_TOL={stt})")
