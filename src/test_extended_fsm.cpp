@@ -1124,6 +1124,51 @@ TEST_CASE("lake network: a lake that gives to a flat ground reads its rate once 
   }
 }
 
+TEST_CASE("lake network: a lake giving to a flat on the line ramp: the shared flat clock arrives where planning every cell again does, and writes only the next arrival") {
+  // THE SHARED FLAT CLOCK (2026-12-26, wtm::LakeSheetClock). The flat of the case above, on the line ramp (the model's),
+  // with four kinds of cell: at their surface and gaining, below it and gaining, below it and losing (the lake makes up
+  // what they lack), and below the extinction depth (they rise to it on a straight line and then on the ramp). The
+  // lake covers what the losing cells lack, so the clock carries the cells with room: a sharing out moves two common
+  // numbers and writes the next arrival, and plans no cell. What it promises:
+  //   (1) the answer is the frozen extended FSM's, which plans every cell again at every sharing out, to rounding
+  //       (calls_held_beside: every call, LakeNear; the cells, the lakes, the counts);
+  //   (2) a sharing out writes the shedding of the cells that arrive next, not of every cell: the cells' shedding
+  //       changes a few times an arrival (planned again, it changed for every cell with room at every arrival).
+  Sharp sharp;
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  const long         rounding0 = b.n.rounding_calls;
+  const std::size_t   flat = 40;
+  std::vector<double> za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {1.0, 2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.inflow[w.a[0]] = 3.0;                                // the pit: its lake rises to the flat
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      const double      n = static_cast<double>(1 + i);
+      switch (i % 4) {
+        case 0: w.stored0[c] = 0.0; w.inflow[c] = 0.5; break;              // at its surface, gaining: it sheds
+        case 1: w.stored0[c] = -0.02 * n; w.inflow[c] = 0.2; break;        // room, gaining
+        case 2: w.stored0[c] = -0.015 * n; w.inflow[c] = 0.05; break;      // room, losing (the land rate is 0.1)
+        default: w.stored0[c] = storedVolume(-DEXT, POR) - 0.01 * n; w.inflow[c] = 0.3; break;   // below the extinction depth
+      }
+    }
+    wtm::ExtendedFsmTiming seen;
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+    CAPTURE(tau);
+    std::fprintf(stderr, "SHEET CLOCK tau %.1f: %ld starts, %ld sharings by the clock, %ld declined; %ld cells' shedding changed, %ld arrivals (%zu cells)\n",
+                 tau, seen.sheet_starts, seen.sheet_steps, seen.sheet_declined, seen.shed_writes, seen.shed_arrivals, w.net.z.size());
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(seen.sheet_starts > 0);                          // guards: the clock carried the ground,
+    CHECK(r.sheet_steps > 0);
+    CHECK(seen.shed_arrivals >= static_cast<long>(flat / 8));   // and cells with room arrived one after another
+    CHECK(seen.shed_writes < static_cast<long>(6 * flat));      // (2)
+  }
+  CHECK(b.n.rounding_calls > rounding0);                   // (1): the calls were held, to rounding
+}
+
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
   // AN IDENTITY (wtm::ExtendedFsmCheck). The extended FSM keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
