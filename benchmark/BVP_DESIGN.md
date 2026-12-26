@@ -304,3 +304,33 @@ those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equat
 +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
 holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
 water. Whether that mechanism is Minneopa's is not measured.
+
+LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on svspill is the
+TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's answer with the north half of the rim
+column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m below min(A, 0)) settle up to 0.162 m
+apart, all at the rim, with the lake at its sill.
+
+THE SWEEP (job 11330012; svspill's bowl with land evaporation E and no open-water evaporation; precipitation 0.3
+m/yr; the lake level read at the bowl's center, the sill 12.0 m; the spread the largest |h - h_A| over the land of
+B, C, D; the last two columns the largest difference in water, time run against BVP, at the tight level):
+
+| land ET (m/yr) | lake level (m) | four-start spread (m) | wet arm (m water) | spill and full arms (m water) |
+|---|---|---|---|---|
+| 0    | 12.000000000 | 1.616424e-01 | 2.278e-01 | 3.295e-01 |
+| 0.01 | 12.000000000 | 1.571376e-01 | 1.823e-01 | 3.839e-01 |
+| 0.02 | 12.000000000 | 1.553985e-01 | 1.300e-01 | 4.362e-01 |
+| 0.05 | 11.938960947 | 4.674687e-09 | 3.368e-11 | 5.874e-01 |
+| 0.1  | 11.095734118 | 2.205834e-09 | 3.821e-11 | 9.043e-01 |
+
+At 0.4 and 0.6 m/yr (job 11329768) the lake dries: no wet cell; spreads 2.076342e-08 and 2.546943e-08 m.
+
+THE CORRECTION. The four-start agreement with land evaporation 0.1 m/yr (4.8e-09 m, job 11269040) was measured on
+build b7f3234f, before the deficit ramp (01406f6a), when the ramp gated all of the land rate. Under the rule on master
+a land rate below the precipitation is met at any depth (wtm::land_rate), so evaporation does not cure the
+non-uniqueness: it removes it ONLY BY LOWERING THE LAKE OFF ITS SILL. While the lake spills (0 to 0.02 m/yr) the
+starts still differ by 0.155 to 0.162 m.
+
+IN THE SUITE: svspill carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); svspill_noet is the bowl
+without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim column sits at
+its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
+when a spilling lake's rim cells sit at its level.

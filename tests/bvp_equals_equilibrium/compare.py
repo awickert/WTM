@@ -85,9 +85,12 @@ CASES = [
     # out; raster:atground and full hold those cells.
     dict(name="bowl_wet",       region="svbowl",  lakes=True, bvp_lakes="raster:wet"),
     dict(name="bowl_atground",  region="svbowl",  lakes=True, bvp_lakes="raster:atground"),
+    # svspill (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe a
+    # level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
     dict(name="spill_wet",      region="svspill", lakes=True, bvp_lakes="raster:wet"),
-    dict(name="spill_spill",    region="svspill", lakes=True, bvp_lakes="spill"),
-    dict(name="spill_full",     region="svspill", lakes=True, bvp_lakes="full"),
+    # THE OPEN QUESTION (make_inputs.py, svspill_noet): the spilling lake with its rim column at its level
+    dict(name="spill_noet_spill", region="svspill_noet", lakes=True, bvp_lakes="spill"),
+    dict(name="spill_noet_full",  region="svspill_noet", lakes=True, bvp_lakes="full"),
     dict(name="spilltilt_atground", region="svspilltilt", lakes=True, bvp_lakes="raster:atground"),
     dict(name="spilltilt_spill", region="svspilltilt", lakes=True, bvp_lakes="spill"),
     dict(name="flat_atground",  region="svflat",  lakes=True, bvp_lakes="raster:atground"),
