@@ -41,7 +41,7 @@
 #   one cell's area for every cell          latlon 1.928e-02 m, latlon_lake_wet 2.635e-02 m, deep 5.627e-06 m
 #
 # THE LAKE CASES THAT DO NOT AGREE are carried as expected failures (XFAIL, with the gap measured each run), never
-# loosened: each is a finding about the two models. The suite FAILS the day one of them agrees (XPASS), so that it is
+# loosened: each carries its measured reason. The suite FAILS the day one of them agrees (XPASS), so that it is
 # promoted to an assertion. EXPECT below lists them with the reason.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -60,20 +60,21 @@ GAP_TOL="$GAP_TOL" BOOK_TOL="$BOOK_TOL" python3 - "$WORK/sse.txt" "$LADDER" <<'P
 import os, sys
 gap_tol, book_tol = float(os.environ["GAP_TOL"]), float(os.environ["BOOK_TOL"])
 ladder = sys.argv[2] == "1"
-# EXPECT: the cases measured to DISAGREE, with why. Filled from the measurements (the report on branch steady-vs-time).
-# All three on svspill, whose bowl's spill side is a column of cells with the ground exactly at the full lake's level
-# (12.000 m). The time run leaves those cells 0.52 to 1.64 m BELOW their ground and feeds them: the BVP equation
-# evaluated at its settled table is out by +5.0 to +7.1 m/yr there and nowhere else (Agate job 11258885). Given the
-# wet cells, the BVP run leaves them free (its table LOWER); given spill or full it holds them AT the lake's level
-# (HIGHER, by what the time run's table lies below the ground). Build of fork-master ee8103ec (job 11269139): in water
-# 2.278e-01 m (wet) and 3.295e-01 m (spill, full), in head 9.112e-01 and 1.303e+00 m; on the build of 68cdbce1,
-# before the vendored depression hierarchy, the head gaps were 1.277 and 0.948 m. The same bowl on a tilted plane,
-# one sill cell at the lake's level, agrees to 6.4e-12 m of water (spilltilt_*). The gaps are the same at all three
-# levels of the ladder: a plateau, not noise.
+# EXPECT: the cases measured to DISAGREE, with why.
+# HISTORY. svspill was the bowl with no evaporation, which fills to its sill and spills; its spill side is a column of
+# cells with the ground exactly at the full lake's level (12.000 m). There all three svspill cases failed (in water
+# 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139, reproduced on fork-master 01406f6a, job 11330012), and
+# the cause was the time model, not the BVP: its equilibrium there is not unique, four starts settling up to 0.162 m
+# apart at the rim (job 11330012; 0.163 m, job 11269040).
+# NOW svspill has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
+# 11.096 m, 0.9 m below its sill, four starts agree to 2.2e-09 m, and spill_wet agrees to 3.821e-11 m (job 11330012).
+# spill and full still fail, for a DIFFERENT reason: they tell the BVP the lake spills, and it does not. They hold
+# the lake at the sill, 12.0 m, against the time run's 11.096 m: 9.043e-01 m of water (head 3.122e+00 m). That is two
+# answers to two different problems, not a disagreement between the models. The spilling lake's spill and full arms
+# are tested on svspilltilt (spilltilt_spill) and svflat (flat_full), which agree.
 EXPECT = {
-    "spill_wet":   "the time model feeds rim cells at the lake's level that stand below the ground; BVP lower",
-    "spill_spill": "the same rim cells: the BVP holds them at the lake's level; BVP higher",
-    "spill_full":  "the same rim cells: the BVP holds them at the lake's level; BVP higher",
+    "spill_spill": "the lake settles 0.9 m below its sill (land ET); spill holds it at the sill: two problems",
+    "spill_full":  "the lake settles 0.9 m below its sill (land ET); full holds it at the sill: two problems",
 }
 rows = {}
 for line in open(sys.argv[1]):

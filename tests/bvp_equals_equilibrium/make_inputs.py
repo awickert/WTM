@@ -28,9 +28,16 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
 LAKES (model: integrated with its lakes, the extended FSM):
   svbowl   svdeep's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water evaporation 1.5 m/yr and
            land evaporation 0.1 m/yr: the lake settles below its sill, at the level its budget sets.
-  svspill  the same bowl with no evaporation: the lake fills to its sill and spills. Its west rim is a column of
-           cells whose ground is the sill level.
-  svspilltilt  svspill on a plane tilted 0.013 m a row to the north: one sill cell at the full lake's level.
+  svspill  the same bowl with land evaporation 0.1 m/yr and no open-water evaporation. Its west rim is a column of
+           cells whose ground is the sill level (12.0 m). Without evaporation the lake fills to that sill and spills,
+           and there the time model's equilibrium is NOT UNIQUE: four starts settled up to 0.16 m apart, all at the
+           rim (Agate jobs 11269040, 0.163 m; 11330012, 0.162 m). With the land evaporation (Andy approved it, 2026-12-26) the lake
+           settles at 11.096 m, 0.9 m below its sill, and four starts agree to 2.2e-09 m (job 11330012). Under the
+           rule on master the land rate is met from the rain at any depth while it is below P (wtm::land_rate), so
+           what removes the ambiguity is the lake leaving its sill, not a depth dependence: at 0.01 and 0.02 m/yr the
+           lake still spills and the starts still differ by 0.157 and 0.155 m (job 11330012).
+  svspilltilt  the bowl of svspill with NO evaporation, on a plane tilted 0.013 m a row to the north: the lake spills,
+           and one sill cell stands at the full lake's level.
   svflat   a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake stands on
            the shelf at no depth ("a lake at a flat at its own level").
   svtwo    two bowls of different depth on one plane, open-water evaporation 1.0 m/yr: two lakes.
@@ -119,10 +126,10 @@ NYL, NXL = 15, 30
 z, j, i = plane(NYL, NXL, 0.2, base=10.0)
 zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
 write("svbowl", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
-write("svspill", zb, coast_west(NYL, NXL))
-# THE SAME SPILLING BOWL ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it): no two
-# neighbors stand level, so only the one sill cell has the ground at the full lake's level. On svspill the bowl's
-# west rim is a column of cells all at the sill's level.
+write("svspill", zb, coast_west(NYL, NXL), evap=0.1)   # land evaporation: see svspill in the docstring
+# THE SAME BOWL, SPILLING, ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it), with no
+# evaporation: no two neighbors stand level, so only the one sill cell has the ground at the full lake's level. On
+# svspill the bowl's west rim is a column of cells all at the sill's level.
 zt_, jt_, it_ = plane(NYL, NXL, 0.2, rise_north=0.013, base=10.0)
 write("svspilltilt", zt_ - bowl(jt_, it_, (7, 15), 5.0, 6.0), coast_west(NYL, NXL))
 # THE SHELF: every cell of the bowl's rim ring (between radius 3.5 and 5) that lies below the sill is raised to the
