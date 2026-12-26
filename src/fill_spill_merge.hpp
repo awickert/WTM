@@ -844,7 +844,7 @@ static void MoveWaterInDepHier(
     // depression won't have extra water here any more. Any excess passed to the
     // parent will be dealt with it as we backtrack up the DH.
 
-    OverflowInto(current_depression, -1, this_dep.parent, deps, jump_table, 0, params, arp);
+    OverflowInto(current_depression, NO_VALUE, this_dep.parent, deps, jump_table, 0, params, arp);   // NO_VALUE: no depression it came from
 
     assert(fp_eq(this_dep.water_vol, 0) || fp_le(this_dep.water_vol, this_dep.wtd_vol));
 
@@ -1218,7 +1218,7 @@ static dh_label_t OverflowInto(
       arp.total_loss_to_ocean += extra_water;
 
     return jump_table[root] =
-               OverflowInto(jump_table.at(root), -1, stop_node, deps, jump_table, extra_water, params, arp);
+               OverflowInto(jump_table.at(root), NO_VALUE, stop_node, deps, jump_table, extra_water, params, arp);
   }
 
   // Okay, so there's extra water and we can't fit it into this depression
