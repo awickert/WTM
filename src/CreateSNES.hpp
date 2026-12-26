@@ -417,6 +417,10 @@ struct AppCtx {
   // and for the booking exactly as tr_exfil_stage1 is. nullptr unless the key is on.
   Vec  evap_path_vec   = nullptr;
   Vec  tr_evap_stage1  = nullptr;
+  // ...and the unmet ET beside it (wtm::EvapPath::unmet: the land rate the depth ramp turned off), made by the same
+  // evaluation from the same path, parked for the booking the same way. Not water: the books report it, in no balance.
+  Vec  unmet_path_vec  = nullptr;
+  Vec  tr_unmet_stage1 = nullptr;
   // model: integrated: each cell's own stage-1 inflow (lake_q_vec) at the accepted Y_gamma, parked for stage 2:
   // what a cell a lake answers for carries over (trbdf2::lake_stage2_carried). nullptr unless the lakes are on.
   Vec  tr_lake_q_stage1 = nullptr;
@@ -427,7 +431,7 @@ struct AppCtx {
   // ...and how the water each cell sheds leaves the model, to the sea or over a catchment boundary (rank 0; with the lakes)
   const std::vector<wtm::ExitKind>* leaves_by = nullptr;
   Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
-       lake_shed_vec = nullptr;
+       lake_shed_vec = nullptr, lake_unmet_vec = nullptr;
   // What the lake cells evaporated and shed (lake_evap_vec, lake_shed_vec, and the lake cells of evap_path_vec and
   // exfiltration_vec) is made once a solve, by the finish (transient_groundwater.cpp, finish_lake_fields), not at every
   // evaluation (2026-12-26). An evaluation leaves them to it, and a reader asks before it reads (wtm::LeftToFinish).
@@ -443,7 +447,7 @@ struct AppCtx {
   // the rank that has the cell); refilled with it.
   Vec  over_boundary_vec = nullptr;
   // each network cell's own path through the stage (wtm::lake_cell_own_path), computed where the cell lives
-  Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr;
+  Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr, lake_own_unmet_vec = nullptr;
   long lakes_version = 0, lake_member_version = -1;
   // model: integrated with a runoff split: the rate (m/s) at which water runs off each cell without
   // entering its ground, on rank 0 for the extended FSM; empty when there is no split. Constant

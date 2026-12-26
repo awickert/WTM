@@ -333,6 +333,9 @@ struct Lake {
 
 struct ExtendedFsmResult {
   std::vector<double> stored_end, evaporated, shed;   // per grid cell; NaN / 0 / 0 for a cell in no node
+  // UNMET ET per grid cell (m; 0 for a cell in no node; 2026-12-26): the land rate the depth ramp turned off while the
+  // cell was below ground (EvapPath::unmet), made beside `evaporated` on the same pieces. Not water: in no balance.
+  std::vector<double> unmet;
   std::vector<Lake>   lakes;                          // the lakes standing at the end of the stage
   std::vector<int>    lake;                           // per grid cell: the NAME of the lake it is under at the end, -1 if none
   long events = 0, merges = 0, splits = 0, spills = 0, stays = 0;
@@ -431,8 +434,8 @@ struct ExtendedFsmTiming {
 //                    of the stage from that moment (`feed`, from `arrives`); a cell that never gets there sheds
 //                    nothing, never
 inline double lake_cell_surface(const double porosity) { return storedVolume(0.0, porosity); }
-struct LakeCellPlan { double S, E; };
-inline LakeCellPlan lake_cell_plan(const EvapPath& p, const double surf) { return {std::min(p.stored_end, surf), p.evaporated}; }
+struct LakeCellPlan { double S, E, U; };   // U: its unmet ET on the way (EvapPath::unmet)
+inline LakeCellPlan lake_cell_plan(const EvapPath& p, const double surf) { return {std::min(p.stored_end, surf), p.evaporated, p.unmet}; }
 struct LakeCellSheds { double feed, arrives; };
 inline LakeCellSheds lake_cell_sheds(const EvapPath& p, const double surf, const double area, const double dur, const double base_t) {
   const double sheds = area * std::max(0.0, p.stored_end - surf);
@@ -456,6 +459,7 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
   const std::vector<double>* stored_end = nullptr;
   const std::vector<double>* evaporated = nullptr;
   const std::vector<double>* at_surface = nullptr;
+  const std::vector<double>* unmet      = nullptr;   // its unmet ET (EvapPath::unmet); not given: not-a-number in the answer
 };
 
 // A CELL'S PLAN THROUGH THE REST OF THE STAGE, from where it stands (2026-12-25, lifted out of the extended FSM's plan):
@@ -463,27 +467,31 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
 // it at its surface (pin). At the start of the extended FSM, on its own, its path is its own path, which the model may
 // have brought in (`own`). One definition: the extended FSM's plan of any cell at any moment, and the start of every
 // cell (lake_cell_start).
-struct LakeCellPlanned { double plan_S, plan_E, feed, arrives; };
+struct LakeCellPlanned { double plan_S, plan_E, feed, arrives, plan_U; };   // plan_U: the plan's unmet ET (EvapPath::unmet)
 template <class Ramp>
 inline LakeCellPlanned lake_cell_plan_of(const ExtendedFsm& net, const std::size_t c, const double stored0, const double inflow,
                                          const LakeOwnPaths* own, const double tau, Ramp&& ramp, const double surf, const double S,
                                          const double give, const double base_t, const bool pin, const double t) {
   const double never = std::numeric_limits<double>::infinity();
   const double dur   = tau - base_t;
-  if (dur <= 0.0) return {S, 0.0, 0.0, never};
-  if (pin) return {surf, net.land[c] * dur, 0.0, never};
+  if (dur <= 0.0) return {S, 0.0, 0.0, never, 0.0};
+  if (pin) return {surf, net.land[c] * dur, 0.0, never, 0.0};   // held at its surface: nothing is turned off
   const bool     given = own && give == 0.0 && base_t == 0.0 && t == 0.0 && S == std::min(stored0, surf);
-  const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c]}
+  const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c],
+                                          own->unmet ? (*own->unmet)[c] : std::numeric_limits<double>::quiet_NaN()}
                                : evaporation_path(S, inflow + give, dur, net.open[c], net.land[c], net.precip[c], net.porosity[c], false, ramp);
   const LakeCellPlan  pl = lake_cell_plan(p, surf);
   const LakeCellSheds sh = lake_cell_sheds(p, surf, net.area[c], dur, base_t);
-  return {pl.S, pl.E, sh.feed, sh.arrives};
+  return {pl.S, pl.E, sh.feed, sh.arrives, pl.U};
 }
 // What a cell that is neither under its lake nor held by it ends the stage with: where its plan takes it, and what
 // it evaporated before its plan and on it. A cell no lake reaches has evaporated nothing before its plan, which is
 // its own path: this is then its OWN ANSWER, the answer of every cell a call never makes.
-struct LakeCellAnswer { double stored_end, evaporated; };
-inline LakeCellAnswer lake_cell_dry_answer(const double plan_S, const double E, const double plan_E) { return {plan_S, E + plan_E}; }
+// `unmet`: its unmet ET, as `evaporated` (U before its plan, plan_U on it).
+struct LakeCellAnswer { double stored_end, evaporated, unmet; };
+inline LakeCellAnswer lake_cell_dry_answer(const double plan_S, const double E, const double plan_E, const double U, const double plan_U) {
+  return {plan_S, E + plan_E, U + plan_U};
+}
 // `direct` (optional; per grid cell, a depth per unit of the stage's time): water that falls on a
 // cell and RUNS OFF without entering its ground (the model's runoff split). It reaches the cell's
 // lake at once and at a constant rate, whether the cell is dry ground or under the lake, and it is
@@ -1176,13 +1184,16 @@ struct LakeRulesDue {
 //   surf      its stored water when full to its surface (lake_cell_surface)
 //   S         its stored water now, at most surf (what stands above it is its lake's), as of base_t
 //   E         what it has evaporated since the start of the stage, up to base_t
+//   U         its unmet ET since the start of the stage, up to base_t (EvapPath::unmet): made beside E at every
+//             place E is added to, from the same piece; nothing on a piece at or above its surface
 //   base_t    the moment it was last brought up to date
-//   plan_S    where its plan takes it by the end of the stage, and plan_E what it evaporates on the way
+//   plan_S    where its plan takes it by the end of the stage, and plan_E what it evaporates on the way (plan_U: its
+//             unmet ET on the way)
 //   give      what its lake gives it (a rate per unit area), beside its own inflow
 //   wet       under its lake's water; held: on the ground its lake's level stays on; pin: held at its surface
 //             by what its lake makes up (as land)
 struct LakeCellState {
-  double surf, S, E, base_t, plan_S, plan_E, give;
+  double surf, S, E, base_t, plan_S, plan_E, give, U, plan_U;
   char   wet, held, pin;
 };
 // WHAT A CELL OF THE GROUND AT A LAKE'S LEVEL LACKS (m per time): what it loses at the land rate beyond its
@@ -1369,7 +1380,7 @@ inline LakeCellState lake_cell_start(const ExtendedFsm& net, const std::size_t c
                                      const LakeOwnPaths* own, const double tau, Ramp&& ramp, const double surf, LakeCellPlanned& planned) {
   const double S0 = std::min(stored0, surf);
   planned = lake_cell_plan_of(net, c, stored0, inflow, own, tau, ramp, surf, S0, 0.0, 0.0, false, 0.0);
-  return LakeCellState{surf, S0, 0.0, 0.0, planned.plan_S, planned.plan_E, 0.0, 0, 0, 0};
+  return LakeCellState{surf, S0, 0.0, 0.0, planned.plan_S, planned.plan_E, 0.0, 0.0, planned.plan_U, 0, 0, 0};
 }
 // A CELL AS A CALL MAKES IT: its start, or, under the standing water a call took up from the call before
 // (LakeStandingMemo::standing), as the first phase of that call left it: full to its surface, under water, and
@@ -1391,7 +1402,8 @@ inline bool lake_same_bits(const std::vector<double>& a, const std::vector<doubl
 // Two states of a cell the same to the last bit.
 inline bool lake_same_state(const LakeCellState& a, const LakeCellState& b) {
   return lake_same_bits(a.surf, b.surf) && lake_same_bits(a.S, b.S) && lake_same_bits(a.E, b.E) && lake_same_bits(a.base_t, b.base_t) &&
-         lake_same_bits(a.plan_S, b.plan_S) && lake_same_bits(a.plan_E, b.plan_E) && lake_same_bits(a.give, b.give) && a.wet == b.wet &&
+         lake_same_bits(a.plan_S, b.plan_S) && lake_same_bits(a.plan_E, b.plan_E) && lake_same_bits(a.give, b.give) &&
+         lake_same_bits(a.U, b.U) && lake_same_bits(a.plan_U, b.plan_U) && a.wet == b.wet &&
          a.held == b.held && a.pin == b.pin;
 }
 // THE CELLS A CALL HAS MADE (2026-12-25, the margin version). A cell's state is made in ONE place, open(), the
@@ -1423,7 +1435,7 @@ class LakeCells {
   void spoil(const std::size_t ncell) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     st_.resize(ncell); stamp_.resize(ncell, 0);
-    for (LakeCellState& s : st_) s = LakeCellState{nan, nan, nan, nan, nan, nan, nan, 2, 2, 2};
+    for (LakeCellState& s : st_) s = LakeCellState{nan, nan, nan, nan, nan, nan, nan, nan, nan, 2, 2, 2};
   }
   void spoil() { spoil(st_.size()); }
 
@@ -1465,7 +1477,9 @@ struct LakeEndPending {
 // network): its cells under water from the kept times (each cell lies in the grounds of exactly one lake that stands),
 // and the cells it made that are not under water from their states. Every other cell's answer is its own (lake_hand).
 // It finishes once: then `on` is false and a second call does nothing (and says so: false).
-inline bool lake_end_finish(const ExtendedFsm& net, LakeCells& cells, LakeEndPending& end, std::vector<double>& evaporated, std::vector<double>& shed) {
+// `unmet` (optional): the cells' unmet ET beside `evaporated`; a cell under water turns nothing off while it is under.
+inline bool lake_end_finish(const ExtendedFsm& net, LakeCells& cells, LakeEndPending& end, std::vector<double>& evaporated, std::vector<double>& shed,
+                            std::vector<double>* unmet = nullptr) {
   if (!end.on) return false;
   for (const LakeEndPending::Lake& L : end.lakes) {
     const LakeNode& nd = net.nodes[static_cast<std::size_t>(L.k)];
@@ -1475,15 +1489,19 @@ inline bool lake_end_finish(const ExtendedFsm& net, LakeCells& cells, LakeEndPen
       if (time_under > 0.0)
         for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) cells.made(cl[q])->E += lake_over_rate(net, L.k, cl[q]) * time_under;
     }
-    for (std::size_t q = 0; q < L.wet_end; q++) { evaporated[cl[q]] = cells.made(cl[q])->E; shed[cl[q]] = L.share; }
+    for (std::size_t q = 0; q < L.wet_end; q++) {
+      evaporated[cl[q]] = cells.made(cl[q])->E; shed[cl[q]] = L.share;
+      if (unmet) (*unmet)[cl[q]] = cells.made(cl[q])->U;
+    }
   }
   for (const std::size_t c : cells.opened()) {
     const LakeCellState& cs = *cells.made(c);
     if (cs.wet) continue;                                    // (its lake's, above)
-    const LakeCellAnswer a = cs.held ? LakeCellAnswer{cs.S, cs.E} : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E);
+    const LakeCellAnswer a = cs.held ? LakeCellAnswer{cs.S, cs.E, cs.U} : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E, cs.U, cs.plan_U);
     double shed_c = 0.0;
     for (const auto& s : end.sent_off_dry) if (s.first == c) shed_c += s.second;   // (a lake's first cell is not under water when nothing of it is: cells have area)
     evaporated[c] = a.evaporated; shed[c] = shed_c;
+    if (unmet) (*unmet)[c] = a.unmet;
   }
   end.on = false;
   return true;
@@ -1516,6 +1534,7 @@ struct ExtendedFsmSpace {
   LakeShedding        shed;
   std::vector<double> ground_in, under_water, under_since;        // per ground of every node
   std::vector<double> stored_end, evaporated, shed_out;           // the result's, between two calls
+  std::vector<double> unmet;                                      // (and its unmet ET)
   std::vector<int>    lake;
   // THE END'S FINISH, LEFT TO THE CALLER (2026-12-26; LakeEndPending). With `defer_end` set, a call answers for its
   // cells' stored water and lakes, and leaves what the cells a lake reached evaporated and shed to the finish, which
@@ -1525,6 +1544,7 @@ struct ExtendedFsmSpace {
   LakeEndPending      end;
   void take_back(ExtendedFsmResult& r) {
     stored_end = std::move(r.stored_end); evaporated = std::move(r.evaporated); shed_out = std::move(r.shed); lake = std::move(r.lake);
+    unmet = std::move(r.unmet);
   }
   void spoil() {
     const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -1540,7 +1560,7 @@ struct ExtendedFsmSpace {
     std::size_t       grounds = 0;
     for (const LakeNode& nd : net.nodes) grounds += nd.ground_start.empty() ? 0 : nd.ground_start.size() - 1;
     cells.spoil(n);
-    for (std::vector<double>* v : {&stored_end, &evaporated, &shed_out}) v->assign(n, nan);
+    for (std::vector<double>* v : {&stored_end, &evaporated, &shed_out, &unmet}) v->assign(n, nan);
     lake.assign(n, -7);
     ground_in.assign(grounds, nan); under_since.assign(grounds, nan); under_water.assign(grounds + net.nodes.size(), nan);
     shed.spoil(net.shed_slots, n);
@@ -1687,7 +1707,8 @@ struct LakeHanded {
 template <class Ramp>
 inline void lake_hand(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                       const LakeOwnPaths* own, const std::vector<double>* direct, const bool together, const bool far, LakeStandingMemo* memo,
-                      ExtendedFsmTiming* timing, ExtendedFsmSpace& sp, LakeHanded& handed, std::vector<double>& own_end, std::vector<double>& own_evap) {
+                      ExtendedFsmTiming* timing, ExtendedFsmSpace& sp, LakeHanded& handed, std::vector<double>& own_end, std::vector<double>& own_evap,
+                      std::vector<double>& own_unmet) {
   const auto        t0    = std::chrono::steady_clock::now();
   const std::size_t ncell = net.z.size();
   const std::size_t nn    = net.nodes.size();
@@ -1714,8 +1735,8 @@ inline void lake_hand(const ExtendedFsm& net, const std::vector<double>& stored0
         LakeCellPlanned planned;
         (void)lake_cell_made(net, c, stored0[c], inflow[c], own, tau, ramp, surf_last, standing, planned);
         sp.shed.set(c, together ? 0 : static_cast<std::size_t>(net.unit_of[net.leaf_of[c]]), planned.feed, planned.arrives, 0.0);
-        const LakeCellAnswer mine = lake_cell_dry_answer(planned.plan_S, 0.0, planned.plan_E);
-        own_end[c] = mine.stored_end; own_evap[c] = mine.evaporated;
+        const LakeCellAnswer mine = lake_cell_dry_answer(planned.plan_S, 0.0, planned.plan_E, 0.0, planned.plan_U);
+        own_end[c] = mine.stored_end; own_evap[c] = mine.evaporated; own_unmet[c] = mine.unmet;
         in_g += net.area[c] * inflow[c];
         if (direct) handed.direct[k] += net.area[c] * (*direct)[c];
       }
@@ -1988,6 +2009,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     const LakeCellPlanned pl = lake_cell_plan_of(net, c, stored0[c], inflow[c], own, tau, ramp, cs.surf, cs.S, cs.give, cs.base_t, cs.pin != 0, t);
     cs.plan_S = pl.plan_S;
     cs.plan_E = pl.plan_E;
+    cs.plan_U = pl.plan_U;
     shed_set(c, pl.feed, pl.arrives);
   };
   // THE LAKE'S RATE: its cells under water take their inflow less open-water evaporation, its dry
@@ -2126,7 +2148,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       cs.S = cs.surf;
     } else if (dur > 0.0 && cs.pin) {
       cs.S = cs.surf;
-      cs.E += net.land[c] * dur;
+      cs.E += net.land[c] * dur;                             // (held at its surface: no unmet ET)
     } else if (dur > 0.0 && shed.arrives(c) <= t) {
       // THE PLAN ALREADY HOLDS THIS CHANGEOVER: the cell reached its surface at its arrival and has
       // stood there since, shedding its feed (which its lake has had) and evaporating as land. It
@@ -2135,11 +2157,13 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       // on the spot (12 of 2955 calls on Corsica at 10-yr steps).
       cs.S = cs.surf;
       cs.E += cs.plan_E - net.land[c] * (tau - t);
+      cs.U += cs.plan_U;                                     // all of the plan's unmet ET came before its arrival
     } else if (dur > 0.0) {
       const EvapPath p = own_path(c, cs.S, inflow[c] + cs.give, dur);
       run[k].W += net.area[c] * std::max(0.0, p.stored_end - cs.surf) - shed.feed(c) * std::max(0.0, t - std::max(shed.arrives(c), cs.base_t));
       cs.S = std::min(p.stored_end, cs.surf);
       cs.E += p.evaporated;
+      cs.U += p.unmet;
     }
     if (tell)
       std::printf("EFSMHELD node=%d regime=%d mg=%zu gs=%zu W=%.12e cell=%zu t=%.12e base_t=%.12e dur=%.12e tau=%.12e area=%.9e inflow=%.12e land=%.12e "
@@ -2175,7 +2199,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       LakeSheetClock::Cell& e = sc.cells[at];
       LakeCellState&        cs = open(e.c);
       reach(e.c);
-      cs.E += sc.water_in(e) + e.x0;                         // what reached it, less what it stored (to its surface)
+      const double   ev = sc.water_in(e) + e.x0;             // what reached it, less what it stored (to its surface)
+      cs.E += ev;
+      cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;           // below its surface since the clock started (EvapPath::unmet)
       cs.S = cs.surf; cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
       plan(e.c);
       e.c = static_cast<std::size_t>(-1);                    // (done)
@@ -2185,7 +2211,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       reach(e.c);
       LakeCellState& cs = open(e.c);
       const double   x  = std::min(0.0, sc.x_now(e));
-      cs.E += sc.water_in(e) - (x - e.x0);                   // what reached it, less what it stored
+      const double   ev = sc.water_in(e) - (x - e.x0);       // what reached it, less what it stored
+      cs.E += ev;
+      cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;           // below its surface since the clock started (EvapPath::unmet)
       cs.S = std::min(sc.surf + x, cs.surf);
       cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
       plan(e.c);
@@ -2303,7 +2331,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     reach(e.c);
     LakeCellState& cs = open(e.c);
     const double   x  = pays ? std::min(0.0, sc.x_now(e)) : 0.0;
-    cs.E += sc.water_in(e) - (x - e.x0);                     // what reached it, less what it stored
+    const double   ev = sc.water_in(e) - (x - e.x0);         // what reached it, less what it stored
+    cs.E += ev;
+    cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;             // below its surface since the clock started (EvapPath::unmet)
     if (pays) run[k].W -= e.area * (-x);
     cs.S = cs.surf; cs.base_t = t;
     if (inflow[e.c] < net.land[e.c]) { cs.pin = 1; cs.give = e.lacks; }
@@ -4237,7 +4267,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     const LakeCellState& cs = *cells.made(c);
     if (cs.wet) continue;                                    // (its lake's, above)
     if (cs.held) reach(c);
-    res.cells.push_back({c, cs.held ? cs.S : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E).stored_end, -1});
+    res.cells.push_back({c, cs.held ? cs.S : lake_cell_dry_answer(cs.plan_S, cs.E, cs.plan_E, cs.U, cs.plan_U).stored_end, -1});
   }
   // (every cell of a lake's first grounds is made by now; a cell under the standing water taken up that is still
   // not made is under water outside them)
@@ -4270,18 +4300,20 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   ExtendedFsmSpace& sp = space ? *space : space_of_this_call;
   ExtendedFsmResult res;
   res.stored_end = std::move(sp.stored_end); res.evaporated = std::move(sp.evaporated); res.shed = std::move(sp.shed_out); res.lake = std::move(sp.lake);
+  res.unmet = std::move(sp.unmet);
   res.stored_end.assign(ncell, std::numeric_limits<double>::quiet_NaN());   // a cell in no leaf: NaN, 0, 0, -1
   res.evaporated.assign(ncell, 0.0);
+  res.unmet.assign(ncell, 0.0);
   res.shed.assign(ncell, 0.0);
   res.lake.assign(ncell, -1);
   LakeHanded handed;
-  lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
+  lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated, res.unmet);
   LakeAnswer a = extended_fsm_events(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
   for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.lake[e.cell] = e.lake; }
   // What the cells a lake reached evaporated and shed: made now, or left to the caller's finish (defer_end). The
   // instruments below print every cell's evaporation and shedding, so with one of them on the call finishes now (the
   // caller's finish then has nothing left to do, and the numbers are the same).
-  if (!sp.defer_end || lake_ledger_trace_on() || lake_split_trace_on()) lake_end_finish(net, sp.cells, sp.end, res.evaporated, res.shed);
+  if (!sp.defer_end || lake_ledger_trace_on() || lake_split_trace_on()) lake_end_finish(net, sp.cells, sp.end, res.evaporated, res.shed, &res.unmet);
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
   res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix; res.sheet_steps = a.sheet_steps;
@@ -4734,7 +4766,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
 // solve, before anything reads them, on the state the last call left. With the identity check on, held against that
 // call's answer as it finished at once, to the last bit (`finishes`, `finish_differ`). True if it finished now.
 inline bool extended_fsm_finish(const ExtendedFsm& net, ExtendedFsmSpace& sp) {
-  if (!lake_end_finish(net, sp.cells, sp.end, sp.evaporated, sp.shed_out)) return false;
+  if (!lake_end_finish(net, sp.cells, sp.end, sp.evaporated, sp.shed_out, &sp.unmet)) return false;
   ExtendedFsmBeside& B = extended_fsm_beside();
   if (!B.on) return true;
   const auto want = B.finish_want.find(&sp);

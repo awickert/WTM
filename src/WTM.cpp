@@ -467,6 +467,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // Column 31: the surface water that left over a catchment boundary; total_loss_to_ocean is what went
               // to the sea (ArrayPack::total_loss_over_boundary, total_shed_over_boundary). APPENDED.
               "total_loss_over_boundary "
+              // Column 32: the UNMET ET, the potential evaporation the extinction depth turned off below ground
+              // (ArrayPack::total_unmet_et; model: integrated). Not water and in no balance. APPENDED.
+              "total_unmet_et "
            << std::endl;
   textfile.close();
 }
@@ -4803,12 +4806,15 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.evap_path_vec);
+  VecDestroy(&user_context.unmet_path_vec);
   if (user_context.extended_fsm_parts) user_context.extended_fsm_parts->clear();   // its scatter, before PETSc is finalized
   for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                  &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec, &user_context.over_boundary_vec,
-                 &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})
+                 &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec,
+                 &user_context.lake_unmet_vec, &user_context.lake_own_unmet_vec})
     VecDestroy(v);
   VecDestroy(&user_context.tr_evap_stage1);
+  VecDestroy(&user_context.tr_unmet_stage1);
   VecDestroy(&user_context.tr_lake_q_stage1);
   VecDestroy(&user_context.tr_fwork);
   VecDestroy(&user_context.pass_guess_stage1);

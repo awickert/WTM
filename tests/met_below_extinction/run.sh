@@ -23,6 +23,14 @@
 #            (2) the run log's total_evap_removed, divided by the land's area and the run's length; (3) yes: the books
 #            sum the path's own evaporation, and every cell's rate is its met part. With the raw P it is 0.4 / 0.25 =
 #            1.6 times that.
+#   UNMET  : the land's unmet ET over the run is L - (1 - r) P per unit of land area and time, to 1e-9 of it (2026-12-26).
+#            (1) each cell's unmet ET along its path (EvapPath::unmet: the land rate the ramp turned off, made on the
+#            path's own pieces), booked beside the evaporation; (2) the run log's total_unmet_et, divided as MET's;
+#            (3) yes. With the raw P it is 0. ADDS: MET's and UNMET's totals together are L, to 1e-9: met + unmet is the
+#            land rate below ground. L is the raster's float32 value, 0.4000000059604645: read as 0.4, UNMET is off by
+#            4.0e-08 (job 11330549), forty times the tolerance.
+#            BITES (2026-12-26, job 11330549, a throwaway tree): the residual writing each cell's unmet ET from its end
+#            state with the raw P, not from the path: UNMET 0.000000000000 m/yr against 0.15, ADDS 0.25 against 0.4.
 #   STILL  : the stored water of every land cell not next to the ocean is what it started with, to 1e-6 m: what
 #            reaches the ground is exactly what evaporates. (1) the stored water; (2) the snapshot, as stored water
 #            (tests/wtm_volume.py); (3) yes. With the raw P each such cell loses 0.15 m of water a year, 1.5 m over
@@ -79,6 +87,14 @@ want = min(FIX.L, (1.0 - FIX.R) * FIX.P)
 rate = E / (float(area[land].sum()) * TOTAL_YR)
 check("MET (the land evaporates (1 - r) P below the extinction depth)", abs(rate / want - 1.0) < 1e-9,
       f"{rate:.12f} m/yr against (1 - r) P = {want:.12f} (raw P would give {min(FIX.L, FIX.P):.3f}); off by {abs(rate / want - 1.0):.1e} (tol 1e-9)")
+U = log.last("total_unmet_et")
+L32 = float(np.float32(FIX.L))   # the land rate as the raster holds it (float32: 0.4000000059604645), which the model reads
+unmet_rate, unmet_want = U / (float(area[land].sum()) * TOTAL_YR), L32 - want
+check("UNMET (the land's unmet ET is L - (1 - r) P below the extinction depth)", abs(unmet_rate / unmet_want - 1.0) < 1e-9,
+      f"{unmet_rate:.12f} m/yr against L - (1 - r) P = {unmet_want:.12f} (raw P would give {FIX.L - min(FIX.L, FIX.P):.3f}); "
+      f"off by {abs(unmet_rate / unmet_want - 1.0):.1e} (tol 1e-9)")
+check("ADDS (met + unmet is the land rate)", abs((E + U) / (float(area[land].sum()) * TOTAL_YR) / L32 - 1.0) < 1e-9,
+      f"total_evap_removed + total_unmet_et = {(E + U) / (float(area[land].sum()) * TOTAL_YR):.12f} m/yr against L = {L32:.12f}")
 with rasterio.open("inputs/flat_porosity.tif") as s:
     poro = s.read(1).astype(np.float64)
 moved = float(VOL.volume_diff(w, np.full_like(w, FIX.START_WTD), poro, taper=True)[inner].max())
