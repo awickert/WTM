@@ -85,6 +85,12 @@
 #     back by WTM_BITE_BASELINE): BASELINE fails, apart -6.254e+03 m3 (fixed, 1 rank then 4, cut) and -4.982e-01 m3
 #     (adaptive); BOOKS fails, -6.254e+03 m3. Job 11077792. The binary before the fix (8f4af4e9): BASELINE and CHECKED
 #     fail (no baseline line, no RESTARTCHECK), BOOKS fails (-6.254e+03, -4.945e-01 m3). Job 11077791.
+#   2026-12-26, nothing in transit: the build of checks-zero ab971fd1 passes BASELINE and BOOKS (job 11266541: water
+#     in transit printed 0 against 0; 0 at the split). With 1e-3 m3 put in transit at every pass (WTM_BITE_TRANSIT in
+#     a throwaway build, couple_from_the_solve), BASELINE fails (in transit 0.001 against 0.001: the identity holds,
+#     the zero does not) and BOOKS fails (in transit at 45 of 45 reports of 9 runs), though the books' bound does not
+#     see it (apart 1.7e-14 to 4.4e-14 of the report's recharge). CHECKED fails too (RESTARTCHECK MISMATCH: the
+#     integrated model's check rebuilds a transit of 0). Job 11266544.
 #
 # Usage:  tests/lake_in_solve_restart/run.sh [path/to/wtm.x]
 set -uo pipefail
