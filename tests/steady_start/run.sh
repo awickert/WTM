@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A STEADY ANSWER AS THE START OF AN EQUILIBRIUM RUN (run.type: steady; benchmark/STEADY_RUN_DESIGN.md).
 #
-# The fixture is tests/lake_in_solve's (two basins, a saddle, a channel over the sill to the ocean). Three equilibrium
+# The fixture is tests/lake_in_solve's landscape (two basins, a saddle, a channel over the sill to the ocean) on cells of
+# about 110 m (make_inputs.py says why not on lake_in_solve's own 11-km cells). Three equilibrium
 # runs, the model's defaults but a tight equilibrium stop (config_eq.yaml), each to the same stop:
 #   sat     from a saturated table
 #   spill   from the steady answer with every lake full to its own sill (steady.lakes: spill)
@@ -23,8 +24,8 @@ cd "$(dirname "$0")"
 . ../lib.sh
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
-[[ -f ../lake_in_solve/inputs/twobasin_t0_topography.tif ]] || python3 ../lake_in_solve/make_inputs.py > /dev/null
-INP=$(readlink -f ../lake_in_solve/inputs)
+[[ -f inputs/twobasin1k_t0_topography.tif ]] || python3 make_inputs.py > /dev/null
+INP=$(readlink -f inputs)
 make_work ststart
 export OMP_NUM_THREADS=1
 SAME_TOL="${SAME_TOL:-1e-2}"
@@ -44,13 +45,14 @@ for lakes in spill ground; do
   start=$(ls "$WORK"/steady_${lakes}_0*.tif | tail -1)
   emit config_eq.yaml "eq_$lakes" "$start"; run "eq_$lakes"
 done
-python3 - "$WORK" "$INP/twobasin_t0_mask.tif" "$SAME_TOL" <<'PY' || fail=1
+python3 - "$WORK" "$INP/twobasin1k_t0_mask.tif" "$SAME_TOL" <<'PY' || fail=1
 import glob, re, sys
 import numpy as np, rasterio
 work, mask_path, tol = sys.argv[1], sys.argv[2], float(sys.argv[3])
 land = rasterio.open(mask_path).read(1) > 0
 def evals(stem):
-    m = re.findall(r"residual evaluations: (\d+) made", open(f"{work}/{stem}.log", errors="replace").read())
+    txt = open(f"{work}/{stem}.log", errors="replace").read()
+    m = re.findall(r"residual evaluations: (\d+) made", txt) or re.findall(r"^steady: \S+ after \d+ iterations, (\d+) residual evaluations", txt, re.M)
     return int(m[-1]) if m else None
 def table(stem):
     f = sorted(glob.glob(f"{work}/{stem}_0*.tif"))

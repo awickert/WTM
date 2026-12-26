@@ -33,7 +33,7 @@ evaporation:
   extinction_depth: 8   # default
 io:
   source: '@INPUTS@'
-  region: 'twobasin'
+  region: 'twobasin1k'
   time_start: 't0'
   time_end: 't0'
 output:

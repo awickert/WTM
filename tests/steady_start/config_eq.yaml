@@ -1,6 +1,9 @@
 # tests/steady_start -- THE EQUILIBRIUM RUN, from a saturated table or from a steady answer (@START@).
 # The model's defaults for an equilibrium run, written out, except where a line says otherwise.
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @START@.
+# OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
+#   (left out as in tests/saturated_start: a config that STATES mode: adaptive must also state dt_min, and the
+#   default equilibrium run states neither)
 
 model: integrated
 run:
@@ -42,6 +45,7 @@ solver:
     storativity_surface: 0.01   # default
   time_step:
     dt: 5184000   # 60 days with grow 2: the recommended equilibrium path (config_integrated.yaml, solver.time_step)
+    error_tol: 0.5   # default on an equilibrium run
     grow: 2
     shrink: 0.25   # default
     max_retries: 15   # default
@@ -60,7 +64,7 @@ evaporation:
   extinction_depth: 8   # default
 io:
   source: '@INPUTS@'
-  region: 'twobasin'
+  region: 'twobasin1k'
   time_start: 't0'
   time_end: 't0'
 output:
