@@ -9,7 +9,7 @@
 # The checks of the handed-on series that are not timing (results.txt, section 45), in a worktree of their own
 # (ROOT, default ~/models/WTM-series-check, so that no other job's build is touched; BUILD_HPC.md): build; the
 # lake unit cases; the bites of the two identity cases (bites_series.py; BITES=0 leaves them out); then the
-# walk of the build BEFORE (plain moments: the header of ~/models/WTM-chain) run beside the present one on one
+# extended FSM of the build BEFORE (plain moments: the header of ~/models/WTM-chain) run beside the present one on one
 # rank (old_walk_beside.py, read by dual_read.py) on the two-step Minneopa run and on Red Lakes, 20 yr. The run
 # setups are those of the plain moments' check (section 43c, job 11006487).
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-series-check,OUT=$HOME/models/WTM-data/minneopa/runs_series benchmark/minneopa/agate_series_check.sbatch
@@ -32,7 +32,7 @@ if [ "$BITES" = 1 ]; then
   git -C "$ROOT" status --short --untracked-files=no | grep -v " common/" | sed 's/^/CHECK status after the bites: /'
   git -C "$ROOT" diff --stat -- src | sed 's/^/CHECK diff after the bites: /'
 fi
-# the old walk beside the new, one rank
+# the older extended FSM beside the new, one rank
 cp "$ROOT/src/transient_groundwater.cpp" "$ROOT/transient_groundwater.cpp.keep"
 mkdir -p "$ROOT/dual_old"
 python3 "$ROOT/benchmark/minneopa/old_walk_beside.py" "$ROOT/src/transient_groundwater.cpp" "$OLD" "$ROOT/dual_old"

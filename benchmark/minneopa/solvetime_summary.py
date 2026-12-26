@@ -5,8 +5,8 @@ Reads the SOLVETIME, RANKTIME and STEPTIME lines of a run made with output.trace
 and prints, for each run: whether the parts add up to what they split, on every rank; and each part for the
 mean rank, for the busiest rank and for rank 0, in seconds over the run.
 
-THE BUSIEST RANK is the one whose walk of its own lake units took longest (RANKTIME walk), as in results.txt,
-section 18. Rank 0 is shown beside it because rank 0 alone works on the whole fields between solves.
+THE BUSIEST RANK is the one whose extended FSM on its own lake units took longest (RANKTIME walk), as in
+results.txt, section 18. Rank 0 is shown beside it because rank 0 alone works on the whole fields between solves.
 Three parts of a SOLVETIME line are differences the model made (run_rest, between_steps, solver), so the sums
 over them are exact by construction; the sums marked CHECK below compare readings of different clocks.
 --brief: the checks, then the mean and the busiest rank in a few lines each, with RANKTIME's parts of resid.

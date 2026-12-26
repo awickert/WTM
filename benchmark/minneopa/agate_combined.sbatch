@@ -7,8 +7,8 @@
 #SBATCH --time=2:00:00
 #
 # MINNEOPA CREEK AT 30 m ON A LIST OF ITS OWN CELLS: WHAT THE DAY'S CHANGES DO TOGETHER, on one node, against the build
-# before them. OLD: a tree at 2025acdd (the walk level by level, FillSpillMerge in the coupling). NEW: a tree with the lake
-# walk as a pipe (section 87), with FillSpillMerge in its coupling (dev.fill_spill_merge true, the default) and without it
+# before them. OLD: a tree at 2025acdd (the extended FSM level by level, FillSpillMerge in the coupling). NEW: a tree
+# with the extended FSM as a pipe (section 87), with FillSpillMerge in its coupling (dev.fill_spill_merge true, the default) and without it
 # (false, section 86). The same owner maps for all, made by NEW's partition tool. Section 79's config, rule on, saturated
 # start to equilibrium. At 64 and then 16 ranks, in the order old, new_with, new_without, new_with, old; the final water
 # tables of each arm are compared with old's on land.

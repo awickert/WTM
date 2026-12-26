@@ -7,7 +7,7 @@
 #SBATCH --time=2:00:00
 #SBATCH --output=exch-trace-%j.out
 #
-# WHAT THE EXCHANGE OF THE LAKE WALK WAITS FOR (results.txt, 46). ROOT is a worktree of its own whose source has
+# WHAT THE EXCHANGE OF THE EXTENDED FSM WAITS FOR (results.txt, 46). ROOT is a worktree of its own whose source has
 # benchmark/minneopa/trial_exchange_trace.patch applied (applied and built here if it is not); the run is the
 # Minneopa 30 m run to equilibrium of agate_chain_ab.sbatch, once for each of OWNERS, with WTM_EXCHTRACE set, and
 # exchange_trace.py then reads what the ranks wrote. A TRIAL: nothing of it is in the model.

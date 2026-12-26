@@ -4,7 +4,8 @@ benchmark/REGION_LAYOUT_PLAN.md; 2026-12-25). Outside the model: it reads files 
 
 WHAT IT MAKES. A rank's REGION is a whole metadepression (a tree of lake units joined by overflow whose last unit
 spills to the ocean or off the grid), a group of small ones, or a piece of a large one cut along the overflow tree.
-Every lake cell lies in the region of the rank that walks its unit, so the lake cells a rank walks are all its own.
+Every lake cell lies in the region of the rank that runs the extended FSM on its unit, so the lake cells a rank
+runs it on are all its own.
 
 THE INPUTS
   --network DIR   what benchmark/region_partition/hierarchy_export.x wrote: grid.txt, leaf.i32 (each land cell's
@@ -14,7 +15,7 @@ THE INPUTS
   --mask TIF      the land mask the run used (land where it is not 0 and has data).
   --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (EFSMUNIT and RANKTIME lines; UNITWORK in runs before 2026-12-26).
                   Each unit's lake work is then its own seconds over that run (EFSMUNIT seconds), plus the rest of
-                  the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
+                  the extended FSM (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
                   lake work is its number of cells, the weight ExtendedFsmParts::build gives a unit under `catchment`
                   (src/extended_fsm_parts.hpp:125). BOTH ARE PROPOSALS.
 
@@ -54,14 +55,14 @@ given by `cells` (the rank whose rectangle holds most of the unit's cells, src/e
 rectangles the DMDA's own ghost ring (land or not) is printed beside the land-only count.
 
 THE TIME OF AN EVALUATION (with --unitwork of a ONE-rank run). The per-rank residual time of a run on many ranks is
-mostly WAITING, in the lake exchange and in the scatters that take the walk's answers back (job 11190978, 64 ranks:
+mostly WAITING, in the lake exchange and in the scatters that take the extended FSM's answers back (job 11190978, 64 ranks:
 work of a rank 3 to 9 s, residual 9.4 to 19.0 s). So each owner map is also given a PATH line: when the latest rank is
-done with the residual, by evaluation_path, a model of the level-by-level walk fitted to that job's RANKTIME lines;
-the levels; the rank pairs on crossing links and on lake cells away from the rank that walks them; and the slowest
+done with the residual, by evaluation_path, a model of the extended FSM level by level, fitted to that job's RANKTIME lines;
+the levels; the rank pairs on crossing links and on lake cells away from the rank that runs the extended FSM on them; and the slowest
 rank's work at each level. --compare RUN_OUT OWNER_TIF prints, rank by rank, the model beside a run's RANKTIME parts.
-SINCE THE WALK IS A PIPE (fe03577f), the PATH line is evaluation_pipe's: each rank walks a unit as soon as what feeds
-it has been walked and the rank is free, taking of the units it can walk the one of highest --priority (`index`: the
-first in its rank's order, the walk of fe03577f; `seconds`, `lakes`, `cells`: the longest chain of that weight
+SINCE THE EXTENDED FSM IS A PIPE (fe03577f), the PATH line is evaluation_pipe's: each rank runs it on a unit as soon
+as it has run on what feeds the unit and the rank is free, taking of the units it can run on the one of highest
+--priority (`index`: the first in its rank's order, the extended FSM of fe03577f; `seconds`, `lakes`, `cells`: the longest chain of that weight
 downstream of the unit, HEFT's upward rank). It fits job 11197149's pipe runs at 64 ranks with correlation 0.985 and
 0.987 over ranks (latest rank done), and its time each rank waits for records with 0.994 (RANKTIME exchange).
 
@@ -553,7 +554,7 @@ def rectangle_owner(land, ranks, rule):
 # ----------------------------------------------------------------------------------------------------------------
 def describe(name, K, land, cell_owner, unit, unit_owner, lake_w, link_from, link_to, lake_cell, rect=None, chain_w=None):
     """Every number of the docstring for one owner map. cell_owner: the rank of every land cell (-1 elsewhere);
-    unit_owner: the rank that walks each unit."""
+    unit_owner: the rank that runs the extended FSM on each unit."""
     ny, nx = land.shape
     out = {"name": name, "K": K}
     own = cell_owner
@@ -745,7 +746,7 @@ def per_rank_table(d):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# the time of one evaluation, as the walk runs it (src/extended_fsm_parts.hpp exchange, src/transient_groundwater.cpp)
+# the time of one evaluation, as the extended FSM runs it (src/extended_fsm_parts.hpp exchange, src/transient_groundwater.cpp)
 # ----------------------------------------------------------------------------------------------------------------
 def unit_levels(unit_owner, link_from, link_to, nl):
     """Each unit's level as ExtendedFsmParts::build counts it (src/extended_fsm_parts.hpp:176-192): the most rank crossings on any
@@ -782,18 +783,18 @@ def lake_owner_by_cells(L, K, cell_owner):
 def evaluation_path(L, K, unit_owner, cell_owner):
     """WHEN EACH RANK IS DONE WITH ONE EVALUATION, in the seconds of the one-rank run (summed over its evaluations),
     from its parts (RANKTIME): a rank first passes over its cells (`cells`, by land cells) and brings the lake fields
-    in (`lake_in`, by the lake cells of the units it walks). Then it walks: first the part of the walk that is not
-    the units' own seconds (RANKTIME walk less the EFSMUNIT seconds, by lake cells), then, LEVEL BY LEVEL, its units
-    of that level (EFSMUNIT seconds); at level l it waits for every rank that sends to it at l to have walked that
-    level (exchange(), point to point). Then the answers go back (`lake_out`) by three scatters (from_local of the
-    target, the evaporation and the shed): in each, a rank that holds lake cells of a unit walked elsewhere waits
-    for the rank that walks it to have finished the scatter before, so a wait travels three ranks along such pairs.
+    in (`lake_in`, by the lake cells of the units it runs the extended FSM on). Then it runs the extended FSM: first
+    the part of it that is not the units' own seconds (RANKTIME walk less the EFSMUNIT seconds, by lake cells), then,
+    LEVEL BY LEVEL, its units of that level (EFSMUNIT seconds); at level l it waits for every rank that sends to it at
+    l to have run that level (exchange(), point to point). Then the answers go back (`lake_out`) by three scatters (from_local of the
+    target, the evaporation and the shed): in each, a rank that holds lake cells of a unit run elsewhere waits
+    for the rank that runs it to have finished the scatter before, so a wait travels three ranks along such pairs.
     Then the lake residuals (`lake_resid`).
-    FITTED, NOT READ FROM THE CODE: that the walk outside the units' seconds comes before the levels, and that the
+    FITTED, NOT READ FROM THE CODE: that the extended FSM outside the units' seconds comes before the levels, and that the
     scatter waits run three deep, are what fit the RANKTIME lines of the 64- and 16-rank runs of job 11190978
-    (correlation over ranks of the predicted against the measured end of the walk 0.997 and 0.989, of the end of
+    (correlation over ranks of the predicted against the measured end of the extended FSM 0.997 and 0.989, of the end of
     the scatters 0.998 and 0.994, each given the measured times before it); spreading that part over the units by
-    their cells put the end of the walk 46 % late at 64 ranks. The evaluations of a run are taken as alike (a sum
+    their cells put the end of the extended FSM 46 % late at 64 ranks. The evaluations of a run are taken as alike (a sum
     of maxima taken as the maximum of sums), and a message as taking no time. A MODEL, A PROPOSAL.
     Returns a dict of per-rank arrays: work (cells, lake_in, walk, lake_out, lake_resid), walk_end, done; and
     levels, the work at each level on its busiest rank."""
@@ -809,7 +810,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
     lake_out = o["lake_out"] * share_l
     lake_resid = o["lake_resid"] * share_l
     sec = L["chain_w"]                                       # the units' own seconds
-    before = np.bincount(uo, weights=L["lake_w"] - sec, minlength=K)   # the rest of the walk, by lake cells
+    before = np.bincount(uo, weights=L["lake_w"] - sec, minlength=K)   # the rest of the extended FSM, by lake cells
     lev = unit_levels(unit_owner, L["link_from"], L["link_to"], nl)
     nlev = int(lev.max()) + 1 if nl else 1
     w = np.zeros((K, nlev))
@@ -829,7 +830,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
         for s_, r_ in pairs.get(l, ()):
             t[r_] = max(t[r_], done[s_])
     walk_end = t
-    # the scatter back: a rank that holds lake cells of a unit walked elsewhere waits for that rank
+    # the scatter back: a rank that holds lake cells of a unit run elsewhere waits for that rank
     lc = L["lake_cell"]
     holder = cell_owner[lc]
     walker = uo[L["unit"][lc]]
@@ -851,7 +852,8 @@ def local_unit_order(L, unit_owner, lev):
     """Each unit's place in the order its rank's ExtendedFsm::units lists it (src/extended_fsm.hpp, build_units, with
     levels given, as ExtendedFsmParts::build makes a rank's network): the rank's units numbered by their first node, taken
     from a stack (the last ready first) in which a unit is ready when every unit of the rank that sends to it has been
-    taken, then stably sorted by level. The pipe's walk takes, of the units it can walk, the first in this order
+    taken, then stably sorted by level. The extended FSM as a pipe takes, of the units it can run on, the first in this
+    order
     (`index`, the scheduler before 2026-12-25). Returns place by unit (a rank's own numbering)."""
     nodes = L["nodes"]
     nl = L["nunits"]
@@ -923,7 +925,7 @@ PRIORITIES = ("index", "seconds", "lakes", "cells")
 
 
 def unit_priority(L, rule):
-    """By unit, larger first. `index`: none (the pipe's walk before 2026-12-25 takes the first in its rank's order);
+    """By unit, larger first. `index`: none (the extended FSM as a pipe before 2026-12-25 takes the first in its rank's order);
     otherwise the bottom level (bottom_level) by a unit's weight: `seconds` its own seconds in the one-rank run (the
     best the model can know), `lakes` its nodes (the lakes it can hold: corr 0.969 with the seconds over the 2393
     units of Minneopa's one-rank run), `cells` its lake cells (0.843)."""
@@ -935,13 +937,14 @@ def unit_priority(L, rule):
 
 
 def evaluation_pipe(L, K, unit_owner, cell_owner, priority="index"):
-    """WHEN EACH RANK IS DONE WITH ONE EVALUATION, WITH THE WALK AS A PIPE (src/extended_fsm.hpp, next_unit; fe03577f
-    on): as evaluation_path, except the units' part. A rank walks a unit when every unit that sends to it has been
-    walked (on this rank, or on another, whose record then arrives at once: a message takes no time) and the rank is
-    free; of the units it can walk at that moment it takes the one of highest `priority` (unit_priority; ties, and
-    `index`, by the rank's own order, local_unit_order), and it is never interrupted. While it can walk none it
-    waits. A discrete-event simulation over all ranks. Returns evaluation_path's dict, with `start` and `finish` by
-    unit and `wait` by rank (time inside the units' walk spent waiting for records)."""
+    """WHEN EACH RANK IS DONE WITH ONE EVALUATION, WITH THE EXTENDED FSM AS A PIPE (src/extended_fsm.hpp, next_unit;
+    fe03577f on): as evaluation_path, except the units' part. A rank runs the extended FSM on a unit when it has run
+    on every unit that sends to it (on this rank, or on another, whose record then arrives at once: a message takes no
+    time) and the rank is free; of the units it can run on at that moment it takes the one of highest `priority`
+    (unit_priority; ties, and `index`, by the rank's own order, local_unit_order), and it is never interrupted. While
+    it can run on none it waits. A discrete-event simulation over all ranks. Returns evaluation_path's dict, with
+    `start` and `finish` by unit and `wait` by rank (time inside the units' part of the extended FSM spent waiting
+    for records)."""
     import heapq
     base = evaluation_path(L, K, unit_owner, cell_owner)
     nl = L["nunits"]
@@ -960,7 +963,7 @@ def evaluation_pipe(L, K, unit_owner, cell_owner, priority="index"):
         outs[f].append(t); need[t] += 1
     lake_r = np.bincount(uo, weights=L["lake_w"] - sec, minlength=K)
     t0 = base["cells"] + base["lake_in"] + lake_r
-    ready = [[] for _ in range(K)]          # heaps of (key, unit): every unit that sends to it walked
+    ready = [[] for _ in range(K)]          # heaps of (key, unit): every unit that sends to it run
     for u in range(nl):
         if need[u] == 0:
             heapq.heappush(ready[uo[u]], (key(u), u))
@@ -1032,7 +1035,7 @@ def path_line(name, ev):
 
 def compare_run(L, run_out, owner_tif, model="pipe", priority="index"):
     """PREDICTED AGAINST MEASURED, rank by rank, for a run on an owner map: the RANKTIME parts of the run beside the
-    parts the model gives them from the one-rank run: `level` (evaluation_path, the walk level by level, before
+    parts the model gives them from the one-rank run: `level` (evaluation_path, the extended FSM level by level, before
     fe03577f) or `pipe` (evaluation_pipe with `priority`). The measured `done` is the residual less damping_wait and
     rest (the time the model's clock gives the evaluation before its sum over all ranks). The per-rank lines are
     printed for the model asked; a totals line for each model and priority."""
@@ -1146,9 +1149,9 @@ def items_for(L, K, split_share):
     """The pieces the sequence is cut into. A unit is one piece, unless split_share is given and the unit's land is
     more than split_share of the mean rank's land: then each of its leaves (with the land attached to it) is a
     piece, in the order of the unit's merge tree, where the unit stood in the sequence, and the unit's lake work
-    goes with its leaf of most land (the rank that holds that leaf walks the unit). A leaf that is itself larger
+    goes with its leaf of most land (the rank that holds that leaf runs the extended FSM on the unit). A leaf that is itself larger
     than split_share of the mean is cut into that many runs of its cells along the Hilbert curve. A PROPOSAL: the
-    walk of a unit stays on one rank, and its cells on other ranks are then lake cells away from home."""
+    extended FSM on a unit stays on one rank, and its cells on other ranks are then lake cells away from home."""
     land, unit, cleaf = L["land"], L["unit"], L["cleaf"]
     mean = L["pc"].sum() / K
     split = np.zeros(L["nall"], dtype=bool)
@@ -1223,10 +1226,10 @@ def regions(L, K, slack, split_share=0.5):
 
 def rank_slack(L, K, unit_owner, ev):
     """HOW MUCH LATER EACH RANK COULD FINISH ITS PART BEFORE THE EVALUATION ENDS LATER, from evaluation_pipe's
-    schedule: every unit's latest finish (the latest start of the units it feeds, the end of the walk for the last
-    ones; as late as possible, the schedule's order on each rank kept: a unit must also be done before the next unit
-    its rank walks starts late) less its finish; a rank's slack the least over its units, or the end of the walk
-    less its own end of walk if it walks none; for a rank, how far the start of its walk could move (each unit
+    schedule: every unit's latest finish (the latest start of the units it feeds, the end of the extended FSM for the
+    last ones; as late as possible, the schedule's order on each rank kept: a unit must also be done before the next
+    unit its rank runs starts late) less its finish; a rank's slack the least over its units, or the end of the
+    extended FSM less its own end of it if it runs on none; for a rank, how far the start of its part could move (each unit
     delayed by that less the time the rank stood idle before it). A rank that gates the critical path has 0."""
     nl = L["nunits"]
     uo = unit_owner[:nl]
@@ -1237,7 +1240,7 @@ def rank_slack(L, K, unit_owner, ev):
     outs = [[] for _ in range(nl)]
     for f, t in set(zip(lf[keep].tolist(), lt[keep].tolist())):
         outs[f].append(t)
-    nxt = np.full(nl, -1, dtype=np.int64)            # the unit its rank walks next
+    nxt = np.full(nl, -1, dtype=np.int64)            # the unit its rank runs next
     for r in range(K):
         mine = np.flatnonzero(uo == r)
         mine = mine[np.argsort(ev["start"][mine], kind="stable")]
@@ -1251,7 +1254,7 @@ def rank_slack(L, K, unit_owner, ev):
             t = min(t, late[nxt[u]] - sec[nxt[u]])
         late[u] = t
     # Delaying a rank's start of its units by d delays its i-th unit by d less the idle time before it (G_i), so the
-    # rank's slack is the least over its units of G_i + the unit's float, and of G + its own end of walk's margin.
+    # rank's slack is the least over its units of G_i + the unit's float, and of G + the margin of its own end of the extended FSM.
     slack = end - ev["walk_end"]
     flt = late - ev["finish"]
     for r in range(K):
@@ -1270,7 +1273,7 @@ def rank_slack(L, K, unit_owner, ev):
 
 
 def regions_by_finish(L, K, slack, split_share=0.5, priority="lakes", rounds=60, rate=1.0):
-    """A CUT FOR THE PREDICTED EVALUATION, NOT FOR EQUAL WORK. The walk is a pipe, so a rank's time is its own work
+    """A CUT FOR THE PREDICTED EVALUATION, NOT FOR EQUAL WORK. The extended FSM is a pipe, so a rank's time is its own work
     plus what it waits for: equal work is not equal finish. Start from regions() (the sequence of step 3, cut by
     steps 4 and 5); keep the sequence and move only where it is cut. Each round evaluates the cut with
     evaluation_pipe (`priority`), and gives every run a share of the land that shrinks where the rank finishes late
@@ -1327,7 +1330,7 @@ def rectangles(L, K, rule):
     np.add.at(cnt, (u, r), 1)
     unit_owner = np.zeros(L["nall"], dtype=np.int64)
     unit_owner[:nunits] = np.argmax(cnt, axis=1)
-    # units with no lake (pieces of land of their own) are not walked: give them the rank of their first cell
+    # units with no lake (pieces of land of their own) are not run: give them the rank of their first cell
     for v in range(nunits, L["nall"]):
         cells = np.nonzero(L["unit"] == v)
         unit_owner[v] = owner[cells[0][0], cells[1][0]]
@@ -1350,9 +1353,10 @@ def main(argv=None):
     ap.add_argument("--out", help="directory for the owner rasters and unit lists")
     ap.add_argument("--name", default="landscape")
     ap.add_argument("--model", choices=("pipe", "level"), default="pipe",
-                    help="the walk the PATH lines and --compare's rank lines model: as a pipe (fe03577f on) or level by level")
+                    help="the extended FSM the PATH lines and --compare's rank lines model: as a pipe (fe03577f on) or level by level")
     ap.add_argument("--priority", choices=PRIORITIES, default="index",
-                    help="which ready unit the pipe's walk takes first (evaluation_pipe; index: the walk of fe03577f)")
+                    help="which ready unit the extended FSM as a pipe takes first (evaluation_pipe; index: the extended FSM of "
+                         "fe03577f)")
     ap.add_argument("--finish", type=int, default=0, metavar="ROUNDS",
                     help="also cut for the predicted evaluation (regions_by_finish, needs --unitwork of a one-rank run) in "
                          "this many rounds (PROPOSAL: 60), and write its owner maps as <name>_finish_<K>.tif")

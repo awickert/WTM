@@ -14,9 +14,9 @@ Columns, all seconds summed over the run's evaluations unless said:
   evals    evaluations of the residual (a count)
   pass     the pass over a rank's cells (RANKTIME cells): the mean rank's, the slowest rank's, slowest / mean
   land     the land cells of the fullest rank / of the mean rank (a count's ratio)
-  lake_in  the lake fields brought to the walk, which holds a rank's wait for the slowest pass: mean rank's (largest)
-  walk     the walk of a rank's own lake units: mean (largest)
-  exch     the exchanges inside the walk, where a rank waits for the ranks upstream: mean (largest)
+  lake_in  the lake fields brought to the extended FSM, which holds a rank's wait for the slowest pass: mean rank's (largest)
+  walk     the extended FSM on a rank's own lake units: mean (largest)
+  exch     the exchanges inside the extended FSM, where a rank waits for the ranks upstream: mean (largest)
   lake_out the answers taken back: mean (largest)
   damp     the wait inside the damping's sum over all ranks: mean (largest)
   eval     the mean rank's whole evaluation as RANKTIME's parts add up: pass + lake_in + walk + exch + lake_out

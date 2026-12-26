@@ -6,10 +6,10 @@ balance strips for compute time, which might just be land cells or might be more
          strip its middle falls in)
   work   each strip the same predicted work of one evaluation, a column's work the sum over its land cells of
              C_LAND                                  every land cell (the pass over the cells)
-           + C_IN + C_SETUP + C_OUT                  a lake cell (its fields to the walk, the walk's setup, back)
-           + C_LAKE x (lakes of its unit) / (lake cells of its unit)   the unit's own walk, spread over its lake cells
-         with suggest_ranks.py's constants (fitted once from Agate job 11190978's one-rank run: A PROPOSAL). A unit
-         is walked by the rank that holds most of its lake cells, so spreading its work over its cells is itself an
+           + C_IN + C_SETUP + C_OUT                  a lake cell (its fields to the extended FSM, its setup, back)
+           + C_LAKE x (lakes of its unit) / (lake cells of its unit)   the unit's own extended FSM, spread over its lake cells
+         with suggest_ranks.py's constants (fitted once from Agate job 11190978's one-rank run: A PROPOSAL). The extended
+         FSM runs on a unit on the rank that holds most of its lake cells, so spreading its work over its cells is itself an
          approximation (the largest unit, 0.4 ms an evaluation, is one rank's whatever the strips).
 Writes <name>_strips_<rule>_<K>.tif and prints each with partition.py's PATH line (evaluation_pipe, --priority).
 

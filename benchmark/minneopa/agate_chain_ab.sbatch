@@ -10,11 +10,11 @@
 # TWO BUILDS OF THE MODEL, ONE AFTER THE OTHER ON THE SAME NODE, IN ROUNDS: the Minneopa 30 m run to equilibrium
 # from a saturated start as agate_solvetime.sbatch sets it up (adaptive steps from 20 days, error_tol 1.0,
 # residual_water_share 0.001, output.trace.timing), with dev.lake_owners: catchment on 16 ranks, where one rank
-# holds the lake units at the foot of the chains (results.txt, 42). For a change to the lake walk that must not
+# holds the lake units at the foot of the chains (results.txt, 42). For a change to the extended FSM that must not
 # change an answer: each round runs BEFORE, then AFTER; the node's load is printed before each run; the busiest
-# rank's walk is printed for each, and the rasters of the two are compared value by value in every band
-# (compare_rasters.py; NOT byte for byte: a raster carries written_by_commit, so two builds never write the
-# same bytes). For a change that may move an answer by rounding, compare_land.py gives the median and the
+# rank's extended FSM time (RANKTIME walk) is printed for each, and the rasters of the two are compared value by
+# value in every band (compare_rasters.py; NOT byte for byte: a raster carries written_by_commit, so two builds
+# never write the same bytes). For a change that may move an answer by rounding, compare_land.py gives the median and the
 # largest difference of the water table over land, report by report. OWNERS=cells is the model's default.
 #     sbatch --export=ALL,BEFORE_ROOT=$HOME/models/WTM-chain-before,AFTER_ROOT=$HOME/models/WTM-chain benchmark/minneopa/agate_chain_ab.sbatch
 # Both roots are worktrees with their own build/ ; a build that is missing is made here (BUILD_HPC.md). With

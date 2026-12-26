@@ -7,7 +7,7 @@
 #SBATCH --time=2:00:00
 #SBATCH --output=pipelineab-%j.out
 #
-# THE LAKE WALK LEVEL BY LEVEL AGAINST UNIT BY UNIT (2026-12-25; branch pipeline-walk): two builds of the model on the
+# THE EXTENDED FSM LEVEL BY LEVEL AGAINST UNIT BY UNIT (2026-12-25; branch pipeline-walk): two builds of the model on the
 # SAME node, one after the other, Minneopa Creek at 30 m on a list of its own cells, the cells given out by drainage
 # regions (partition.py), at 64 and then 16 ranks: OLD, NEW, OLD, NEW. The runs are agate_list_scaling.sbatch's
 # (section 79's config, the crossing rule on, saturated start to equilibrium) with output.trace.timing.

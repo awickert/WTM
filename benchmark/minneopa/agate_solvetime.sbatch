@@ -24,7 +24,7 @@ RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_solvetime}"
 RANKS="${RANKS:-64}"
 SHARES="${SHARES:-0 0.001}"
 LOGVIEW="${LOGVIEW:-0}"
-# OWNERS: which rank walks each lake unit (dev.lake_owners: cells, the default, or catchment), one run for each
+# OWNERS: which rank runs the extended FSM on each lake unit (dev.lake_owners: cells, the default, or catchment), one run for each
 # word; the stem then carries the word. Unset: the key is not written and the stems are as before.
 OWNERS="${OWNERS:-default}"
 # ROUNDS: the whole set of runs is made this many times, one round after the other (round 2 on: _r<round> in the

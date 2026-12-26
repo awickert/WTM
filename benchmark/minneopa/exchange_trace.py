@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-WHAT A RANK'S TIME IN THE EXCHANGE OF THE LAKE WALK IS MADE OF, AND WHAT ANOTHER ORDER OF THE UNITS WOULD LEAVE OF IT
+WHAT A RANK'S TIME IN THE EXCHANGE OF THE EXTENDED FSM IS MADE OF, AND WHAT ANOTHER ORDER OF THE UNITS WOULD LEAVE OF IT
 (results.txt, 46). Reads what a model with trial_exchange_trace.patch wrote with WTM_EXCHTRACE=<dir>:
-  exchtrace_rank<r>.bin         the moments of every walk of rank r, as (tag, id, seconds on the node's steady clock)
+  exchtrace_rank<r>.bin         the moments of every call of the extended FSM on rank r, as (tag, id, seconds on the node's steady clock)
   exchtrace_units_rank<r>.txt   U <unit> <level> <nodes> <cells> <the nodes' numbers in the landscape>
                                 T <unit> <the leaf one of its nodes spills into, by the landscape's number> far|near
 
     exchange_trace.py <dir>
 
-Every number printed is a sum over the walks of the run, in seconds, unless it says otherwise. The definitions:
+Every number printed is a sum over the calls of the extended FSM in the run, in seconds, unless it says otherwise. The definitions:
   in the exchange   between a rank's entry into ExtendedFsmParts::exchange and its leaving it (a call with no rank to send to
                     or receive from returns at once and is not counted)
   waiting           inside MPI_Probe: from the end of the sends, or of the unpacking of the message before, to the
@@ -18,18 +18,18 @@ WHAT THE RANK WAITED FOR, FOLLOWED UP THE CHAIN: over the span of each wait, wha
 its walk (its cells, the scatters), before its units (setup, standing water, shedding), walking a unit (by the unit's
 level), packing or unpacking, after it had sent (the message on its way), or itself waiting, in which case its wait is
 followed in the same way to the rank IT awaited. So every second of a wait ends on something a rank was doing.
-THE ORDERS, WORKED OUT FROM THE MEASURED TIMES (each walk by itself, with that walk's own seconds for every unit, every
-rank's entry into the walk and its parts before and after the units as measured; a message costs nothing):
+THE ORDERS, WORKED OUT FROM THE MEASURED TIMES (each call by itself, with that call's own seconds for every unit, every
+rank's entry into the extended FSM and its parts before and after the units as measured; a message costs nothing):
   as built        the units by level, every rank waiting after each level for every rank that sends to it at that level.
-                  Held against the measured end of each walk: what the two differ by is what this arithmetic leaves out.
-  by unit         a unit is walked when the units that spill into it are done, wherever they are; what it sends on goes
-                  out when it is done. A rank goes through its units in a fixed order and waits only for the next one's
-                  own feeds. Two fixed orders: the present one (level by level), and the order a rank would take them
-                  in if it always took, of its units that can be walked, the one with the longest chain below it (made
-                  once from the mean seconds, then held through every walk).
+                  Held against the measured end of each call: what the two differ by is what this arithmetic leaves out.
+  by unit         the extended FSM runs on a unit when the units that spill into it are done, wherever they are; what
+                  it sends on goes out when it is done. A rank goes through its units in a fixed order and waits only
+                  for the next one's own feeds. Two fixed orders: the present one (level by level), and the order a
+                  rank would take them in if it always took, of its units the extended FSM can run on, the one with the
+                  longest chain below it (made once from the mean seconds, then held through every call).
   no rank busy    every unit starts the moment its feeds are done (as many hands as units): the chain alone
   no waiting      every rank goes through its units without waiting for anything: the busiest rank alone
-The end of a walk is when its last rank leaves it: every rank waits for that one before the evaluation goes on.
+The end of a call is when its last rank leaves it: every rank waits for that one before the evaluation goes on.
 """
 import glob
 import heapq
@@ -47,7 +47,7 @@ def load(d):
     R = {}
     for r in ranks:
         a = np.fromfile(os.path.join(d, f"exchtrace_rank{r}.bin"), dtype=[("tag", "i4"), ("id", "i4"), ("t", "f8")])
-        if (a["tag"] == RESID_IN).any():                       # a field brought to the lake cells outside the residual is not a walk's
+        if (a["tag"] == RESID_IN).any():                       # a field brought to the lake cells outside the residual is not a call's
             inside = np.cumsum(a["tag"] == CELLS_DONE) > np.cumsum(a["tag"] == LAKE_IN_DONE)
             field = (a["tag"] == FIELD_BEGUN) | (a["tag"] == FIELD_IN)
             a = a[~field | inside]
@@ -101,7 +101,7 @@ def main():
     far_links = sum(1 for v in preds for p in preds[v] if p[0] != v[0])
     print(f"units {len(preds)}, levels {nlev}, links between units {sum(len(s) for s in succs.values())}, of them between ranks {far_links}")
 
-    # ---- each rank's walk as spans: (kind, key, start[W], end[W]) ----
+    # ---- each rank's call as spans: (kind, key, start[W], end[W]) ----
     T = {}
     for r in ranks:
         tag, idd, t = R[r]["tag"], R[r]["id"], R[r]["t"]
@@ -366,12 +366,12 @@ def main():
     print(f"  the units' seconds, all ranks: {float(D.sum()):.3f}; the rank with most: "
           + max(((sum(float(D[idx[(r, u)]].sum()) for u in own[r]), r) for r in ranks), key=lambda x: x[0]).__repr__())
     print(f"  the longest chain of units by their mean seconds, a walk: {max(below.values()):.6f} s; times {W} walks: {max(below.values()) * W:.3f} s")
-    # the entry into the walk: how far apart the ranks enter
+    # the entry into the extended FSM: how far apart the ranks enter
     tin = np.stack([T[r]["t_in"] for r in ranks])
     print(f"  the ranks' entry into the walk: last less first, summed over the walks: {float((tin.max(axis=0) - tin.min(axis=0)).sum()):.3f} s; "
           f"the rank that most often enters last: rank {ranks[int(np.argmax(np.bincount(np.argmax(tin, axis=0), minlength=len(ranks))))]}")
 
-    # ---- (5) the residual around the walk (a trace that holds it) ----
+    # ---- (5) the residual around the extended FSM (a trace that holds it) ----
     if "resid_in" not in T[ranks[0]]:
         return
     S = lambda key: np.stack([T[r][key] for r in ranks])

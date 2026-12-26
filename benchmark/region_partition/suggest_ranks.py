@@ -6,31 +6,31 @@ somesuch to be able to use the domain's cells and DH to tell us how many ranks w
 THE RATIO. Per evaluation of the residual, from what hierarchy_export.x writes (land cells, lake cells, units, their
 lakes, the overflow links):
   W  the whole residual work of one rank: land cells x c_land + lake cells x (c_in + c_setup + c_out) + lakes x c_lake
-  P  the part a rank does before its walk can start, all ranks together: land cells x c_land + lake cells x (c_in +
+  P  the part a rank does before its extended FSM can start, all ranks together: land cells x c_land + lake cells x (c_in +
      c_setup); with K ranks the head of the chain has P / K of it
   C  the longest overflow chain's work: lakes on the chain x c_lake (the chain is the path of most lakes through the
-     units' overflow links, its units walked one after another whatever the rank count)
+     units' overflow links, its units run one after another whatever the rank count)
   T(K) ~ max(W / K, P / K + C), so:
   K_bind   = (W - P) / C   the rank count at which the chain starts to set the time (below it, ranks pay off fully)
   K_useful = 4 P / C       the rank count past which doubling gains under 10 % (P / (2K) < 0.1 (P / K + C))
 The constants (c_*) are fitted once, from one run, and are A PROPOSAL; they are printed with their source.
 
 For each rank count K the landscape is cut as partition.py cuts it (regions(), slack 0.05, split 0.5) and an
-evaluation is modeled with evaluation_pipe (the walk as a pipe, --priority). Printed per K: the predicted time
+evaluation is modeled with evaluation_pipe (the extended FSM as a pipe, --priority). Printed per K: the predicted time
 (seconds per evaluation, the latest rank done), the speedup over one rank, the parallel efficiency, the land cells per
-rank, and the floor t0 + chain (the head rank's own part before its walk plus the longest chain of unit work). Then:
+rank, and the floor t0 + chain (the head rank's own part before its extended FSM plus the longest chain of unit work). Then:
   THE KNEE (A PROPOSAL): the smallest K at which doubling the ranks gains less than 10 % of the predicted time.
   THE CHAIN: the longest path of unit work through the overflow (bottom_level), its units, its lakes (nodes), the
              deepest merge tree among its units (depth in the depression hierarchy, leaf to unit top), and the rank
              crossings along it at the knee.
   THE RULE: T(K) ~ max(W / K, P / K + C), W the whole residual work of one rank, P the part of it a rank does
-             before its walk (cells, lake fields in, and the walk's own setup), C the chain. Doubling past K gains
-             P / (2 K), so it gains less than 10 % once K > 4 P / C: K_useful ~ 4 P / C.
+             before its extended FSM (cells, lake fields in, and the extended FSM's own setup), C the chain.
+             Doubling past K gains P / (2 K), so it gains less than 10 % once K > 4 P / C: K_useful ~ 4 P / C.
 
 THE CURVE. The same terms, rank count by rank count, from partition.py's own cut (regions()) and its model of an
-evaluation with the walk as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is its
-lakes x c_lake (over Minneopa's 2393 units the lakes follow the one-rank walk seconds with correlation 0.969); with
---unitwork of a one-rank run of THIS landscape (EFSMUNIT, RANKTIME lines; UNITWORK in runs before 2026-12-26) its measured seconds are used instead.
+evaluation with the extended FSM as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's
+work is its lakes x c_lake (over Minneopa's 2393 units the lakes follow the one-rank extended FSM seconds with
+correlation 0.969); with --unitwork of a one-rank run of THIS landscape (EFSMUNIT, RANKTIME lines; UNITWORK in runs before 2026-12-26) its measured seconds are used instead.
 
 Usage:
   python3 suggest_ranks.py --network DIR --mask TIF [--unitwork OUT] [--ranks 1 2 4 ...] [--priority lakes]
@@ -55,8 +55,8 @@ KNEE_GAIN = 0.10   # PROPOSAL: doubling the ranks must gain at least this share 
 # 321763 land cells, 319476 lake cells). A PROPOSAL: one landscape, one node type, one config.
 SOURCE = "Agate job 11190978, whole_n1_r1 (Minneopa HUC-10 30 m, one rank, 5044 evaluations)"
 C_LAND = 141.444 / 5044 / 321763                   # the pass over a land cell (RANKTIME cells)
-C_IN = 16.985 / 5044 / 319476                      # bringing a lake cell's fields to the walk (lake_in)
-C_SETUP = (138.496 - 58.101) / 5044 / 319476       # the walk outside the units' own seconds, by lake cell
+C_IN = 16.985 / 5044 / 319476                      # bringing a lake cell's fields to the extended FSM (lake_in)
+C_SETUP = (138.496 - 58.101) / 5044 / 319476       # the extended FSM outside the units' own seconds, by lake cell
 C_OUT = (5.472 + 15.886) / 5044 / 319476           # the answers back and the lake cells' residuals (lake_out, lake_resid)
 C_LAKE = 58.101 / 5044 / 6019                      # a lake (node) of a unit, in the units' own seconds
 
