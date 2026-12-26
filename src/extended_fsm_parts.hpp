@@ -5,14 +5,14 @@
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md, "The walk on the rank that holds
 // each unit").
 //
-// Until this file the lake walk ran on rank 0: at every evaluation of the residual five fields
-// were gathered to that rank, every lake of the landscape was walked there in series, and three
+// Until this file the extended FSM ran on rank 0: at every evaluation of the residual five fields
+// were gathered to that rank, the extended FSM ran on every lake of the landscape there in series, and three
 // fields were scattered back. On Corsica that block was two thirds of a 4-rank run.
 //
 // The lakes fall into UNITS (sets of lakes that can merge; src/extended_fsm.hpp), small and
 // local, joined one way by overflow. Here each unit is given to ONE rank, the one that holds most
-// of its cells, and every rank walks its own units. Where the grid is cut at saddles no unit is cut, so the
-// rank that walks a unit holds all its cells and only the overflow between units travels:
+// of its cells, and every rank runs the extended FSM on its own units. Where the grid is cut at saddles no unit is
+// cut, so the rank that runs a unit holds all its cells and only the overflow between units travels:
 //
 //   build()     rank 0 holds the network of the whole landscape (it builds the depression
 //               hierarchy). It decides the owners, and sends every rank the nodes, cells and
@@ -23,10 +23,10 @@
 //               that lie on other ranks.
 //   to_local / from_local   a field's values at this rank's lake cells, and back.
 //   ExtendedFsmPartsPipe  what a unit sends over a sill into a unit on another rank, passed on as soon
-//               as THAT UNIT is walked, and taken by the other rank's walk as soon as it walks the
+//               as THAT UNIT is run, and taken by the other rank's extended FSM as soon as it runs the
 //               unit it is for (2026-12-25; until then it went after each LEVEL, a unit's level being
 //               the most rank crossings on any chain of overflow that leads to it, and a chain of
-//               units through 15 ranks was walked one level at a time: benchmark/minneopa/
+//               units through 15 ranks was run one level at a time: benchmark/minneopa/
 //               results.txt, section 84). Each rank sends straight to the ranks that hold the leaves
 //               it spills into, and receives from the ranks that spill into its own; which links
 //               those are is fixed when the parts are built, so no rank that is not on a link takes
@@ -53,11 +53,11 @@ struct ExtendedFsmParts {
   ExtendedFsm           local;          // the units this rank owns
   std::vector<PetscInt> needed;         // their cells, as natural grid indices (j * nx + i), in local order
   std::vector<int>      to_local_node;  // by node of the whole network: this rank's node, or -1
-  std::vector<int>      owner_of_node;  // by node of the whole network: the rank that walks it (-1: none)
+  std::vector<int>      owner_of_node;  // by node of the whole network: the rank that runs it (-1: none)
   // THE LINKS THAT CROSS TO OR FROM THIS RANK (ExtendedFsmPartsPipe). Going out: by node of this rank, the rank that holds
   // the leaf it spills into (-1: none on another rank), and the node's number in the whole network. Coming in: one
   // entry a link, in the order (sender's level, sender's rank, sender's node), the order in which the exchange level
-  // by level handed records to the walk; by node of this rank, its links (in_first, in_link); by node of the whole
+  // by level handed records to the extended FSM; by node of this rank, its links (in_first, in_link); by node of the whole
   // network, the link it sends on (link_of_node, -1: none to this rank); and the ranks that send any.
   struct InLink { long from; int rank, level, leaf; };
   std::vector<int>      out_rank;
@@ -197,12 +197,13 @@ struct ExtendedFsmParts {
         }
       int nlev = 0;
       for (const int l : cross) nlev = std::max(nlev, l + 1);
-      // THE PRIORITY OF A UNIT IN THE WALK (ExtendedFsm::unit_priority, extended_fsm_stage's order of the units): the
-      // longest chain of unit work downstream of it, itself included, across ranks (the `upward rank` of HEFT,
+      // THE PRIORITY OF A UNIT IN THE EXTENDED FSM (ExtendedFsm::unit_priority, extended_fsm_stage's order of the
+      // units): the longest chain of unit work downstream of it, itself included, across ranks (the `upward rank` of HEFT,
       // Topcuoglu, Hariri and Wu 2002, with no cost for a message). A unit's work is counted as its LAKES (nodes):
-      // over the 2,393 units of Minneopa 30 m their number follows the walk's seconds with correlation 0.969, their
+      // over the 2,393 units of Minneopa 30 m their number follows the extended FSM's seconds with correlation 0.969, their
       // cells 0.843 (one-rank UNITWORK, job 11190978); A PROPOSAL. W.units has every unit after all that send to it,
-      // so one pass backward gives it. benchmark/region_partition/partition.py, evaluation_pipe, models the walk so.
+      // so one pass backward gives it. benchmark/region_partition/partition.py, evaluation_pipe, models the extended
+      // FSM so.
       std::vector<long> chain(nu, 0);
       for (int u = nu - 1; u >= 0; u--) {
         long down = 0;
@@ -264,7 +265,7 @@ struct ExtendedFsmParts {
     int mine = 0;
     for (int k = 0; k < nn; k++)
       if (rd[k].owner == rank) to_local_node[k] = mine++;
-    // The links that cross: every node whose spill leaf is walked on another rank.
+    // The links that cross: every node whose spill leaf is run on another rank.
     out_rank.assign(mine, -1); whole_node.assign(mine, -1); in_links.clear(); link_of_node.assign(nn, -1); in_sources.clear();
     for (int k = 0; k < nn; k++) if (to_local_node[k] >= 0) whole_node[to_local_node[k]] = k;
     for (int k = 0; k < nn; k++) {
@@ -348,23 +349,23 @@ struct ExtendedFsmParts {
   }
 };
 
-// THE OVERFLOW BETWEEN RANKS, UNIT BY UNIT (LakePipe; 2026-12-25). Made for one walk (one evaluation of the residual)
-// on every rank, and finished by it.
-//   going    after the walk of a unit, ONE MESSAGE to each rank its nodes spill into: for each such node its number
+// THE OVERFLOW BETWEEN RANKS, UNIT BY UNIT (LakePipe; 2026-12-25). Made for one call of the extended FSM (one
+// evaluation of the residual) on every rank, and finished by it.
+//   going    after the extended FSM runs a unit, ONE MESSAGE to each rank its nodes spill into: for each such node its number
 //            in the whole network, whether it wrote a record, and the record (the leaf, the rate change by change as
 //            LakeSeries::each_change gives it, the lumps). A node that wrote nothing is sent as that, so the rank
 //            that waits for it knows it is not coming. Sent without waiting (MPI_Isend), the sends are completed at
 //            finish().
 //   coming   a rank knows every link that comes in (ExtendedFsmParts::in_links) and takes what comes from ONE RANK AT A
 //            TIME, in the order that rank sent it (MPI keeps the order of messages between two ranks on one tag),
-//            only while something of this walk is still to come from it: so no message of the next walk is read
+//            only while something of this call is still to come from it: so no message of the next call is read
 //            in this one, and none is ever probed for from any source.
 //   take     waits for the links into the unit's leaves, and hands back the records among them, in the order of
 //            in_links (the order the exchange level by level had).
 //   finish   sends "nothing" for every link of this rank not yet sent (a node in no unit), takes in every link not
-//            yet come (a record that comes after its leaf's unit was walked is LATE: counted with the refused, never
+//            yet come (a record that comes after its leaf's unit was run is LATE: counted with the refused, never
 //            taken in silence), and completes the sends.
-// The water is counted at both ends (LakeLinkTally): sent as the walk hands it over, received as the walk takes it;
+// The water is counted at both ends (LakeLinkTally): sent as the extended FSM hands it over, received as it takes it;
 // a record for a link this rank does not have, or late, is refused. `seconds`: the time spent in it, waits included.
 class ExtendedFsmPartsPipe : public LakePipe {
  public:
@@ -525,7 +526,7 @@ class ExtendedFsmPartsPipe : public LakePipe {
   std::vector<char>              arrived_, taken_;
   std::vector<LakeFar>           got_;
   std::vector<char>              out_done_;
-  std::vector<long>              left_;       // by rank: links still to come from it in this walk
+  std::vector<long>              left_;       // by rank: links still to come from it in this call
   long                           arrivals_ = 0;
   std::list<std::vector<double>> bufs_;       // the messages sent, kept until their sends are complete
   std::vector<MPI_Request>       reqs_;

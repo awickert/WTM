@@ -30,10 +30,10 @@
 #include <vector>
 
 namespace {
-// EVERY WALK OF THESE CASES IS HELD AGAINST THE WALK OF EVERY CELL (wtm::lake_walk_beside; the margin walk,
-// 2026-12-25): made twice, as the walk is and as it was before the margin walk (frozen), on arrays spoiled
-// first, and compared to the last bit. A difference throws, and the case it happened in fails. The last case
-// of this file says how many walks were held.
+// EVERY CALL OF THE EXTENDED FSM IN THESE CASES IS HELD AGAINST THE FROZEN ONE OVER EVERY CELL
+// (wtm::lake_walk_beside; the margin version of the extended FSM, 2026-12-25): made twice, as the extended FSM is
+// and as it was before the margin version (frozen), on arrays spoiled first, and compared to the last bit. A
+// difference throws, and the case it happened in fails. The last case of this file says how many calls were held.
 [[maybe_unused]] const bool walks_held_beside = [] {
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
   b.on = true; b.strict = true;
@@ -202,7 +202,7 @@ TEST_CASE("lake network: ground that starts below its surface sheds to the lake 
   // does the cell shed to its lake. The fixtures above start dry ground exactly at the surface, so
   // they could not see when shedding begins. With the surplus spread over the whole stage from its
   // start, the pit's own later surplus raised the lake to the pit's ground at once, found that
-  // ground not yet full, and the walk went round without end (34 of 932 walks on Corsica).
+  // ground not yet full, and the extended FSM went round without end (34 of 932 calls on Corsica).
   Sharp sharp;
   struct Case { double deficit, qa, qb, tau; };
   for (const Case& k : {Case{0.3, 3.0, 0.7, 1.0}, Case{0.6, 2.6, 2.4, 2.0}, Case{0.1, 4.0, 0.05, 3.0}}) {
@@ -258,8 +258,8 @@ TEST_CASE("lake network: ground at the sill of a full lake is wetted by the lake
 }
 
 TEST_CASE("lake network: each cell's own path, brought in, gives the walk it gives by itself") {
-  // The model computes every cell's own path where the cell lives and hands them to the walk. Both
-  // use lake_cell_own_path, so the walk with them and without them must be the same walk exactly.
+  // The model computes every cell's own path where the cell lives and hands them to the extended FSM. Both
+  // use lake_cell_own_path, so the extended FSM with them and without them must give the same answer exactly.
   for (const double ha : {-1.0, 1.4, 2.9, 3.6})
     for (const double qa : {0.05, 1.6, 3.4}) {
       Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, 2.2, qa, 0.7);
@@ -284,7 +284,7 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the walk it giv
 }
 
 TEST_CASE("lake network: water that runs off without entering the ground reaches the lake, and all of it is accounted for") {
-  // The runoff split: part of what falls on a cell never enters its ground. Handed to the walk as
+  // The runoff split: part of what falls on a cell never enters its ground. Handed to the extended FSM as
   // `direct`, it must (1) all be found again in storage, evaporation or the ocean, and (2) do
   // exactly what the same water does when it is put into the inflow of cells that are under the
   // lake for the whole stage (there the two are the same thing).
@@ -299,7 +299,7 @@ TEST_CASE("lake network: water that runs off without entering the ground reaches
       CHECK_FALSE(r.ran_out);
       CHECK(imbalance(w, r, tau) + dq * tau * static_cast<double>(n) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
       // (2) The deepest cell of each basin stays under water for the whole stage: give the basin's
-      // direct water to that cell's inflow instead, and the walk must be the same.
+      // direct water to that cell's inflow instead, and the extended FSM must give the same answer.
       Two v = w;
       v.inflow[w.a[0]] += dq * static_cast<double>(w.a.size());
       v.inflow[w.b[0]] += dq * static_cast<double>(w.b.size());
@@ -315,10 +315,10 @@ TEST_CASE("lake network: water that runs off without entering the ground reaches
 TEST_CASE("lake network: a cell that has reached its surface is AT its surface when its lake next looks") {
   // Ground below its surface whose inflow lies between the land rate and the open-water rate rises
   // to the surface part way through the stage and sits there, shedding a little to its lake. The
-  // walk planned that moment; when the lake's own event falls on it, the cell must be found exactly
+  // extended FSM planned that moment; when the lake's own event falls on it, the cell must be found exactly
   // at its surface. Found by integrating its path again up to that moment, it came out a rounding
-  // error short, its pores were "not yet full", and the walk went round on the spot (12 of 2955
-  // walks on Corsica at 10-yr steps, once the path's steps were sized by an error bound).
+  // error short, its pores were "not yet full", and the extended FSM went round on the spot (12 of 2955
+  // calls on Corsica at 10-yr steps, once the path's steps were sized by an error bound).
   // `others`: what the rest of basin A receives. Below the land rate they never reach their
   // surface, so at the moment the pit does, nothing else feeds the lake: the case that went round.
   for (const double qa : {0.5, 1.2, 1.7, 2.6, 4.0})
@@ -341,7 +341,7 @@ TEST_CASE("lake network: ground whose pores are still filling when the stage end
   // lake reaches them and feeds them, slowly, and the stage ends before they are full. Fed in
   // equal shares, the fuller cell reached its surface first and what it was given beyond that was
   // dropped (1.7e+05 m^3 in one step of tests/lake_in_solve with a runoff split, 7e-05 of the
-  // step's recharge); the walk only came out even if the filling finished within the stage.
+  // step's recharge); the extended FSM only came out even if the filling finished within the stage.
   Sharp sharp;
   int unfinished = 0;
   for (const double qa : {0.12, 0.2, 0.35})
@@ -360,9 +360,9 @@ TEST_CASE("lake network: ground whose pores are still filling when the stage end
 
 TEST_CASE("lake network: walked one unit at a time, upstream first, the lakes are the lakes walked all together") {
   // Lakes that can merge are a unit; between units water runs one way, over a sill into the next.
-  // The walk follows one unit at a time and hands the next what was sent and when. Here: a
+  // The extended FSM follows one unit at a time and hands the next what was sent and when. Here: a
   // two-basin unit (nodes 0, 1 under 2) and a single-basin unit (3) both run into a third (4),
-  // which runs into a fourth (5), which runs to the ocean. Every lake in one walk (`together`) is
+  // which runs into a fourth (5), which runs to the ocean. Every lake in one call (`together`) is
   // the same computation done the old way, and the two must give the same lakes.
   Sharp sharp;
   const auto chain = [](const double q01, const double q3, const double q4, const double q5, const double h4) {
@@ -420,7 +420,7 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
   // The same chain of four units as above, but cut in two as two MPI ranks would hold it: part P
   // has the two upstream units (nodes 0, 1, 2 and 3), part Q the two downstream (4 and 5). P's
   // overflow into leaf 4 is a far spill; the exchange below carries it from P to Q after each
-  // level, by hand. The lakes must be the lakes of the landscape walked as one network.
+  // level, by hand. The lakes must be the lakes of the landscape run as one network.
   Sharp sharp;
   int crossed = 0;
   for (const double q01 : {0.3, 2.6, 4.0})
@@ -461,7 +461,7 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
           for (int k = 0; k < 2; k++) Q.nodes[k].level = whole.unit_level[whole.unit_of[k + 4]];
           P.finish(); Q.finish();
           const int levels = 1 + *std::max_element(whole.unit_level.begin(), whole.unit_level.end());
-          // The exchange by hand: P is walked through first and what it sent at each level is kept;
+          // The exchange by hand: P is run through first and what it sent at each level is kept;
           // Q then gets, at each level, what P sent at that level (far leaf 4 is Q's node 0).
           std::vector<std::vector<wtm::LakeFar>> kept(levels);
           const wtm::LakeExchange fromP = [&](const int level, std::vector<wtm::LakeFar>& sent) {
@@ -495,14 +495,14 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
 
 TEST_CASE("lake network: standing water of a unit above level 0 crosses to another part at its own level, and all of it arrives") {
   // Three leaves in a chain, A -> B -> C -> ocean, each on a part of its own (P, Q, R), as three ranks hold them;
-  // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the walk's first phase makes
+  // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the extended FSM's first phase makes
   // it a lump for C, at t = 0, before any call of the exchange. The exchange is the level-by-level rule the model
   // had until 2026-12-25 (ExtendedFsmParts::exchange), by hand: each part's send_to built from the SENDER's level, so a
-  // record handed to the call of another level has no place and is refused (place_of, below). The walk hands it
+  // record handed to the call of another level has no place and is refused (place_of, below). The extended FSM hands it
   // through wtm::LakeLevelPipe, which must hand each record to its own level's call. Until 2026-12-24 every record was
   // handed to the first call made, and B's lump, at call 0 where Q has no link, was lost (Minneopa, 16 ranks:
   // 0.611 m3 over a run to equilibrium). What the parts hand over must be what arrives, and the lakes must be
-  // the landscape's walked as one network; a second walk takes the standing water kept (LakeStandingMemo).
+  // the landscape's run as one network; a second call takes the standing water kept (LakeStandingMemo).
   Sharp sharp;
   const std::vector<std::vector<double>> Z{{8.0, 8.6, 9.4}, {5.0, 5.5, 6.5}, {1.0, 2.0, 3.0, 4.5}};
   const std::vector<double>              SILL{9.0, 6.0, 4.0};
@@ -600,7 +600,7 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
           lumps_crossed += sent > 0.0 ? 1 : 0;
         }
       }
-  CHECK(lumps_crossed == 16);   // guard: water crossed the links in every walk
+  CHECK(lumps_crossed == 16);   // guard: water crossed the links in every call
 }
 
 TEST_CASE("lake network: a part that holds no lake still makes every call of the exchange") {
@@ -658,8 +658,8 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
   // given the lake's whole surplus, stood at its surface at once and shed the surplus back; the
   // lake then gained water it could not rise with, and the end of the stage dropped what stood
   // above its top (benchmark/red_lakes: 1.7e-04 of the recharge in 20 yr on one rank; found by an
-  // agent with a per-walk ledger). Such a cell is full. And the end of a stage reports any water it
-  // finds above a lake's top, so that a walk cannot drop water in silence.
+  // agent with a ledger for each call). Such a cell is full. And the end of a stage reports any water it
+  // finds above a lake's top, so that a call of the extended FSM cannot drop water in silence.
   Sharp sharp;
   for (const double short_by : {1e-17, 3e-16, 1e-13})
     for (const double tau : {0.5, 2.0}) {
@@ -677,7 +677,7 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
 TEST_CASE("lake network: a lake is one object with a level and an area, named by its deepest leaf; cells are tagged by leaf") {
   // THE TAG ARRAY is the hierarchy's own: leaf_of[cell] is the leaf depression the cell lies in. A
   // cell's lake is not stored per cell; it is the lake that holds the cell's leaf, and a lake is
-  // named by the leaf under it with the lowest pit, so merging relabels nothing. The walk returns
+  // named by the leaf under it with the lowest pit, so merging relabels nothing. The extended FSM returns
   // each lake as an object (name, node, level, area, volume, evaporated) and each cell's lake.
   Sharp sharp;
   {
@@ -739,9 +739,9 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of
-  // the saddle. Before the pair rule in the walk was put right, two full neighbors of which one
+  // the saddle. Before the pair rule in the extended FSM was put right, two full neighbors of which one
   // gained and one lost merged and split without end (the guard ran out on 722 to 1200 of 9001
-  // walks) and the end state jumped by up to 1.5 m between neighboring inflows.
+  // calls) and the end state jumped by up to 1.5 m between neighboring inflows.
   const double dq = 4.5 / 3000;
   for (const double ha : {-1.0, 1.4, 2.9, 3.6})
     for (const double hb : {-1.0, 2.0, 3.6})
@@ -771,7 +771,7 @@ TEST_CASE("lake network: a merged lake resting on its saddle does not jump as it
   // no path. Their inflow went nowhere, basin A fell where it should have stayed full, and at the inflow
   // where A's rate without that ground turns through zero (1.525) basin B ended 0.30 m higher at
   // tau = 1 and 2.27 m at tau = 5. Letting the ground go before the split (as built) leaves 0.0016 m
-  // between those two inflows. The walk before the rule passed this case too; it failed the Minneopa
+  // between those two inflows. The extended FSM before the rule passed this case too; it failed the Minneopa
   // saddle below.
   const double dq = 3.0 / 3000;
   for (const double qb : {-0.6, -0.3, 0.1})
@@ -794,7 +794,7 @@ TEST_CASE("lake network: a merged lake resting on its saddle does not jump as it
 }
 
 // THE MINNEOPA SADDLE (2026-12-22). One lake unit of the Minneopa Creek watershed at about 30 m cells, as the
-// model handed it to the walk at two successive iterations of a solve that did not converge
+// model handed it to the extended FSM at two successive iterations of a solve that did not converge
 // (benchmark/minneopa/results.txt, sections 4 to 6): two leaf depressions of 14 and 16 cells that share a
 // saddle, their cells' ground, area and rates, and, for each iteration, every cell's starting stored water
 // and its inflow through the stage. Extracted by a scratch build of the model; nothing here is made up.
@@ -846,7 +846,7 @@ TEST_CASE("lake network: the Minneopa saddle, as the model met it: the walk's an
   CHECK_FALSE(r304.ran_out);
   // In the model, before the saddle rule, the saddle cell ended at 3.750000000e-03 m of stored water at
   // iteration 303 (under the full lake of its own leaf) and -3.408863500e-02 at iteration 304 (given a
-  // trickle by the merged lake, sinking); the walk alone on this fixture gave the same two numbers. With
+  // trickle by the merged lake, sinking); the extended FSM alone on this fixture gave the same two numbers. With
   // the rule it ends at its surface at both.
   CHECK(r303.stored_end[minneopa_saddle::SADDLE_CELL] == doctest::Approx(3.750000000e-03).epsilon(1e-6));
   CHECK(r304.stored_end[minneopa_saddle::SADDLE_CELL] == doctest::Approx(3.750000000e-03).epsilon(1e-6));
@@ -855,9 +855,9 @@ TEST_CASE("lake network: the Minneopa saddle, as the model met it: the walk's an
 TEST_CASE("lake network: the Minneopa saddle: the end state does not jump between the two iterations") {
   // Between the two iterations only the cells' inflows differ, by 3.5e-09 m/s at most. Blended from one
   // to the other in 1000 steps, the lakes' end state must move by small steps. Until 2026-12-22 it did
-  // not: the merged lake comes to rest on its saddle with a rate that passes through zero, the walk
+  // not: the merged lake comes to rest on its saddle with a rate that passes through zero, the extended FSM
   // treated it as one lake on one side and as two on the other, and the saddle cell's stored water
-  // changed by 3.76e-02 m in one step (step 487). The solve that asked for these walks alternated across
+  // changed by 3.76e-02 m in one step (step 487). The solve that asked for these calls alternated across
   // that jump and did not converge. With the saddle rule (extended_fsm.hpp, "A MERGED LAKE THAT CANNOT
   // HOLD ITS SADDLE IS TWO LAKES") the largest step is 5.2e-07 m.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
@@ -882,10 +882,10 @@ TEST_CASE("lake network: the Minneopa saddle: the end state does not jump betwee
 }
 
 TEST_CASE("lake network: the standing lakes, kept from one walk to the next, give what rebuilding them gives") {
-  // wtm::LakeStandingMemo. The walk settles the standing water in a first phase that looks at no inflow, and
-  // a caller may keep what it leaves. AN IDENTITY: with the same starting water, a walk that takes up the kept
-  // lakes ends where a walk that rebuilds them ends, in every cell and to the last bit, WHATEVER the inflows
-  // of that walk are (they were not the inflows the memo was made under). And with other starting water the
+  // wtm::LakeStandingMemo. The extended FSM settles the standing water in a first phase that looks at no inflow,
+  // and a caller may keep what it leaves. AN IDENTITY: with the same starting water, a call that takes up the kept
+  // lakes ends where a call that rebuilds them ends, in every cell and to the last bit, WHATEVER the inflows
+  // of that call are (they were not the inflows the memo was made under). And with other starting water the
   // memo is not taken. On the Minneopa saddle (two leaves that start as one lake above their saddle, so the
   // phase has a lump and a merge to make) and on two basins with a ground at the saddle.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
@@ -1021,14 +1021,14 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
 }
 
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
-  // AN IDENTITY (wtm::LakeWalkCheck). The walk keeps each lake's dry rate as one number and brings it up
+  // AN IDENTITY (wtm::LakeWalkCheck). The extended FSM keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
   // merging or splitting. Before that it summed the lake's dry cells again whenever one had changed. Here
-  // the walk does both at EVERY moment a lake's rate is asked for, and at every moment it asks when the
+  // the extended FSM does both at EVERY moment a lake's rate is asked for, and at every moment it asks when the
   // next cell arrives, and the two must agree: the rates to rounding (they are the same numbers summed in
-  // another order; where nothing sheds, both exactly nothing), the moments to the last bit. Walks with
+  // another order; where nothing sheds, both exactly nothing), the moments to the last bit. Calls with
   // merges, splits, lakes resting on a ground, ground that the lake gives to, cells that arrive part way
-  // through the stage, every lake in one walk, and kept standing lakes; the guards say each was there.
+  // through the stage, every lake in one call, and kept standing lakes; the guards say each was there.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
   wtm::LakeWalkTiming    seen;
@@ -1040,7 +1040,7 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
       std::vector<double> stored0, inflow;
       const wtm::ExtendedFsm net = minneopa_saddle::network(k / 200.0, stored0, inflow);
       count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
-      if (k % 50 == 0) {                                   // and taking up the standing lakes a walk before it kept
+      if (k % 50 == 0) {                                   // and taking up the standing lakes a call before it kept
         wtm::LakeStandingMemo memo;
         (void)wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
         count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo, nullptr, &check));
@@ -1072,7 +1072,7 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
                "next arrivals that differ %ld | the walks had %ld merges, %ld splits, %ld stays, %ld cells' shedding changed, %ld arrivals\n",
                check.rates, check.nexts, check.worst, check.nexts_differ, merges, splits, stays, seen.shed_writes, seen.shed_arrivals);
   CHECK(ran_out == 0);
-  CHECK(taken == 5);                                       // guards: the walks did hold what the sums must follow
+  CHECK(taken == 5);                                       // guards: the calls did hold what the sums must follow
   CHECK(merges > 0);
   CHECK(splits > 0);
   CHECK(stays > 0);
@@ -1088,10 +1088,10 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
   // AN IDENTITY (wtm::LakeWalkCheck). Every sweep of a turn goes over a kept list of the unit's active lakes
   // and no longer over all its nodes. The list is changed at the event that makes a node a lake or ends it
   // (a merge, a split), and a node that is no lake holds what the sweeps used to write to it every round.
-  // Here the walk also makes the list from the unit's nodes, before and after every round of the rules and
-  // before and after the events of every turn, and the kept one must be that one, lake for lake. Walks with
+  // Here the extended FSM also makes the list from the unit's nodes, before and after every round of the rules
+  // and before and after the events of every turn, and the kept one must be that one, lake for lake. Calls with
   // merges (in the standing water, and later by rate) and splits (at an event, and by the saddle rule), in
-  // units and with every lake in one walk; the guards say they were there.
+  // units and with every lake in one call; the guards say they were there.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
   long merges = 0, splits = 0, ran_out = 0;
@@ -1126,7 +1126,7 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
 namespace {
 // Three lakes in a row, each over its sill into the next and the last to the ocean, every one a unit of its
 // own: x and y stand above their sills from the start and stay full, z rises. x's surplus is 1e-13 of y's.
-// Walked all together, the passes of the spills end with y's spill changed in the last pass by less than their
+// Run all together, the passes of the spills end with y's spill changed in the last pass by less than their
 // tolerance, so z is sent y's spill as it was a pass before; and z's upper cells start below their surface
 // and reach it part way through the stage, each at a quiet moment, which works out what z is sent again.
 // `y_dry` (below zero): y also has a cell above its sill, which starts that far below its surface and, once
@@ -1178,9 +1178,9 @@ Chain chain_of_units(const double q01, const double q3, const double q4, const d
 }  // namespace
 
 namespace {
-// THE WALKS THE TWO IDENTITIES OF THE RULES ARE HELD ON (wtm::LakeRulesDue): the Minneopa saddle blended between
+// THE CALLS THE TWO IDENTITIES OF THE RULES ARE HELD ON (wtm::LakeRulesDue): the Minneopa saddle blended between
 // its two iterations; two basins with a ground at their saddle, from starts on every side of it, in units and
-// with every lake in one walk; the same with every cell starting below its surface and arriving part way
+// with every lake in one call; the same with every cell starting below its surface and arriving part way
 // through; the four units, unit by unit and all together; the row of three, likewise. `after`: called when
 // each of the five is done, so that a case can say that each gave it something to hold.
 struct RuleWalks { long merges = 0, splits = 0, ran_out = 0; };
@@ -1218,7 +1218,7 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
   }
   after();
   {
-    Sharp sharp;                                           // the four units, walked unit by unit and all together
+    Sharp sharp;                                           // the four units, run unit by unit and all together
     for (const double q01 : {0.3, 2.6, 4.0})
       for (const double q3 : {0.4, 3.0})
         for (const double q4 : {0.2, 2.2})
@@ -1249,10 +1249,10 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
   // made again at every round of the rules. They are now left standing until an event changes what they are
   // made from: a node becoming a lake or ending as one, a lake becoming full or ceasing to be, a full lake's
   // dry rate changing, the clock reaching the moment another unit sends something else, a quiet moment
-  // writing another number into them (wtm::LakeRulesDue). Here, at every round in which they stand, the walk
-  // also makes them again, and what stood must be that to the last bit. Walks with merges and splits, cells
+  // writing another number into them (wtm::LakeRulesDue). Here, at every round in which they stand, the extended
+  // FSM also makes them again, and what stood must be that to the last bit. Calls with merges and splits, cells
   // that arrive at a full lake, units that send to units at rates that change during the stage, full lakes
-  // that spill into lakes of their own walk, and the row of three in which the passes stop early.
+  // that spill into lakes of their own call, and the row of three in which the passes stop early.
   wtm::LakeWalkCheck  check;
   wtm::LakeWalkTiming seen;
   std::vector<long>   held;
@@ -1261,11 +1261,11 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
                "were made in %ld | the walks had %ld merges, %ld splits, %ld arrivals\n",
                check.spills_held, check.spills_differ, seen.rule_rounds, seen.rule_spills_made, n.merges, n.splits, seen.shed_arrivals);
   CHECK(n.ran_out == 0);
-  CHECK(n.merges > 0);                                     // guards: the walks did hold what ends a standing
+  CHECK(n.merges > 0);                                     // guards: the calls did hold what ends a standing
   CHECK(n.splits > 0);
   CHECK(seen.shed_arrivals > 0);
   REQUIRE(held.size() == 5);
-  CHECK(held[0] > 0);                                      // and each kind of walk had rounds in which the spills stood
+  CHECK(held[0] > 0);                                      // and each kind of call had rounds in which the spills stood
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(seen.rule_spills_made > 0);
   CHECK(seen.rule_spills_made < seen.rule_rounds);
@@ -1273,15 +1273,15 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
 }
 
 TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a walk on its own arrays gives") {
-  // AN IDENTITY (wtm::LakeWalkSpace). A walk made every one of its arrays and gave them up at its end; the
-  // caller now keeps them and hands them to the next walk, which fills them as it filled its own. So a walk
-  // on kept arrays must give, to the last bit and in every cell, what the same walk gives on arrays of its
-  // own, whatever the walk before left in them. Here one LakeWalkSpace goes through walks of different
+  // AN IDENTITY (wtm::LakeWalkSpace). A call of the extended FSM made every one of its arrays and gave them up
+  // at its end; the caller now keeps them and hands them to the next call, which fills them as it filled its
+  // own. So a call on kept arrays must give, to the last bit and in every cell, what the same call gives on
+  // arrays of its own, whatever the call before left in them. Here one LakeWalkSpace goes through calls of different
   // landscapes in turn, of different sizes, wet and dry, with merges, splits, lakes resting on a ground and
   // giving to one, cells that arrive part way through, a cell that lies in no lake's leaf, kept standing
-  // lakes, every lake in one walk; sometimes the result's arrays are handed back and sometimes not. Before
-  // each walk the kept arrays that the walk does not fill are spoiled (not-a-number in every entry): they
-  // are not filled because the walk writes an entry before it reads it, and one read too early would show.
+  // lakes, every lake in one call; sometimes the result's arrays are handed back and sometimes not. Before
+  // each call the kept arrays that the call does not fill are spoiled (not-a-number in every entry): they
+  // are not filled because the extended FSM writes an entry before it reads it, and one read too early would show.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkSpace space;
   long walks = 0, differ = 0, merges = 0, splits = 0, stays = 0, wet_cells = 0, in_no_leaf = 0, handed_back = 0;
@@ -1300,7 +1300,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
     for (const int l : own.lake) wet_cells += l >= 0 ? 1 : 0;
     for (const double v : own.stored_end) in_no_leaf += std::isnan(v) ? 1 : 0;
     CHECK_FALSE(own.ran_out);
-    if (walks % 4 != 0) { space.take_back(kept); handed_back++; }   // (three walks in four hand the result's arrays back)
+    if (walks % 4 != 0) { space.take_back(kept); handed_back++; }   // (three calls in four hand the result's arrays back)
   };
   for (int k = 0; k <= 120; k++) {
     {                                                      // a ground of three cells at the lake's level: one gains, one loses and is held
@@ -1310,7 +1310,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
       Two dry = w;                                         // the same ground with no water anywhere: no lake reaches a cell
       for (double& v : dry.stored0) v = -0.5;
       for (double& v : dry.inflow) v = 0.05;
-      for (const int which : {0, 1, 2}) {                  // (the short walk ends while the cell is still pinned; the dry one follows it)
+      for (const int which : {0, 1, 2}) {                  // (the short call ends while the cell is still pinned; the dry one follows it)
         const Two& u = which == 1 ? dry : w;
         const double tau = which == 0 ? 0.05 : which == 1 ? 0.3 : 2.0;
         space.spoil();
@@ -1352,7 +1352,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
       wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
       hold(a, wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp));
     }
-    {                                                      // the four units, 23 cells; and taking up standing lakes a walk before it kept
+    {                                                      // the four units, 23 cells; and taking up standing lakes a call before it kept
       Sharp sharp;
       const Chain w = chain_of_units(0.3 + 0.03 * k, k % 2 ? 0.4 : 3.0, k % 3 ? 0.2 : 2.2, 0.6, k % 5 ? 5.2 : 6.8);
       space.spoil();
@@ -1371,7 +1371,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
                "%ld splits, %ld stays, %ld cells under a lake at their end, %ld cells in no leaf; the result's arrays were handed back after %ld\n",
                walks, differ, merges, splits, stays, wet_cells, in_no_leaf, handed_back);
   CHECK(walks > 1200);
-  CHECK(merges > 0);                                       // guards: the walks did leave something in the arrays
+  CHECK(merges > 0);                                       // guards: the calls did leave something in the arrays
   CHECK(splits > 0);
   CHECK(stays > 0);
   CHECK(wet_cells > 0);
@@ -1433,11 +1433,11 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
   // Here every moment taken the short way is put back and taken in full from the same state, and the two must
   // leave the same numbers to the last bit: the clock, the lake's time under water, what it sent to the ocean,
   // what it is sent, its rate, what it sends on, the place in every rate sent in, what the unit sends, whether
-  // the rules must take the moment, whether the spills still stand. Walks in which a lake at the foot of a
+  // the rules must take the moment, whether the spills still stand. Calls in which a lake at the foot of a
   // chain passes on a dozen changes, sends to the ocean and to another unit, has a cell of its own arrive (not
   // plain), is sent too little to stay full (the rules), is handed a lump part way through, and is sent a rate
   // that only begins part way through.
-  // (The check is told `moments`: the walk then takes no windows, and every plain moment is one by itself.)
+  // (The check is told `moments`: the extended FSM then takes no windows, and every plain moment is one by itself.)
   Sharp sharp;
   wtm::LakeWalkCheck  check;
   check.moments = true;
@@ -1504,16 +1504,16 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
   (void)spills_lone;
   CHECK(ran_out == 0);
   REQUIRE(held.size() == 5);
-  CHECK(held[0] > 500);                                    // guards: each kind of walk had moments taken the short way
+  CHECK(held[0] > 500);                                    // guards: each kind of call had moments taken the short way
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(seen.quiet_plain > 0);
   CHECK(check.plain_differ == 0);
-  CHECK(seen.quiet_windows == 0);                          // guard: no window was taken in these walks
+  CHECK(seen.quiet_windows == 0);                          // guard: no window was taken in these calls
 }
 
 TEST_CASE("lake series: read change by change, its integral and its least are those of the entries it shows") {
   // AN IDENTITY OF THE TYPE (wtm::LakeSeries). A series is pieces that show entries written once, with an offset.
-  // Here series are built the way the walk builds them: entries of their own, windows on a feed's entries (some
+  // Here series are built the way the extended FSM builds them: entries of their own, windows on a feed's entries (some
   // with an offset below nothing, so that the piece sends nothing somewhere), and windows on windows. What is
   // held, against the entries themselves gone over one by one:
   //   (1) each_change, plain(), and the reader's place (settle, now, next) give the same changes, to the last bit;
@@ -1740,8 +1740,8 @@ Confluence confluence_above_a_chain(const double shift, const int part) {
   w.net.finish();
   return w;
 }
-// The largest difference between two walks' answers at any cell, as a share of the larger of the two numbers, or
-// of one where both are smaller (as the walks in parts are held against the whole above); cells where both are
+// The largest difference between two calls' answers at any cell, as a share of the larger of the two numbers, or
+// of one where both are smaller (as the calls in parts are held against the whole above); cells where both are
 // not-a-number count as the same.
 double walks_apart(const wtm::ExtendedFsmResult& a, const std::vector<std::size_t>& cells_a, const wtm::ExtendedFsmResult& b) {
   double worst = 0.0;
@@ -1762,13 +1762,13 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // AN IDENTITY (wtm::LakeWalkCheck, held_stretch in extended_fsm_stage). A full lake takes a run of plain moments
   // at once (a window): its time under water is the length of the run, what it sent to the ocean an integral,
   // whether it would fall the least of what it is sent, and what it sends on is the entries it is sent, shown
-  // with its own rate added (wtm::LakeSeries). Here every plain stretch of every walk is taken moment by moment
-  // first (plain_moments, the walk as it was), put back, and taken with windows from the same state. The two
+  // with its own rate added (wtm::LakeSeries). Here every plain stretch of every call is taken moment by moment
+  // first (plain_moments, the extended FSM as it was), put back, and taken with windows from the same state. The two
   // must leave the same to the last bit: the moment, what the lake is sent, its rate, the place in every rate
   // sent in, whether the rules must take the next moment, whether the spills stand. By rounding they may
   // differ in the lake's time under water, what it sent to the ocean, and what it sends, read change by change;
   // the largest such difference is printed and bounded as the dry rates' is (1e-13 of the size of what was
-  // added). The walks: the foot of a chain; the four units; a lake that another part stops keeping full (it
+  // added). The calls: the foot of a chain; the four units; a lake that another part stops keeping full (it
   // falls: the window ends before that change); the same with two rates sent in (their sum written down), which
   // change at moments of their own, at the same moments, and at the same moment and then one alone; a
   // lump handed over part way; a rate that begins part way; and a confluence above a chain, as one landscape
@@ -1886,11 +1886,11 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   }
   held.push_back(check.windows_held);
   // THE LEAST OF A STRETCH, AND A PIECE THAT SENDS NOTHING SOMEWHERE. One lake with one feed, sent a series built
-  // here by hand, entry by entry with its offset, as the type allows. Two things are held that the walks above
+  // here by hand, entry by entry with its offset, as the type allows. Two things are held that the calls above
   // cannot show. Which least is asked (the stretch's own, not the smallest amount of all the entries) decides
-  // only how many changes are taken in windows, never the answer: (a) and (b) hold the count. And the walk's
+  // only how many changes are taken in windows, never the answer: (a) and (b) hold the count. And the extended FSM's
   // own lakes do not leave an entry below nothing INSIDE a piece they write (each takes a stretch only as far
-  // as its own rate stays above nothing; a rounding tie apart), so no walk made of them reaches the refusal:
+  // as its own rate stays above nothing; a rounding tie apart), so no call made of them reaches the refusal:
   // (c) hands the lake such a piece.
   //   (a) a small amount OUTSIDE the stretch. The lake is full by itself. Its feed's first piece shows 2.0, 1.8,
   //       1.5 under an offset of -1 (it sends 1.0, 0.8, 0.5); the second 0.1, 0.6 under none. The smallest
@@ -1928,7 +1928,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   const bool fell_c = one_feed(0.2, {{0.0, 2.0, -1.0}, {0.05, 1.8, -1.0}, {0.1, 0.5, -1.0}, {0.15, 0.3, -1.0}});
   const long viewed_c = seen.quiet_viewed - viewed_before, refused_c = seen.quiet_refused - refused_before;
   // THE CONFLUENCE ABOVE A CHAIN, with counts of its own (`fix`): as one landscape with every stretch held; the
-  // same walk with no check (the walk as the model makes it) against the walk moment by moment, cell by cell;
+  // same call with no check (the extended FSM as the model makes it) against the call moment by moment, cell by cell;
   // and in two parts, the upper part's series crossing to the lower through an exchange by hand.
   wtm::LakeWalkTiming fix, fix_upper, fix_lower;
   wtm::LakeWalkCheck  by_moments;
@@ -1989,7 +1989,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
                merged_shared_then_alone, fell_shared_then_alone ? 1 : 0, viewed_a, refused_a, fell_a ? 1 : 0, viewed_b, refused_b, fell_b ? 1 : 0, viewed_c, refused_c, fell_c ? 1 : 0);
   CHECK(ran_out == 0);
   REQUIRE(held.size() == 7);
-  CHECK(held[0] > 80);                                     // guards: each kind of walk had stretches held
+  CHECK(held[0] > 80);                                     // guards: each kind of call had stretches held
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(check.windows_taken > 300);
   CHECK(fell == 3);                                        // the three lakes that are sent too little did fall
@@ -2007,7 +2007,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(refused_c > 0);
   CHECK(!fell_c);
   // the confluence: rates that CHANGE inside windows (more than three changes a window), on one feed and on
-  // several; a lake's own event ending a window (more windows a walk than the four lakes that pass on: one of
+  // several; a lake's own event ending a window (more windows a call than the four lakes that pass on: one of
   // them took two, and only an event of its own lies between two windows of one lake); a rank crossing, by a
   // series that the lake above made of windows (the upper part's lakes took windows on one feed, and only C
   // has one feed and sends across), written out; and the lower part's lakes stand on the entries that came
@@ -2031,13 +2031,13 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
 
 TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part ends where one walk over the step puts it") {
   // WHERE THE SPLIT FAULT ACTED (2026-12-24; found by tests/lake_in_solve_evaporation). In the
-  // integrated model a step is two walks: stage 1 through gamma dt, and stage 2 through (1 - gamma) dt from where stage 1
-  // left each cell, with each cell's inflow to it made of what stage 2 carries over from stage 1
-  // (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one walk through the
-  // whole step is the exact line (the walk is exact between events, and the events are its own), and so is the
+  // integrated model a step is two calls of the extended FSM: stage 1 through gamma dt, and stage 2 through
+  // (1 - gamma) dt from where stage 1 left each cell, with each cell's inflow to it made of what stage 2 carries
+  // over from stage 1 (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one call through the
+  // whole step is the exact line (the extended FSM is exact between events, and the events are its own), and so is the
   // two-stage step: carried over is C2 x what each cell took in itself, and C2 gamma + C3 = 1 - gamma, so stage 2
   // hands each cell its own rate again. THE IDENTITY: each part's water at the end of the step, after a split
-  // inside it, is what one walk over the step leaves it, which is the part's volume at its sill at the split
+  // inside it, is what one call over the step leaves it, which is the part's volume at its sill at the split
   // plus its own budget since. Carried over as the cell's change of stored water, the moves the merged lake
   // made between the parts in stage 1 reached stage 2 as the parts' own inflow after they were two lakes: A
   // ends higher and B lower, by C2 x the move (on the model, 1.05e-03 and 1.72e-03 m at 0.25-yr steps).
@@ -2056,7 +2056,7 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
       const trbdf2::LakeCellStage1 st{w.stored0[c], s1.stored_end[c], s1.evaporated[c], w.inflow[c], s1.shed[c]};
       q2[c] = (trbdf2::lake_stage2_carried(st, tau1) + trbdf2::stage2_source(w.inflow[c] * dt, 0.0)) / tau2;
     }
-    double moved_into_a = 0.0;                             // what the stage-1 walk moved into A's cells from B's
+    double moved_into_a = 0.0;                             // what the stage-1 call moved into A's cells from B's
     for (const std::size_t c : w.a) moved_into_a += s1.stored_end[c] - w.stored0[c] + s1.evaporated[c] + s1.shed[c] - w.inflow[c] * tau1;
     const auto s2 = wtm::extended_fsm_stage(w.net, s1.stored_end, q2, tau2, ramp);
     double a_two = 0.0, a_one = 0.0, b_two = 0.0, b_one = 0.0, worst = 0.0;
@@ -2082,12 +2082,13 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
 }
 
 TEST_CASE("lake network: standing lakes kept by the caller's mark of its starting water, and a mark that stood while the water changed is found (F1)") {
-  // THE STAGE MARK (wtm::LakeStandingMemo::mark; the margin walk, 2026-12-25). A caller that knows when its starting
-  // water changes says so with a mark, and the standing lakes kept from the walk before are taken up while the mark
-  // stands, without comparing the water cell by cell. (1) The mark moves with the water: each walk is the walk of
-  // every cell (held beside), the lakes are made when the mark moves and taken up while it stands. (2) THE BITE: the
-  // mark stands while the water changes. The walk then takes up lakes made for other water, and the identity
-  // check, which compares the water, counts it (F1) and finds the walk differs; that walk differs on purpose, and
+  // THE STAGE MARK (wtm::LakeStandingMemo::mark; the margin version of the extended FSM, 2026-12-25). A caller that
+  // knows when its starting water changes says so with a mark, and the standing lakes kept from the call before are
+  // taken up while the mark stands, without comparing the water cell by cell. (1) The mark moves with the water: each
+  // call gives the frozen extended FSM's answer over every cell (held beside), the lakes are made when the mark moves
+  // and taken up while it stands. (2) THE BITE: the
+  // mark stands while the water changes. The extended FSM then takes up lakes made for other water, and the identity
+  // check, which compares the water, counts it (F1) and finds the call differs; that call differs on purpose, and
   // the check's counts are put back after it.
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
   REQUIRE(b.on);
@@ -2112,14 +2113,14 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   const wtm::LakeWalkBeside::Counts before = b.n;
   b.strict = false;
   std::fprintf(stderr, "LAKE WALK BESIDE: the next walk differs ON PURPOSE (the bite of F1: a stage mark that stands while the starting water changes)\n");
-  (void)walk(w.stored0, w.inflow);                         // the water of the first walks, the mark of the wetter
+  (void)walk(w.stored0, w.inflow);                         // the water of the first calls, the mark of the wetter
   b.strict = true;
   const long f1 = b.n.f1 - before.f1, differ = b.n.differ - before.differ, cells_differ = b.n.cells_differ - before.cells_differ;
   b.n = before;
-  CHECK(memo.taken == 3);                                 // the walk took up the lakes kept for the wetter water
+  CHECK(memo.taken == 3);                                 // the call took up the lakes kept for the wetter water
   CHECK(f1 == 1);
   CHECK(differ == 1);
-  CHECK(cells_differ > 0);                                // and its answer is not the walk of every cell's
+  CHECK(cells_differ > 0);                                // and its answer is not the frozen extended FSM's
 }
 
 namespace {
@@ -2148,10 +2149,10 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
   //   One lake over a cell at 0, 0.8 deep, and one cell at 1, both gaining 1.5. It rises at 1.5 - OPEN + (1.5 - LAND)
   // = 0.9 and is at the second cell at t = 0.2 / 0.9. There it stays: that cell under water would lose more than the
   // lake has, and dry it sheds more than the lake loses. The lump comes later, or not at all.
-  //   The quantity read is the balance of the walk, which is what the ground's second inflow breaks. The walk
-  // before the margin walk (frozen) has the defect and is asked too: it makes water, as much as the ground took in
+  //   The quantity read is the balance of the extended FSM, which is what the ground's second inflow breaks. The
+  // extended FSM before the margin version (frozen) has the defect and is asked too: it makes water, as much as the ground took in
   // from the start of the rest to the lump, so the case does reach the event. The two differ here on purpose, so
-  // the identity check is off for these walks.
+  // the identity check is off for these calls.
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
   const bool on = b.on;
   b.on = false;
@@ -2180,7 +2181,7 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
 }
 
 TEST_CASE("lake network: a lake resting on a ground that is handed too little to rise goes on resting") {
-  // The lake of the case above, handed a lump smaller than the walk tells from nothing (relevel: 1e-12 of volume), such as
+  // The lake of the case above, handed a lump smaller than the extended FSM tells from nothing (relevel: 1e-12 of volume), such as
   // the rounding a full lake above sends on. It stays on its ground. It was set moving instead, with its ground still
   // held: by itself, without that ground, the lake loses, so it fell, and the ground's inflow and evaporation went to no
   // books from then on.
@@ -2406,7 +2407,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
     const std::size_t      n     = whole.z.size();
     const auto             cells = regions::cells_by_unit(whole);
     std::vector<regions::Water>          given;
-    std::vector<wtm::ExtendedFsmResult> one;                 // the walk on one rank
+    std::vector<wtm::ExtendedFsmResult> one;                 // the extended FSM on one rank
     for (const bool wet : {true, false}) {
       given.push_back(regions::water(n, wet));
       one.push_back(wtm::extended_fsm_stage(whole, given.back().stored0, given.back().inflow, regions::TAU, ramp));
@@ -2427,7 +2428,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
         MPI_Allreduce(MPI_IN_PLACE, &units, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
         CHECK(units == static_cast<long>(whole.units.size()));
         CHECK(parts.units_all == static_cast<long>(whole.units.size()));
-        std::vector<int> times(n, 0), walker(n, 0);          // by cell: the ranks that walk it, and which
+        std::vector<int> times(n, 0), walker(n, 0);          // by cell: the ranks that run it, and which
         for (const PetscInt c : parts.needed) { times[c]++; walker[c] += rank; }
         MPI_Allreduce(MPI_IN_PLACE, times.data(), static_cast<int>(n), MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
         MPI_Allreduce(MPI_IN_PLACE, walker.data(), static_cast<int>(n), MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
@@ -2457,7 +2458,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
         split += units_cut;
         empty_ranks += grid.own.empty() && !by_catchment;
 
-        // EACH CELL'S VALUE REACHES THE RANK THAT WALKS IT, AND COMES BACK TO THE CELL. Every other cell gets `elsewhere`.
+        // EACH CELL'S VALUE REACHES THE RANK THAT RUNS IT, AND COMES BACK TO THE CELL. Every other cell gets `elsewhere`.
         std::vector<double> there;
         parts.to_local(number, there);
         long lost = 0;
@@ -2475,7 +2476,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
         }
         CHECK(lost == 0);
 
-        // THE LINKS THAT CROSS, from the network and who walks what.
+        // THE LINKS THAT CROSS, from the network and who runs what.
         std::vector<long> links_to(whole.nodes.size(), 0);   // by leaf: the lakes on other ranks that spill into it
         long              crossing = 0;
         for (std::size_t k = 0; k < whole.nodes.size(); k++) {
@@ -2486,7 +2487,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
         CHECK(parts.links_crossing == crossing);
         if (cut.at_saddles) saddle_links += crossing;
 
-        // THE WALK, as the model makes it.
+        // THE EXTENDED FSM, as the model makes it.
         std::vector<int> whole_node(parts.local.nodes.size(), -1);
         for (std::size_t k = 0; k < parts.to_local_node.size(); k++) if (parts.to_local_node[k] >= 0) whole_node[parts.to_local_node[k]] = static_cast<int>(k);
         for (std::size_t w = 0; w < given.size(); w++) {
@@ -2547,7 +2548,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
           for (std::size_t l = 0; l < links_to.size(); l++) too_many += records_to[l] > links_to[l];
           CHECK(too_many == 0);
 
-          // THE ANSWER IS THE WALK ON ONE RANK, at every cell: its water, what it evaporated and shed, and its lake.
+          // THE ANSWER IS THE EXTENDED FSM ON ONE RANK, at every cell: its water, what it evaporated and shed, and its lake.
           std::vector<double> lake(r.lake.size());
           for (std::size_t c = 0; c < lake.size(); c++) lake[c] = r.lake[c] < 0 ? -1.0 : static_cast<double>(whole_node[r.lake[c]]);
           const std::vector<double>* mine[4] = {&r.stored_end, &r.evaporated, &r.shed, &lake};
@@ -2598,16 +2599,16 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
 }
 
 TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {
-  // AN IDENTITY (wtm::lake_walk_beside; the margin walk, 2026-12-25). Every walk of every case in this file has
-  // been made twice: as the walk is, on arrays spoiled to not-a-number first, and as it was before the margin
-  // walk (src/extended_fsm_all_cells.hpp, frozen), and held against it to the last bit: every cell's stored water,
-  // evaporation, shedding and lake; every lake; the counts and the water dropped; whether the standing lakes
-  // kept were taken up; and every record handed to another part. And the margin walk's own objects: every cell
-  // the walk did not make has its own answer, in the frozen walk too; every cell the frozen walk changed from its
-  // start, the walk made; and a lake's cells under water are its first grounds. A difference throws in the case
-  // it happens in.
-  // This case walks the landscapes once more, so that it holds by itself, among them with the standing lakes
-  // kept from a walk before and in two parts with the overflow handed across, and says what was held.
+  // AN IDENTITY (wtm::lake_walk_beside; the margin version of the extended FSM, 2026-12-25). Every call of the
+  // extended FSM in every case of this file has been made twice: as the extended FSM is, on arrays spoiled to
+  // not-a-number first, and as it was before the margin version (src/extended_fsm_all_cells.hpp, frozen), and held
+  // against it to the last bit: every cell's stored water, evaporation, shedding and lake; every lake; the counts
+  // and the water dropped; whether the standing lakes kept were taken up; and every record handed to another part.
+  // And the margin version's own objects: every cell the extended FSM did not make has its own answer, in the
+  // frozen extended FSM too; every cell the frozen extended FSM changed from its start, the extended FSM made; and a
+  // lake's cells under water are its first grounds. A difference throws in the case it happens in.
+  // This case runs the extended FSM on the landscapes once more, so that it holds by itself, among them with the
+  // standing lakes kept from a call before and in two parts with the overflow handed across, and says what was held.
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
   REQUIRE(b.on);
   REQUIRE(b.strict);
@@ -2618,7 +2619,7 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
       for (int k = 0; k <= 20; k++) {
         const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.2 * k, k % 2 ? 0.7 : -0.6);
         for (const bool together : {false, true}) (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together);
-        wtm::LakeStandingMemo memo;                         // the standing lakes kept, and taken up by the second walk
+        wtm::LakeStandingMemo memo;                         // the standing lakes kept, and taken up by the second call
         for (const double q : {0.3, 1.1}) {
           std::vector<double> inflow = w.inflow;
           for (double& v : inflow) v *= q;
@@ -2661,12 +2662,12 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
   CHECK(b.n.differ == 0);
   CHECK(b.n.cells_differ == 0);
   CHECK(b.n.sends_differ == 0);
-  CHECK(b.n.own_differ == 0);                              // every cell the walk did not make has its own answer, in the frozen walk too
-  CHECK(b.n.changed_unmade == 0);                          // and every cell the frozen walk changed, the walk made
+  CHECK(b.n.own_differ == 0);                              // every cell the extended FSM did not make has its own answer, in the frozen one too
+  CHECK(b.n.changed_unmade == 0);                          // and every cell the frozen extended FSM changed, the extended FSM made
   CHECK(b.n.outside_prefix == 0);                          // a lake's cells under water are its first grounds (F4)
   CHECK(b.n.f1 == 0);                                      // no stage mark stood while the starting water changed (F1)
   CHECK(b.n.standing_unlike == 0);                         // every cell under the standing water is as its flag makes it
-  CHECK(b.n.opened > 0);                                   // guards: the walks made cells, and left cells unmade; standing lakes were taken up
+  CHECK(b.n.opened > 0);                                   // guards: the calls made cells, and left cells unmade; standing lakes were taken up
   CHECK(b.n.opened < b.n.cells);
   CHECK(b.n.wet > 0);
   CHECK(b.n.taken > 0);
