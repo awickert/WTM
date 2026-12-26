@@ -572,7 +572,7 @@ void set_starting_values(AppCtx& user_context, ArrayPack& arp) {
   // cells, and if so, record these values as changes to the ocean.
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] == 0) {
+    if (!wtm::in_the_books(mask[c])) {   // water off the cells the books count has left the model
       if (start_wtd[c] > 0)
         arp.total_loss_to_ocean_gw += start_wtd[c] * face_table.area(c);
       else
@@ -699,7 +699,7 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
     const double dt = user_context.deltat;
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
-      if (mask[c] == 0) continue;  // only LAND cells drain to ocean
+      if (!wtm::in_the_books(mask[c])) continue;  // only LAND cells drain to ocean
       const wtm::LocalCell here = layout.local_of(c);
       const double         h_c  = xx[here];
       // Volume flux through each land->ocean face = dt * G * h_c, with the SAME face conductance
@@ -809,7 +809,7 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   };
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] == 0) continue;
+    if (!wtm::in_the_books(mask[c])) continue;
     if (evap_active) {
       const double P     = precip[c] / SECONDS_IN_A_YEAR;
       const double depth = quad([&](double w) { return evapRemoval(w, evap[c], owe[c], P); }, c);
@@ -907,7 +907,7 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, bool e
                           : wtm::OwnView<const double>();
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] == 0) continue;  // ocean: Dirichlet, no storage/recharge (flux counted separately)
+    if (!wtm::in_the_books(mask[c])) continue;  // ocean: Dirichlet, no storage/recharge (flux counted separately)
     const double poro = porosity[c];
     const double w1   = x[c] - topo[c];           // w^{n+1}
     const double w0   = start_wtd[c];             // w^n (not yet overwritten by the copy-back)

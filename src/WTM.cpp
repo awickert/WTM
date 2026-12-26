@@ -1884,7 +1884,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const auto            et_eff = layout.read_own(user_context.et_eff_vec);
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
-      if (mask[c] == 0) continue;
+      if (!wtm::in_the_books(mask[c])) continue;
       // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
       // input must not also have it netted out -- that subtracts the same water twice and moves
       // columns 9 and 16 by the whole ET volume. et_eff_vec is 0 unless et_iterated is on, so every
@@ -2567,7 +2567,7 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
   s.v_before = v_before;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] != 0) s.v_after += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+    if (wtm::in_the_books(mask[c])) s.v_after += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
   }
   // THE WHOLE GRID, NOT THIS RANK'S SHARE (2026-12-23). The stored volume above is summed over
   // this rank's own cells, and the five accumulators are each rank's part, which PrintValues adds
@@ -2773,8 +2773,10 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
 
 // output.trace: budget -- THE TERMS OF ONE REPORT'S BUDGET, each where it stands when the run log row is
 // written (REPORTTRACE, printed just before PrintValues). The run log closes the budget on the stored volume of
-// rank 0's arp.wtd over every cell; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land.
-// This prints both, the ocean cells' part of the first, the water the coupling still owes the next step
+// rank 0's arp.wtd over the land; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land: both
+// over the cells the books count (wtm::in_the_books, across.hpp). This prints both, and in stored_log_ocean the water
+// of rank 0's other cells (the sea, the cells outside the study area and the outlets), which the books leave out and
+// which until 2026-12-26 the run log's stored volume included; and the water the coupling still owes the next step
 // (coupling_handoff), and every accumulator the run log's residual is made of, summed over the ranks, so that a
 // report whose budget does not close can be taken apart term by term. Answer-neutral.
 static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
@@ -2788,7 +2790,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   double mine[14] = {0};
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] == 0) continue;
+    if (!wtm::in_the_books(mask[c])) continue;
     mine[0] += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
     mine[1] += handoff[c] * faces.area(c);
   }
@@ -2809,7 +2811,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   double land = 0.0, ocean = 0.0;
   if (mpi_rank == 0)
     for (size_t k = 0; k < arp.wtd.size(); k++)
-      (arp.land_mask.data()[k] != 0 ? land : ocean) += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
+      (wtm::in_the_books(arp.land_mask.data()[k]) ? land : ocean) += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   PetscPrintf(PETSC_COMM_WORLD,
               "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
               "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
@@ -2828,7 +2830,7 @@ static double budget_trace_before(AppCtx& user_context) {
   double v = 0.0;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] != 0) v += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+    if (wtm::in_the_books(mask[c])) v += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
   }
   double v_all = 0.0;   // over every rank's cells: see budget_trace_sample
   MPI_Allreduce(&v, &v_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -4212,7 +4214,7 @@ void update(
       long   ncell = 0, nabove = 0;
       if (mpi_rank == 0) {
         for (unsigned int k = 0; k < arp.wtd.size(); k++) {
-          if (arp.land_mask(k) == 0.f) continue;          // ocean cells are pinned; they say nothing
+          if (!wtm::in_the_books(arp.land_mask(k))) continue;   // ocean cells are pinned; they say nothing
           const double now  = arp.wtd(k);
           const double then = arp.wtd_old(k);
           const double d    = std::abs(now - then);
