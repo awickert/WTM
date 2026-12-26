@@ -2078,8 +2078,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         memo->give.push_back(cs.give); memo->held.push_back(cs.held); memo->pin.push_back(cs.pin);
       }
       if (memo->standing_unlike != 0)
-        std::fprintf(stderr, "LAKE WALK: %ld of the %ld cells the standing water covers were left by the first phase otherwise than they are kept "
-                     "(lake_cell_made): a walk that takes these lakes up does not make them as they were\n", memo->standing_unlike, memo->standing_cells);
+        std::fprintf(stderr, "EXTENDED FSM: %ld of the %ld cells the standing water covers were left by the first phase otherwise than they are kept "
+                     "(lake_cell_made): a call that takes these lakes up does not make them as they were\n", memo->standing_unlike, memo->standing_cells);
       // What is kept of what the units send is LUMPS: no rate has been written yet. (A copy of a series shows
       // the same entries as the series; one that held a rate would have to be written out first.)
       for (const Sent& sd : far_out) if (!sd.rate.empty()) throw std::logic_error("extended_fsm_stage: a rate was sent before the standing water was settled");
@@ -2131,7 +2131,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     for (std::size_t u = 0; u < nwalk; u++) if (ahead[u] == 0) free_units.insert(u);
   }
   const auto next_unit = [&]() -> std::size_t {
-    if (free_units.empty()) throw std::logic_error("extended_fsm_stage: no unit can be walked, but some are not (a ring of overflow between units)");
+    if (free_units.empty()) throw std::logic_error("extended_fsm_stage: no unit can be run, but some are not (a ring of overflow between units)");
     if (pipe->in_level_order()) return *free_units.begin();
     for (;;) {
       pipe->poll();
@@ -3149,9 +3149,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   const long wet_outside = (wet_made - wet_in_prefix) + (memo_fits ? memo->standing_cells - standing_made : 0);
   res.outside_prefix = dry_in_prefix + wet_outside;
   if (res.outside_prefix != 0)
-    std::fprintf(stderr, "LAKE WALK: %ld cells break the rule that a lake's cells under water are its first grounds (%ld under water outside them, %ld not under "
+    std::fprintf(stderr, "EXTENDED FSM: %ld cells break the rule that a lake's cells under water are its first grounds (%ld under water outside them, %ld not under "
                  "water inside them; a number below zero: cells under water that the list of cells made does not hold): their answers are not the "
-                 "walk's (benchmark/minneopa/margin_walk_design.md, F4)\n", res.outside_prefix, wet_outside, dry_in_prefix);
+                 "extended FSM's (benchmark/minneopa/margin_walk_design.md, F4)\n", res.outside_prefix, wet_outside, dry_in_prefix);
   if (timing) timing->opened_cells += static_cast<long>(cells.opened().size());
   if (lake_split_trace_on())                                 // (printed with every cell's answer: extended_fsm_margin)
     for (int k = 0; k < nn; k++) res.trace.push_back({k, run[k].active ? 1 : 0, run[k].W, run[k].mg});
@@ -3197,7 +3197,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
                 ++walk, tau, took, ran, held1 - held0, evap, ocean, held0 + took + ran - held1 - evap - ocean, res.dropped, res.merges, res.splits, res.ran_out ? 1 : 0);
   }
   if (lake_split_trace_on()) {
-    std::printf("SPLITTRACE walk tau=%.17g events=%ld merges=%ld splits=%ld\n", tau, res.events, res.merges, res.splits);
+    std::printf("SPLITTRACE call tau=%.17g events=%ld merges=%ld splits=%ld\n", tau, res.events, res.merges, res.splits);
     for (const LakeAnswer::NodeTrace& tr : a.trace) {
       const int   k  = tr.k;
       const auto& cl = net.nodes[k].cells;
@@ -3240,7 +3240,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 //                  water inside them (ExtendedFsmResult::outside_prefix, F4)
 // ON: in the unit cases (src/test_extended_fsm.cpp turns it on for every call, `strict`: a difference throws,
 // and the case it happened in fails), and in the model with WTM_WALK_BESIDE set in the environment: then a
-// difference is printed at once (LAKE WALK BESIDE ... DIFFERS) and counted, the model goes on with the extended FSM's
+// difference is printed at once (EXTENDED FSM BESIDE ... DIFFERS) and counted, the model goes on with the extended FSM's
 // own answer, and the totals are printed when the process ends. WTM_WALK_BESIDE=<a directory> also writes one
 // line a call to <directory>/beside.<process id>.txt. Off, it costs one test a call.
 struct ExtendedFsmBeside {
@@ -3265,15 +3265,15 @@ struct ExtendedFsmBeside {
       char name[4096];
       std::snprintf(name, sizeof name, "%s/beside.%ld.txt", e, static_cast<long>(getpid()));
       log = std::fopen(name, "w");
-      if (!log) std::fprintf(stderr, "LAKE WALK BESIDE: cannot write %s; the totals go to the error stream only\n", name);
+      if (!log) std::fprintf(stderr, "EXTENDED FSM BESIDE: cannot write %s; the totals go to the error stream only\n", name);
       else std::setvbuf(log, nullptr, _IOLBF, 0);            // line by line: a run that ends without closing it loses no call
     }
   }
   void report(FILE* f) const {
-    std::fprintf(f, "LAKE WALK BESIDE (process %ld): %ld walks held against the walk of every cell; walks that differ %ld | cells that differ %ld, "
+    std::fprintf(f, "EXTENDED FSM BESIDE (process %ld): %ld calls held against the extended FSM of every cell; calls that differ %ld | cells that differ %ld, "
                  "lakes %ld, counts %ld, sends %ld, standing lakes taken %ld | cells not made whose answer is not their own %ld, cells changed but "
-                 "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells walked %ld, made %ld "
-                 "(%.2f %%), under water at the end %ld (%.2f %%); walks that took the standing lakes up %ld\n",
+                 "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells run %ld, made %ld "
+                 "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld\n",
                  static_cast<long>(getpid()), n.walks, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
@@ -3424,13 +3424,13 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0;
   if (!same) N.differ++;
   if (B.log)
-    std::fprintf(B.log, "walk %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
+    std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
                  "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld\n",
                  N.walks, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
                  sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike);
   if (!same) {
     char what[768];
-    std::snprintf(what, sizeof what, "LAKE WALK BESIDE walk %ld DIFFERS from the walk of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
+    std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
                   "cells not made whose answer is not their own %ld, cells changed but not made %ld, cells outside the prefix rule %ld; a stage mark that "
                   "stood while the starting water changed (F1) %d, cells under the standing water kept by a flag they do not fit %ld",
                   N.walks, cells_differ, lakes_same ? "same" : "DIFFER", counts_same ? "same" : "DIFFER", sends_differ, memo_same ? "same" : "DIFFER",

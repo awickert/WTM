@@ -45,7 +45,7 @@ if [ "$CHECKS" = 1 ]; then
   source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null
   ( cd "$AFTER_ROOT" && tests/check.sh golden 2>&1 | tail -4 ) | sed 's/^/CHAINAB check /'
   ( cd "$AFTER_ROOT" && tests/lake_in_solve/run.sh "$AFTER_ROOT/build/wtm.x" 2>&1 | grep -a "PASS\|FAIL" | head -4 ) | sed 's/^/CHAINAB check /'
-  ( cd "$AFTER_ROOT" && build/test_dmda.x -tc="lake*" 2>&1 | grep -a "^LAKE \|test cases\|assertions" ) | cut -c1-260 | sed 's/^/CHAINAB unit /'
+  ( cd "$AFTER_ROOT" && build/test_dmda.x -tc="lake*" 2>&1 | grep -a "^LAKE \|^EXTENDED FSM \|test cases\|assertions" ) | cut -c1-260 | sed 's/^/CHAINAB unit /'
 fi
 for round in $(seq 1 "$ROUNDS"); do
   for which in before after; do

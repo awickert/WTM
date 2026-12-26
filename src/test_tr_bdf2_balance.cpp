@@ -240,7 +240,7 @@ TEST_CASE("TR-BDF2 skim debit: what is handed back, and to which stage") {
 // tally across rank links uses (WTM.cpp, link_step_sample): change one without the other and it fails.
 // SHOWN TO BITE 2026-12-24 (job 11066723): with lake_moved_step composed as the shed, C1*stage1 + stage2, the
 // balance reads 0.6401219331 against 0.6566904756 and the steady overflow 10372.2131779267 against 9250.0.
-TEST_CASE("TR-BDF2 lake walks: the water moved between lakes composes as lake_moved_step, with the carry") {
+TEST_CASE("TR-BDF2 extended FSM calls: the water moved between lakes composes as lake_moved_step, with the carry") {
   const ManufacturedStep m;
   const double dt   = 3.7e6;
   const double tau1 = GAMMA * dt;

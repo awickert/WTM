@@ -491,7 +491,7 @@ class ExtendedFsmPartsPipe : public LakePipe {
   }
   void receive_from(const int src) {
     if (left_[static_cast<std::size_t>(src)] <= 0)
-      throw std::logic_error("ExtendedFsmPartsPipe: waiting for rank " + std::to_string(src) + ", which has nothing more to send in this walk");
+      throw std::logic_error("ExtendedFsmPartsPipe: waiting for rank " + std::to_string(src) + ", which has nothing more to send in this call of the extended FSM");
     MPI_Status st;
     int        n = 0;
     MPI_Probe(src, TAG, P_.comm, &st);
@@ -504,7 +504,7 @@ class ExtendedFsmPartsPipe : public LakePipe {
       p += 2;
       const int i = (from >= 0 && from < static_cast<long>(P_.link_of_node.size())) ? P_.link_of_node[static_cast<std::size_t>(from)] : -1;
       if (i < 0 || P_.in_links[static_cast<std::size_t>(i)].rank != src || arrived_[static_cast<std::size_t>(i)])
-        throw std::logic_error("ExtendedFsmPartsPipe: rank " + std::to_string(src) + " sent node " + std::to_string(from) + ", which no link of this walk brings here");
+        throw std::logic_error("ExtendedFsmPartsPipe: rank " + std::to_string(src) + " sent node " + std::to_string(from) + ", which no link of this call of the extended FSM brings here");
       LakeFar& a = got_[static_cast<std::size_t>(i)];
       a = LakeFar{};
       if (sent) {
