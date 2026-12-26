@@ -5,7 +5,7 @@
 #
 # WHY THIS SUITE EXISTS. tests/xrank_adaptive and tests/report_boundary_dt ask these of the FillSpillMerge
 # coupling. Under the integrated model the error estimate no longer leaves out the cells FillSpillMerge changed, and the
-# lakes' walk is inside every evaluation, so the step sequence across ranks is a fresh claim there.
+# extended FSM is inside every evaluation, so the step sequence across ranks is a fresh claim there.
 #
 # The fixture: tests/lake_in_solve_ranks' (a field of pits in chains filling and spilling, lake units and
 # overflow links that cross ranks), its config, with adaptive steps as tests/lake_in_solve states them and
@@ -47,7 +47,7 @@
 # the same to 2e-10: the split of the cells was made by the coupling's running total over the step's passes, and a
 # loose pass, whose iterate differs between rank counts by up to 0.138 m, had put 7.06e-09 m at 56 lake cells on
 # 1 rank and 2.26e-10 m on 4, either side of the 1e-9 m bound (200 cells in the second part against 144). The
-# cells the lake walk answers for now form that part (src/transient_groundwater.cpp, the estimate). Was carried as
+# cells the extended FSM answers for now form that part (src/transient_groundwater.cpp, the estimate). Was carried as
 # an expected failure (KNOWN ESTIMATE) until then.
 #
 # SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never

@@ -5,7 +5,7 @@
 # cut equally, by land or by work (parallel.rank_cut), where lake units and the overflow links between
 # them really cross the ranks?
 #
-# WHY THIS SUITE EXISTS. Each lake unit (lakes that can merge) is walked on one rank, and what a unit
+# WHY THIS SUITE EXISTS. The extended FSM runs on each lake unit (lakes that can merge) on one rank, and what a unit
 # sends over its sill into a unit on another rank is passed on after each level (src/extended_fsm_parts.hpp,
 # exchange). tests/lake_in_solve compares 1 and 2 ranks on a landscape of ONE unit, so no unit has ever
 # been sent water by another rank in a test, and dev.lake_owners: catchment had no test at any level.
@@ -25,13 +25,13 @@
 # they are one object:
 #   CROSSES : the fixture is a test of the exchange: several units (at least 5), and on every rank count
 #             and setting compared at least one unit lies on more than one rank and at least one overflow
-#             link crosses ranks; catchment owners walk another share of the lake cells at home than
+#             link crosses ranks; catchment owners run the extended FSM on another share of the lake cells at home than
 #             cells owners do; the land and work cuts are other rectangles than the equal one. (1) the
 #             partition (ExtendedFsmParts::build); (2) the lines the run prints from it; (3) yes.
 #   SEES    : lakes fill to a sill and spill (fills and merges reported), and the table still moves while
 #             the arms are compared (ponded cells grow between reports).
 #   RANKS   : every arm's water table equals the 1-rank table at every report, as stored water at every
-#             land cell. (1) the walk's levels and the series each unit hands across a link; (2) the
+#             land cell. (1) the extended FSM's levels and the series each unit hands across a link; (2) the
 #             snapshots, downstream of both; (3) NO: the table is downstream of the exchange. A wrong
 #             exchange moves the table of every unit below the link, so this catches it, but it cannot
 #             say which link, and where the receiving lake is already full it does not see it at all
@@ -41,7 +41,8 @@
 #             PrintValues, irf.cpp), the Darcy outflow and the stored volume. (1) the reduced accumulators;
 #             (2) the run log; (3) yes.
 #   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
-#             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
+#             state; the budget closes at every report; nothing is DROPPED; no call of the extended FSM ran out of
+#             its guard.
 #   STORED  : at every report of every arm, the run log's stored volume (the table of record and what its
 #             leveling sent over a sill, ArrayPack::water_in_transit) is the solve's stored water and the water
 #             the coupling owes the next step (REPORTTRACE). (1) the leveling and water_in_transit; (2) the run
@@ -50,8 +51,8 @@
 #   LINKS   : at every accepted step of every arm, the water received across rank links equals the water
 #             sent, as many records were received as sent, and the run's closing line is the sum of its
 #             steps; water does cross on every arm with more than one rank, and none on 1 rank. (1) the
-#             records the walk hands the exchange and the records the exchange hands back, which the walk
-#             takes as its feeds (src/lake_link_tally.hpp); (2) LINKTRACE, the two read with one definition
+#             records the extended FSM hands the exchange and the records the exchange hands back, which the
+#             extended FSM takes as its feeds (src/lake_link_tally.hpp); (2) LINKTRACE, the two read with one definition
 #             (LakeSent::volume) and summed over the ranks; (3) yes: the two counts are made at the two ends
 #             of the exchange, so a record lost or changed on the way parts them.
 #   LINKS ALIKE: arms whose overflow links crossing ranks are the same set (the run prints the set as one number at

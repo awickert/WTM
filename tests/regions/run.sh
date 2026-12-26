@@ -17,7 +17,7 @@
 # REGIONS_MAPS="chain nested" runs those landscapes only.
 #
 # Each check with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one object:
-#   LAKES, TABLE : (1) the heads each rank solves for and the lake series the walks hand back; (2) the reports, gathered to
+#   LAKES, TABLE : (1) the heads each rank solves for and the lake series the extended FSM hands back; (2) the reports, gathered to
 #                  one raster; (3) no: downstream. A wrong exchange moves them, but they cannot say which.
 #   CLOSES, BOOKS: (1) the reduced accumulators; (2) the run log and BUDGETTRACE; (3) yes.
 #   LINKS        : (1) the records at the two ends of the exchange (src/lake_link_tally.hpp); (2) LINKTRACE; (3) yes.

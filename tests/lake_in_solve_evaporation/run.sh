@@ -28,10 +28,10 @@
 #   SEES    : the runs did what the suite is for. rise: fills to a sill and merges are reported, and
 #             the lake ends as one level above the saddle; fall: splits are reported, and the bowls end
 #             at two levels below the saddle; two: no split, and two levels below the saddle throughout.
-#             (1) the walk's event counters and the lake levels; (2) the end-of-run report line and the
+#             (1) the extended FSM's event counters and the lake levels; (2) the end-of-run report line and the
 #             water table at the pits; (3) yes.
 #   TRACK   : at every report each bowl's level is where track_two_bowls() puts it. (1) the level the
-#             lake walk leaves at the end of each step; (2) topography + water table at each pit; (3) yes.
+#             extended FSM leaves at the end of each step; (2) topography + water table at each pit; (3) yes.
 #             The expectation is made from the inputs alone.
 #   REST    : every lake's final level is the ground rest_level() names: rise 58.7481 m (one lake), fall
 #             and two 53.3941 m (A) and 55.3941 m (B). Same objects as TRACK; a separate check because it
@@ -41,7 +41,7 @@
 #             that level. (1) storage; (2) the snapshots and BUDGETTRACE d_stor_acc; (3) yes.
 #   PARTIAL : at rest the ground the lake stands on evaporates at a partial rate: the evaporation per
 #             year (BUDGETTRACE d_evap) lies strictly inside that ground's span [F(k-1), F(k)]. (1) the
-#             stage's booked evaporation, the sum of the walk's two parts (transient_groundwater.cpp);
+#             stage's booked evaporation, the sum of the extended FSM's two parts (transient_groundwater.cpp);
 #             (2) d_evap; (3) yes. At rest d_evap must equal the supply if the books are right, so this
 #             says that the books are right AND the supply falls inside the span (the fixture's margin).
 #   SAME    : the whole water table, as stored water at every land cell, is the same at steps of 4, 1
@@ -49,7 +49,7 @@
 #             snapshots; (3) yes.
 #   LEDGER  : every step's ledger closes, and the solver's accumulated storage change equals the one
 #             recomputed from the state (tests/budget_step_ledger's two checks); nothing is reported
-#             DROPPED; no walk ran out of its guard. (1) the accumulators; (2) BUDGETTRACE; (3) yes.
+#             DROPPED; no call of the extended FSM ran out of its guard. (1) the accumulators; (2) BUDGETTRACE; (3) yes.
 #   CLOSES  : the water budget closes at every report and cumulatively. (1)(2) the run log's
 #             budget_residual; (3) yes.
 #

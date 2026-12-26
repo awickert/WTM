@@ -64,7 +64,7 @@ solver:
     error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
 dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
-  lake_owners: cells   # the default: which rank walks each lake unit
+  lake_owners: cells   # the default: which rank runs the extended FSM on each lake unit
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
   loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:

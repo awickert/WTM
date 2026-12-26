@@ -6,7 +6,7 @@
 #
 # WHY THIS SUITE EXISTS. tests/lake_in_solve's CONTINUES holds one case: fixed steps, one rank, lakes rising.
 # tests/restart_continues holds the rest for the FillSpillMerge coupling only. Under the integrated model the lakes are
-# not carried in the file: the walk settles the standing lakes again from the water table it starts from
+# not carried in the file: the extended FSM settles the standing lakes again from the water table it starts from
 # (wtm::LakeStandingMemo), and what the file must carry is the table, the table one step back (table_before)
 # and the step controller's memory.
 #
