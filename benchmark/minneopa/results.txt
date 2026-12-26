@@ -5912,3 +5912,31 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      (job 11247213): the DEM watershed C 8.816 ms (1.095 of measured), 21.781 ms at 8 ranks against the tool's 20.139
 #      and the run's 20.255; at half P - ET C 7.937 ms (0.990), at double 10.574 ms (0.870, where phase 1's guess gave
 #      0.656); the HUC-10 3.220 ms (0.928).
+
+# 98. THE E-FOLDING DEPTH f AND THE GRID SIZE (2026-12-26, branches fdepth-scale, merged feb20905, and fdepth-water,
+#      merged 65dc370f). The study, its sources and its numbers are in benchmark/fdepth_scale/results.txt (its sections 1
+#      to 9). In short: the median slope falls as the grid coarsens, and not by one power law; f calibrated at 30" can be
+#      carried to another grid by holding each 30" cell's transmissivity (fdepth_from_30s.py), but the water table does
+#      not follow the transmissivity across grids: with f from their own slope (a 200), coarse runs of Minneopa stand
+#      above the K x K means of the 31 m run by +0.042 m at 93 m, +0.200 at 185 m, +0.543 at 370 m, +0.922 at 741 m and
+#      +0.996 at 1.1 km, and the a that removes the mean bias grows with the cell.
+#      THE WATER HELD (Agate jobs 11245497 and 11246003; minneopa_water_held.py, minneopa_depressions.py). Water held is
+#      the model's own stored volume times the cell area over the land; summed over every cell of the rectangle it equals
+#      the log's column 14 less column 29 to about 1e-12. Coarse minus the 31 m run's K x K means, on the coarse cells
+#      whose fine cells are all land:
+#        93 m (1200), a 200:    head +0.0422 m, water held +0.0142 m   (35181 cells)
+#        185 m (600), a 300:    head +0.0097 m, water held +0.0230 m   (8584 cells)
+#        370 m (300), a 800:    head -0.0001 m, water held +0.0724 m   (2047 cells)
+#      So at 185 and 370 m the a that matches the mean head leaves the coarse run holding more water, about +0.020 and
+#      +0.072 m, whatever b (150, 300 or 600; the a interpolated between runs). The excess is standing water in closed
+#      depressions that the averaged ground has and the fine ground does not. The volume that fills them from the outlet
+#      is 0.2252 m over the land at 31 m, 0.2450 at 93 m, 0.3061 at 185 m, 0.4256 at 370 m and 0.3685 at 30"; the
+#      standing water 0.1804, 0.1848, 0.2060 and 0.2645 m at 31, 93, 185 and 370 m, all of it inside them. At 370 m, a
+#      800, the coarse depressions that are not lakes on the fine ground cover 0.203 of the land and hold +0.58 m more
+#      water, and the open ground -0.15 m (computed on the laptop from the runs' rasters, minneopa_held_map.py; not in a
+#      job's output: UNVERIFIED here). READ (inference): averaging the ground closes channels narrower than a cell, the
+#      coarse model ponds water there that no f can drain, and the a that matches the mean head does it by drying the
+#      uplands. A matter of the coarse ground's drainage, not of f.
+#      Found on the way: make_inputs.py's grid at 360 and 120 cells per degree (job 11229951), fixed 2026-12-26
+#      (minneopa_box.py, branch housekeeping; Agate job 11253390 makes the 3600, 1800, 1200 and 600 inputs again, every
+#      file the same to the byte).
