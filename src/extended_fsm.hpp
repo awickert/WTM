@@ -735,7 +735,7 @@ struct LakeSent {
 struct LakeFar  { long to_leaf = -1; LakeSent sent; long from = -1; int level = -1; };
 // THE EXCHANGE LEVEL BY LEVEL: called once for every level of the landscape, in order, with what the walk's units
 // of that level sent to other parts, it hands back what other parts sent to this one's leaves. The unit cases hand
-// records between networks by hand with it, and the frozen walk (lake_network_all_cells.hpp) speaks it; the walk
+// records between networks by hand with it, and the frozen walk (extended_fsm_all_cells.hpp) speaks it; the walk
 // itself speaks LakePipe, below, and takes a LakeExchange through LakeLevelPipe.
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
 
@@ -1045,7 +1045,7 @@ struct LakeCellState {
 };
 // WHAT A CELL OF THE GROUND AT A LAKE'S LEVEL LACKS (m per time): what it loses at the land rate beyond its
 // inflow, at its surface or below it; nothing for a gaining cell. One definition, for what a lake counts as lacked
-// and what it gives (partition, here and in the frozen walk of src/lake_network_all_cells.hpp).
+// and what it gives (partition, here and in the frozen walk of src/extended_fsm_all_cells.hpp).
 inline double lake_cell_lacks(const ExtendedFsm& net, const std::size_t c, const double inflow) {
   return inflow < net.land[c] ? net.land[c] - inflow : 0.0;
 }
@@ -1241,7 +1241,7 @@ inline bool lake_ledger_trace_on() {
 }  // namespace wtm
 
 // The walk before the margin walk, frozen: the reference the identity check holds every walk against.
-#include "lake_network_all_cells.hpp"
+#include "extended_fsm_all_cells.hpp"
 
 namespace wtm {
 
@@ -3215,7 +3215,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // benchmark/minneopa/margin_walk_design.md, section 4). The margin walk changes how a walk keeps its cells and
 // must change no number. So, while this check is on, every walk is made twice, on the same inputs: as the walk
 // is (extended_fsm_walk) and as it was before the margin walk (all_cells::extended_fsm_stage_all_cells, frozen
-// in src/lake_network_all_cells.hpp), and the two are compared to the last bit:
+// in src/extended_fsm_all_cells.hpp), and the two are compared to the last bit:
 //   the cells      every cell's stored water at the end, what it evaporated, what it shed, and its lake's name
 //   the lakes      every lake's name, node, level, area, volume and evaporation
 //   the counts     events, merges, splits, spills, stays, whether the guard ended the walk, the water dropped,

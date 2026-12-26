@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """margin_frozen_check.py [--write]
 
-THE FROZEN WALK IS STILL THE WALK OF 122d9855 (src/lake_network_all_cells.hpp; branch margin-walk, 2026-12-25).
+THE FROZEN WALK IS STILL THE WALK OF 122d9855 (src/extended_fsm_all_cells.hpp; branch margin-walk, 2026-12-25).
 Makes that file again from `git show 122d9855:src/lake_network.hpp`: four blocks verbatim (LakeStandingMemo,
 LakeShedding, LakeWalkSpace, lake_network_path, the last renamed lake_network_path_all_cells), with the names of
 2026-12-26 put in (NAMES), under a fixed head and tail, and says whether the file in the tree is that, byte for byte. With --write it writes the file (done
@@ -66,14 +66,14 @@ def renamed(lines):
         t = re.sub(a, b, t)
     return t.split("\n")
 memo, shed, space, walk = renamed(memo), renamed(shed), renamed(space), renamed(walk)
-head ="""#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
-#define WTM_LAKE_NETWORK_ALL_CELLS_HPP
+head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
+#define WTM_EXTENDED_FSM_ALL_CELLS_HPP
 
 // THE LAKE WALK AS IT WAS BEFORE THE MARGIN WALK, FROZEN, FOR ONE USE ONLY: TO HOLD THE PRESENT WALK AGAINST
 // (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin walk a walk made
 // every cell of its network at its start and went over every cell again at its end, whether or not a lake came
 // near the cell. The margin walk makes a cell only when a lake acts on it. This file is the walk before that
-// change, and it is called by the identity check alone (lake_walk_beside, src/lake_network.hpp): it is the
+// change, and it is called by the identity check alone (lake_walk_beside, src/extended_fsm.hpp): it is the
 // reference that the margin walk must give to the last bit, at every walk, in the unit cases and, with
 // WTM_WALK_BESIDE set, in the model.
 //
@@ -90,7 +90,7 @@ head ="""#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
 //     python3 benchmark/minneopa/margin_frozen_check.py
 // which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //
-// Included by src/lake_network.hpp after the types it shares, and nowhere else.
+// Included by src/extended_fsm.hpp after the types it shares, and nowhere else.
 
 namespace wtm {
 namespace all_cells {
@@ -102,7 +102,7 @@ tail = """
 #endif
 """
 out = head + "\n" + "\n".join(memo) + "\n\n" + "\n".join(shed) + "\n\n" + "\n".join(space) + "\n\n" + "\n".join(walk) + "\n" + tail
-path = "src/lake_network_all_cells.hpp"
+path = "src/extended_fsm_all_cells.hpp"
 if "--write" in sys.argv:
     open(path, "w").write(out)
     print("written:", path)

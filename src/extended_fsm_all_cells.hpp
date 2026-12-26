@@ -1,11 +1,11 @@
-#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
-#define WTM_LAKE_NETWORK_ALL_CELLS_HPP
+#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
+#define WTM_EXTENDED_FSM_ALL_CELLS_HPP
 
 // THE LAKE WALK AS IT WAS BEFORE THE MARGIN WALK, FROZEN, FOR ONE USE ONLY: TO HOLD THE PRESENT WALK AGAINST
 // (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin walk a walk made
 // every cell of its network at its start and went over every cell again at its end, whether or not a lake came
 // near the cell. The margin walk makes a cell only when a lake acts on it. This file is the walk before that
-// change, and it is called by the identity check alone (lake_walk_beside, src/lake_network.hpp): it is the
+// change, and it is called by the identity check alone (lake_walk_beside, src/extended_fsm.hpp): it is the
 // reference that the margin walk must give to the last bit, at every walk, in the unit cases and, with
 // WTM_WALK_BESIDE set, in the model.
 //
@@ -22,7 +22,7 @@
 //     python3 benchmark/minneopa/margin_frozen_check.py
 // which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //
-// Included by src/lake_network.hpp after the types it shares, and nowhere else.
+// Included by src/extended_fsm.hpp after the types it shares, and nowhere else.
 
 namespace wtm {
 namespace all_cells {

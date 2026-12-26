@@ -2600,7 +2600,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
 TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {
   // AN IDENTITY (wtm::lake_walk_beside; the margin walk, 2026-12-25). Every walk of every case in this file has
   // been made twice: as the walk is, on arrays spoiled to not-a-number first, and as it was before the margin
-  // walk (src/lake_network_all_cells.hpp, frozen), and held against it to the last bit: every cell's stored water,
+  // walk (src/extended_fsm_all_cells.hpp, frozen), and held against it to the last bit: every cell's stored water,
   // evaporation, shedding and lake; every lake; the counts and the water dropped; whether the standing lakes
   // kept were taken up; and every record handed to another part. And the margin walk's own objects: every cell
   // the walk did not make has its own answer, in the frozen walk too; every cell the frozen walk changed from its
