@@ -31,7 +31,7 @@ evaporation:   # STATED 2026-12-10, when the default ET model changed (#137). Th
                # MPI ghost-cell check keeps measuring what it always has.
   method: implicit_sink
   extinction:
-    shape: curve   # method: implicit_sink (above) is built on the curve; the default is line (2026-12-21)
+    shape: curve   # method: implicit_sink (above) is built on the curve, which is also its default (2026-12-27)
     acts_on: deficit
 io:
   source: inputs

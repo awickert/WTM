@@ -506,7 +506,7 @@ evaporation:
     logistic_width: 0.1
   extinction_depth: 8
   extinction:
-    shape: curve         # method: implicit_sink is built on the curve; the default is line
+    shape: curve         # method: implicit_sink is built on the curve, which is also its default (2026-12-27)
     acts_on: deficit
 surface_water:
   routing: {sv['routing']}    # LOAD-BEARING -- see the docstring
