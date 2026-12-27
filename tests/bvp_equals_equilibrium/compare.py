@@ -83,8 +83,8 @@ CASES = [
     # the spilling bowl on the tilted plane given its wet cells agreed to 2.3e-06 and 3.7e-10 m at the loose and mid
     # levels and differed by 2.195 m at the tight one; bowl_shelf likewise (1.029 m). Those two cases were taken out;
     # raster:atground and full hold those cells.
-    dict(name="bowl_below_sill_wet",           region="bowl_below_sill", lakes=True, bvp_lakes="raster:wet"),
-    dict(name="bowl_below_sill_atground",      region="bowl_below_sill", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_open_water_et_wet",        region="bowl_open_water_et", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_open_water_et_atground",   region="bowl_open_water_et", lakes=True, bvp_lakes="raster:atground"),
     # bowl_land_et (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe
     # a level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
     dict(name="bowl_land_et_wet",              region="bowl_land_et", lakes=True, bvp_lakes="raster:wet"),

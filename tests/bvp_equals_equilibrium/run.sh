@@ -36,8 +36,8 @@
 #
 # THE BITES (each one line in the BVP path of src/transient_groundwater.cpp, the time path untouched; jobs
 # 11269140-11269143, largest difference in water at the tight level):
-#   no evaporation in the BVP residual   the BVP solve no longer converges on et_runoff, hetero, bowl_below_sill_* and
-#                                           bowl_unequal_cells_wet; two_bowls_wet 1.606e-01 m
+#   no evaporation in the BVP residual   the BVP solve no longer converges on et_runoff, hetero,
+#                                           bowl_open_water_et_* and bowl_unequal_cells_wet; two_bowls_wet 1.606e-01 m
 #   no runoff share in the BVP recharge  et_runoff 1.339e-01 m
 #   arithmetic face mean, BVP path       every case: seep 6.133e-07, deep 1.019e-05, latlon 6.364e-05 m, outlet
 #                                           4.319e-02 m; hetero's BVP solve no longer converges

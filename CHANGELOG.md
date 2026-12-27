@@ -266,7 +266,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   svhet → plane_ksat_step
   svll → plane_unequal_cells
   svout → plane_outlet
-  svbowl → bowl_below_sill
+  svbowl → bowl_open_water_et
   svspill → bowl_land_et
   svspill_noet → bowl_spilling_flat_sill
   svspilltilt → bowl_spilling_tilted
@@ -278,8 +278,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   Before 2026-12-26 svspill had no evaporation; that spilling bowl is now bowl_spilling_flat_sill. A lake case is
   named `<fixture>_<arm>`:
   ```
-  bowl_wet → bowl_below_sill_wet
-  bowl_atground → bowl_below_sill_atground
+  bowl_wet → bowl_open_water_et_wet
+  bowl_atground → bowl_open_water_et_atground
   spill_wet → bowl_land_et_wet
   spill_noet_spill → bowl_spilling_flat_sill_spill
   spill_noet_full → bowl_spilling_flat_sill_full

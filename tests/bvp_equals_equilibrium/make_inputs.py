@@ -33,7 +33,7 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
                        depression, so no lake forms.
 
 LAKES (model: integrated with its lakes, the extended FSM):
-  bowl_below_sill      plane_deep_table's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water
+  bowl_open_water_et   plane_deep_table's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water
                        evaporation 1.5 m/yr and land evaporation 0.1 m/yr: the lake settles below its sill, at the
                        level its budget sets.
   bowl_land_et         the same bowl with land evaporation 0.1 m/yr and no open-water evaporation. Its west rim is a
@@ -56,7 +56,7 @@ LAKES (model: integrated with its lakes, the extended FSM):
   bowl_shelf           a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake
                        stands on the shelf at no depth ("a lake at a flat at its own level").
   two_bowls            two bowls of different depth on one plane, open-water evaporation 1.0 m/yr: two lakes.
-  bowl_unequal_cells   bowl_below_sill on plane_unequal_cells's grid of unequal cells (the bowl in the middle of the
+  bowl_unequal_cells   bowl_open_water_et on plane_unequal_cells's grid of unequal cells (the bowl in the middle of the
                        0.05-degree grid).
 
 Regenerate with:  python3 make_inputs.py
@@ -141,7 +141,7 @@ write("plane_unequal_cells", zll, mll, cpd=20.0, south=60.0, ksat=2e-3)
 NYL, NXL = 15, 30
 z, j, i = plane(NYL, NXL, 0.2, base=10.0)
 zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
-write("bowl_below_sill", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
+write("bowl_open_water_et", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
 write("bowl_land_et", zb, coast_west(NYL, NXL), evap=0.1)   # land evaporation: see bowl_land_et in the docstring
 write("bowl_spilling_flat_sill", zb, coast_west(NYL, NXL))  # the spilling lake, the open question: see the docstring
 # THE SAME BOWL, SPILLING, ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it), with no
@@ -165,6 +165,6 @@ zll2, jl2, il2 = plane(LLY, LLX, 0.5, rise_north=4.0)
 zllb = zll2 - bowl(jl2, il2, (20, 6), 4.0, 30.0)
 write("bowl_unequal_cells", zllb, mll, cpd=20.0, south=60.0, ksat=2e-3, evap=0.1, owe=1.5)
 print("wrote", OUT, "-- plane_deep_table plane_seepage_face plane_land_et plane_ksat_step plane_unequal_cells "
-      "plane_outlet bowl_below_sill bowl_land_et bowl_spilling_flat_sill bowl_spilling_tilted bowl_shelf two_bowls "
+      "plane_outlet bowl_open_water_et bowl_land_et bowl_spilling_flat_sill bowl_spilling_tilted bowl_shelf two_bowls "
       "bowl_unequal_cells")
 print(f"bowl_shelf: sill {sill:.6f} m, {int(shelf.sum())} shelf cells")
