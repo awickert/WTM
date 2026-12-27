@@ -74,7 +74,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
        {"routing", "runoff_ratio", "runoff_ratio_of", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share"}},
-      {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated", "fade"}},
+      {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated", "taper"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
       {"boundaries", {"land"}},
@@ -226,7 +226,7 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"evaporation.et_iterated",
        {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
       {"evaporation.depth_ramp", {"separate", "Remove it: the integrated model always uses the straight line."}},
-      {"evaporation.fade",
+      {"evaporation.taper",
        {"separate", "Remove it: the integrated model always fades only the deficit (the July rule)."}},
       {"evaporation.et_sigmoid.wtd_center",
        {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
@@ -481,6 +481,14 @@ Parameters::Parameters(const std::string& config_file) {
     throw std::runtime_error(
         "config: surface_water.coupling.loose_passes moved to dev.loose_passes (2026-12-24). Same values, same "
         "meaning, in both models.");
+  // evaporation.fade was RENAMED evaporation.taper (Andy, 2026-12-27: "Generally stop calling the ET with depth a
+  // 'fade'; call it a taper as we used to."). By name, because "unknown key" would not say where it went, and its
+  // nearest sibling by spelling would be `tapers`, a different setting.
+  if (root["evaporation"]["fade"])
+    throw std::runtime_error(
+        "config: evaporation.fade was RENAMED evaporation.taper (2026-12-27). Same values (all | deficit), same "
+        "meaning, under model: separate; the integrated model takes neither. It is not evaporation.tapers, the "
+        "switches for the surface_transition model.");
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
   // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
   validate_config_keys(root, model, config_file);
@@ -715,7 +723,7 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
   if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); }
-  if (auto n = root["evaporation"]["fade"]) fade_deficit = (require_enum(n.as<std::string>(), "evaporation.fade", {"all", "deficit"}) == "deficit");
+  if (auto n = root["evaporation"]["taper"]) fade_deficit = (require_enum(n.as<std::string>(), "evaporation.taper", {"all", "deficit"}) == "deficit");
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
@@ -910,15 +918,15 @@ Parameters::Parameters(const std::string& config_file) {
   // could set in either order.
   // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
   // implicit sink built on the curve's smooth slope, and the line has not been built into it.
-  // evaporation.fade: deficit is ET_eff's (et_iterated) and is built on the line, as the integrated model's rule is.
+  // evaporation.taper: deficit is ET_eff's (et_iterated) and is built on the line, as the integrated model's rule is.
   // Under the surface_transition taper depth_extinction already fades only the deficit (its own July rule, on the
   // curve); with both off ET is netted from P where the recharge is built and nothing fades.
   if (fade_deficit && !et_iterated)
-    throw std::runtime_error("config: evaporation.fade: deficit acts on ET_eff and needs evaporation.et_iterated: true. "
+    throw std::runtime_error("config: evaporation.taper: deficit acts on ET_eff and needs evaporation.et_iterated: true. "
                              "(The surface_transition taper's depth_extinction already fades only the deficit.)");
   if (fade_deficit && !depth_ramp_line)
-    throw std::runtime_error("config: evaporation.fade: deficit is the integrated model's rule, on the straight line: "
-                             "state evaporation.depth_ramp: line, or fade: all.");
+    throw std::runtime_error("config: evaporation.taper: deficit is the integrated model's rule, on the straight line: "
+                             "state evaporation.depth_ramp: line, or taper: all.");
   if (depth_ramp_line && taper_surface_transition)
     throw std::runtime_error("config: evaporation.depth_ramp: line (the default) is not built for "
                              "evaporation.tapers.surface_transition: true, whose implicit sink uses the curve's "

@@ -265,15 +265,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   affected: Minneopa's land ET is 0.6407 m/yr, Australia's 0.1277 to 1.5291 m/yr, and no fixture has a negative
   cell. Test `tests/negative_et`, which fails with the check removed (Agate jobs 11361889, 11361890).
 
-- **The separate model can take Andy's July evaporation rule: `evaporation.fade: deficit`** (2026-12-26, branch
-  separate-july; Andy: "The separate model can have the July rule as an option."; the key's name is a proposal). Under
+- **The separate model can take Andy's July evaporation rule: `evaporation.taper: deficit`** (2026-12-26, branch
+  separate-july; Andy: "The separate model can have the July rule as an option."; the key named `taper` by Andy on 2026-12-27). Under
   et_iterated, ET_eff below ground is then the integrated model's rate, min(L, P_met) + (L - P_met)_+ x A, through the
   same `wtm::land_rate`, P_met being `wtm::split_rain`'s met share ((1 - r) P under `runoff_ratio_of: precipitation`,
   all of P under `surplus`, all of P without a ratio), and the line ramp. Standing water keeps the separate model's
-  open-water ET. `fade: all`, the default, is ET_eff = L x A as before: every separate-model run is unchanged. `deficit`
+  open-water ET. `taper: all`, the default, is ET_eff = L x A as before: every separate-model run is unchanged. `deficit`
   needs `et_iterated: true` and `depth_ramp: line`; the integrated model refuses the key (it always fades the deficit).
   One change of behavior beside it: until now et_iterated with `runoff_ratio_of: precipitation` took the July rule
-  implicitly (no existing config did); the met share is now chosen by `fade` alone.
+  implicitly (no existing config did); the met share is now chosen by `taper` alone.
 
 - **How the runoff ratio splits the rain is a setting, `surface_water.runoff_ratio_of`, required with any runoff ratio**
   (2026-12-26; Andy: "Include in the yaml a setting for how runoff ratio operates." and, on its having no default,
@@ -292,7 +292,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the separate
   model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the faded ET; v2.0.1
   exactly with the tapers off), and `precipitation` splits r P first and takes ET_eff from the rest (how ET_eff fades,
-  evaporation.fade says, since 2026-12-26: see that entry); `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
+  evaporation.taper says, since 2026-12-26: see that entry); `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
   suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the integrated
   model and the surface_transition taper, `surplus` for the separate model otherwise.
 

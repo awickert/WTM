@@ -527,7 +527,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   const double d_ext   = params.extinction_depth;
   const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
   const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
-  const bool          fade_deficit = params.fade_deficit;     // evaporation.fade: deficit (the July rule)
+  const bool          fade_deficit = params.fade_deficit;     // evaporation.taper: deficit (the July rule)
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
@@ -999,7 +999,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
       // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
-      // (Its met share as et_eff_depth takes it: none under evaporation.fade: all, split_rain's under fade: deficit.)
+      // (Its met share as et_eff_depth takes it: none under evaporation.taper: all, split_rain's under taper: deficit.)
       const double met = params.fade_deficit
                              ? wtm::split_rain(static_cast<double>(arp.precip(k)) / seconds_in_a_year * dt_step, 0.0,
                                                static_cast<float>(arp.runoff_ratio(k)), params.runoff_of).met
@@ -1133,7 +1133,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const auto porosity        = layout.read_own(user_context.porosity_vec);
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   const wtm::RunoffOf runoff_of = params.runoff_of;   // surface_water.runoff_ratio_of (wtm::split_rain)
-  const bool          fade_deficit = params.fade_deficit;   // evaporation.fade: deficit (the July rule)
+  const bool          fade_deficit = params.fade_deficit;   // evaporation.taper: deficit (the July rule)
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
@@ -1729,7 +1729,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
     const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
     const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
-    const bool          fade_deficit = params.fade_deficit;     // evaporation.fade: deficit (the July rule)
+    const bool          fade_deficit = params.fade_deficit;     // evaporation.taper: deficit (the July rule)
     if (et_iter) et_r0.assign(arp.topo.size(), 0.0);
     double* const et_level = et_r0.data();          // nullptr unless et_iterated; written only then
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
@@ -5268,9 +5268,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // Reported on every run of the separate model -- a reader must be able to see which ET mechanism ran, and
   // `false` is as load-bearing a fact as `true` given the two are mutually exclusive by refusal.
   if (own("evaporation.et_iterated")) f << "  et_iterated: " << params.et_iterated << "\n";
-  // evaporation.fade: recorded where it is not the default (deficit), so that a config which leaves it to its default
+  // evaporation.taper: recorded where it is not the default (deficit), so that a config which leaves it to its default
   // need not state it (A PROPOSAL, like runoff_ratio_of, recorded only where a ratio acts).
-  if (own("evaporation.fade") && params.fade_deficit) f << "  fade: deficit\n";
+  if (own("evaporation.taper") && params.fade_deficit) f << "  taper: deficit\n";
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because
