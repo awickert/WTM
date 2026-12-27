@@ -134,7 +134,7 @@ def report_give(stem, w):
                   f"{g * f: .4e} {(g - lk) * f: .3e} {pathr * f: .3e} {sd * f: .3e}  {c['pin']} {c['held']}")
 
 
-starts = a.starts.split(",")
+starts = a.starts.replace(":", ",").split(",")   # (A:B:C as well: sbatch --export splits on commas)
 W = {}
 if a.frm:
     for nm in starts:
