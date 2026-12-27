@@ -498,16 +498,16 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: false     # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
-                         # 2026-12-10, when et_iterated became the default; _work_137/C4 is the new default
-  et_sigmoid:
+  method: in_solve       # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
+                         # 2026-12-10, when et_iterated (now method: iterated) became the default;
+                         # _work_137/C4 is the new default
+  surface_transition:
     wtd_center: 0.05
     logistic_width: 0.1
   extinction_depth: 8
-  depth_ramp: curve      # the surface_transition taper below is built on the curve; the default is line
-  tapers:
-    surface_transition: true
-    depth_extinction: true
+  extinction:
+    shape: curve         # method: in_solve is built on the curve; the default is line
+    acts_on: deficit
 surface_water:
   routing: {sv['routing']}    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes
