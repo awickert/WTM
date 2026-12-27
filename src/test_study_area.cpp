@@ -71,6 +71,44 @@ TEST_CASE("study area: ground that goes on beyond the raster's edge needs ground
   }
 }
 
+// WHICH RUNS TAKE AN OUTLET (2026-12-27). (1) The quantity the code touches: take_mask's refusal of a mask with an outlet.
+// (2) The quantity read here: whether take_mask throws. (3) The same object. Both models take one where they route their
+// surface water: model: separate is lake_path false with fsm_on 1, the case refused until 2026-12-27, so this case fails
+// on fork-master 359c3580 (the refusal was `!params.lake_path`). Neither takes one with surface_water.routing: off
+// (fsm_on 0), whatever lake_path says.
+TEST_CASE("study area: both models take an outlet where they route surface water, and neither with routing off") {
+  const auto mask = [] {
+    richdem::Array2D<float> m(4, 3, 0.f);
+    m.setNoData(-9999.f);
+    const std::vector<std::string> map = {"x##x", "x##x", "xxox"};
+    for (int y = 0; y < 3; y++)
+      for (int x = 0; x < 4; x++) {
+        const char c = map[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
+        m(x, y)      = c == '#' ? 1.f : c == 'o' ? OUTLET_IN_MASK : -9999.f;
+      }
+    return m;
+  };
+  for (const bool integrated : {false, true}) {
+    CAPTURE(integrated);
+    Parameters p;
+    p.lake_path = integrated;
+    p.fsm_on    = 1;
+    ArrayPack arp;
+    CHECK_NOTHROW(take_mask(mask(), p, arp));
+    CHECK(has_outlet(arp));
+    p.fsm_on    = 0;
+    p.lake_path = false;   // as resolve_defaults leaves it with routing off
+    ArrayPack   off;
+    std::string why;
+    try {
+      take_mask(mask(), p, off);
+    } catch (const std::runtime_error& e) {
+      why = e.what();
+    }
+    CHECK(why.find("surface_water.routing is off") != std::string::npos);
+  }
+}
+
 // THE BOOKS COUNT THE LAND ALONE (wtm::in_the_books, across.hpp). (1) The quantity the code touches: the stored water the
 // run log reports, ComputeStoredVolume and ModelStoredVolume (irf.cpp), column 14. (2) The quantity read here: the same
 // two functions. (3) They are the same object. The fixture is a raster as parallel.layout: rectangles holds it: an
@@ -99,8 +137,7 @@ TEST_CASE("study area: the stored water the books report is the land's alone, on
       const char c = map[y][x];
       mask(x, y)   = c == '#' ? 1.f : c == '.' ? 0.f : c == 'o' ? OUTLET_IN_MASK : -9999.f;
     }
-  Parameters p;
-  p.lake_path = true;   // the model that takes outlets
+  Parameters p;   // routes its surface water (fsm_on), so it takes an outlet, in either model
   ArrayPack arp;
   take_mask(mask, p, arp);
   arp.frame.columns = 6;

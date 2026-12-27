@@ -29,8 +29,8 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
                        valley). With the outlet ON the plane's line the saturated table is the answer (every cell at
                        its ground, the aquifer carrying the ground's slope and the rest seeping out): measured so on
                        Agate job 11259020, a case that could not tell the two models apart. An outlet is taken only
-                       with the lakes on (src/study_area.cpp), so this one runs with them; it has no closed
-                       depression, so no lake forms.
+                       where the surface water is routed, not with surface_water.routing: off (src/study_area.cpp),
+                       so this one runs with the lakes; it has no closed depression, so no lake forms.
 
 LAKES (model: integrated with its lakes, the extended FSM):
   bowl_open_water_et   plane_deep_table's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water

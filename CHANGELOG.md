@@ -1909,6 +1909,27 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`model: separate` takes an outlet in the mask** (2026-12-27, branch separate-outlet; Andy: "If it keeps the old
+  functionality and adds new comparison capacity, it grows in its usefulness"). The groundwater meets an outlet as in
+  the integrated model already: the face table reads no model. The surface water now does too: where the mask has an
+  outlet, the separate model's depression hierarchy is the integrated model's network of the study area (an exit at
+  each outlet at the outlet's own ground, the rest of the outline closed, water standing against it until it spills
+  towards an outlet), written into the raster's arrays FillSpillMerge reads (`write_hierarchy_to_raster`). The run
+  prints at startup, as the integrated model does, how each land cell's water leaves and the depressions that hold
+  water against the closed outline. Surface water that leaves through an outlet is booked with the loss to the ocean
+  (run log column 10), where this model books all surface water that leaves; column 31 stays 0 under it, and the two
+  models' surface losses compare as columns 10 + 31. `surface_water.routing: off` still refuses a mask with an outlet,
+  in either model, by name. A mask without an outlet runs as before: its hierarchy is the raster's, as it was
+  (`hierarchy_of_raster`, the cells outside the study area with the sea).
+  FillSpillMerge needed one change for it: where an outlet stands above the land beside it, that land cell is the
+  sill of its depression and lies below the sill, and `FillDepressions` skipped it as if it were a rim cell, leaving it
+  dry under a filling pond (with a one-cell pond, its flood would have come back to it without end). It is now skipped
+  only where its ground is at the sill, as every sill of the raster's own hierarchy is, so a run without an outlet is
+  unchanged. New suite `tests/separate_outlet`: the ways out, water standing against the closed outline, a pond at
+  an outlet above its land filling level, the outlet holding its starting level in a transient run, the books, where
+  each model books outlet water, and the two models held to each other on a valley with no closed depression and on
+  one with three. (Compiled on no machine yet and not run: written offline.)
+
 - **Unmet ET, reported beside the evaporation: run log column 32, `total_et_not_applied_in_local_water_deficit`** (2026-12-26, branch unmet-et;
   Andy: "yes record it"; the column named by Andy on 2026-12-27). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
   the unmet ET is the rest of its land rate, `(L - P_met)_+ (1 - A)`, the potential evaporation the extinction depth
@@ -1965,9 +1986,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the closed outline, their volume, and how deep the water stands at the outline when they are full. Groundwater that
   leaves through an outlet is booked with the groundwater that leaves to the ocean (`total_ocean_outflow_gw`); surface
   water with the loss over a catchment boundary. In a transient run the outlets keep the levels of the starting
-  topography. `model: integrated` alone takes outlets, on a rectangle and on a list of cells (`parallel.layout:
-  regions`); `model: separate` and `surface_water.routing: off` refuse a mask with one. A mask without an outlet runs as
-  before. A mask cell of 2 was land until now. (Compiled; one short run on Minneopa Creek, 30 m.)
+  topography. `model: integrated` takes outlets on a rectangle and on a list of cells (`parallel.layout: regions`);
+  `model: separate` takes them too since 2026-12-27 (the entry above); `surface_water.routing: off` refuses a mask with
+  one. A mask without an outlet runs as before. A mask cell of 2 was land until now. (Compiled; one short run on
+  Minneopa Creek, 30 m.)
 
 - **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
   value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between

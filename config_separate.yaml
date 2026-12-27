@@ -127,6 +127,13 @@ boundaries:
                                # dirichlet_sea_level (head at sea level) | catchment_boundary (no groundwater
                                # crosses, whatever the slope of the ground there; surface water stays)
                                # (ocean cells are always Dirichlet h = 0 -- not configurable)
+                               # An OUTLET in the mask (2) is a fixed head at its own ground, for groundwater and
+                               # surface water, as in config_integrated.yaml. Where the mask has one, the cells
+                               # without data are closed to surface water as well: it stands against them until it
+                               # spills towards an outlet. Without an outlet, surface water that reaches a cell
+                               # without data leaves the model there. Surface water that leaves through an outlet is
+                               # booked with the loss to the ocean (run log column 10), as all surface water that
+                               # leaves this model is. Not with surface_water.routing: off.
 
 transmissivity:
   fdepth:                      # e-folding-depth parameters (Fan/Ying)
