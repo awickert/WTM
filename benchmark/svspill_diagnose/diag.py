@@ -39,6 +39,7 @@ ap.add_argument("--starts", default="A,B,C,D")
 ap.add_argument("--from", dest="frm", default="")
 ap.add_argument("--report", default="")
 ap.add_argument("--precip", type=float, default=0.3)
+ap.add_argument("--report-only", action="store_true", help="read the runs already in <work>; run nothing")
 a = ap.parse_args()
 
 work = os.path.abspath(a.work)
@@ -55,6 +56,9 @@ print(f"REGION {a.region} eq={a.eq:g} wvt={a.wvt:g} report={a.report or 'config'
 
 
 def run(stem, start=None):
+    if a.report_only:
+        out = C.last_raster(f"{work}/{stem}_")
+        return rasterio.open(out).read(1).astype(float) if out else None
     st = {"run.equilibrium_stop.tol": a.eq, "solver.convergence.water_volume_tol": a.wvt}
     if a.report:
         st["time.report_interval"] = a.report
@@ -108,9 +112,16 @@ def report_give(stem, w):
         print("       cell (r,c)   z           w(m)        inflow     lack       give       give-lack  path dV/dt  stage dV/dt  (m/yr; dV/dt in m of water/yr)  pin held")
         for c in (x for x in cells if x["k"] == k):
             ci = int(c["c"])
-            r_, cc = divmod(ci, nx)
             zz = float(c["z"])
-            ok = 0 <= r_ < ny and abs(z[r_, cc] - zz) < 1e-6
+            # WHICH CELL: the dump's index is the model's own order, not the raster's; the cell is found as the one of
+            # the ground (z = 12) whose table gives the dump's stored water: below the taper, S - surf = phi w.
+            west = (float(c["S_minus_surf"]) + 0.0) / 0.25
+            ok = False
+            if w is not None:
+                cand = np.argwhere(land & (np.abs(z - zz) < 1e-9))
+                dd = [abs(w[r, q] - west) for r, q in cand]
+                r_, cc = (int(v) for v in cand[int(np.argmin(dd))])
+                ok = min(dd) < 1e-6 and west < -0.02
             inflow, lk, g = float(c["inflow"]), float(c["lack"]), float(c["give"])
             met, defi = float(c["met"]), float(c["deficit"])
             if defi != 0.0:
@@ -118,7 +129,7 @@ def report_give(stem, w):
             else:
                 pathr = inflow + g - met
             sd = (float(c["stored_end"]) - float(c["stored0"])) / tau
-            ww = w[r_, cc] if (ok and w is not None) else float("nan")
+            ww = w[r_, cc] if ok else west
             print(f"       {('(%d,%d)' % (r_, cc)) if ok else 'c=' + str(ci):11s} {zz:.6f} {ww: .6f} {inflow * f: .4e} {lk * f: .4e} "
                   f"{g * f: .4e} {(g - lk) * f: .3e} {pathr * f: .3e} {sd * f: .3e}  {c['pin']} {c['held']}")
 
