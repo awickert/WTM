@@ -27,19 +27,21 @@ def make_transform(cells_per_degree, southern_edge, n_rows, western_edge=0.0):
     return Affine(pixel, 0.0, western_edge, 0.0, -pixel, north_edge)
 
 
-def write_tif(path, data, cells_per_degree, southern_edge, western_edge=0.0, crs=DEFAULT_CRS, dtype=None):
+def write_tif(path, data, cells_per_degree, southern_edge, western_edge=0.0, crs=DEFAULT_CRS, dtype=None, nodata=None):
     """Write a single-band GeoTIFF with a correct geotransform for the given grid.
 
     data: 2-D array (n_rows, n_cols), row 0 = north (standard GDAL orientation).
+    nodata: the no-data value the file declares, or None for none (a mask's cells outside the study area carry it).
     """
     data = np.asarray(data)
     n_rows, n_cols = data.shape
     transform = make_transform(cells_per_degree, southern_edge, n_rows, western_edge)
     if dtype is None:
         dtype = "float32" if data.dtype.kind == "f" else str(data.dtype)
+    extra = {} if nodata is None else {"nodata": nodata}
     with rasterio.open(
         path, "w", driver="GTiff",
         height=n_rows, width=n_cols, count=1,
-        dtype=dtype, crs=crs, transform=transform,
+        dtype=dtype, crs=crs, transform=transform, **extra,
     ) as dst:
         dst.write(data.astype(dtype), 1)
