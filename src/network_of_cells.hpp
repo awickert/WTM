@@ -106,7 +106,8 @@ inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& de
                                                richdem::Array2D<richdem::flowdir_t>& flowdirs) {
   namespace dh = richdem::dephier;
   require_raster_arrays(dem, label, final_label, flowdirs);
-  for (std::size_t c = 0; c < dem.size(); c++)
+  const std::size_t n = dem.size();
+  for (std::size_t c = 0; c < n; c++)
     if (label(c) != dh::OCEAN && label(c) != dh::NO_DEP)
       throw std::runtime_error("Label array given to the hierarchy of a raster must contain only NO_DEP and OCEAN labels!");
 
