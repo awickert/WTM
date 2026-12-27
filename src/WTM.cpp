@@ -902,6 +902,15 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
 // g_drainage and the lakes. Rank 0.
+//
+// MODEL: SEPARATE WITH AN OUTLET (2026-12-27) takes the integrated model's network of the study area, so that its
+// surface water meets the outline the groundwater meets: an exit at each outlet, at the outlet's own ground, and the
+// rest of the outline closed, water standing against it until it spills towards an outlet or the coast. Its hierarchy
+// is written into the raster's arrays as the raster's own is, and FillSpillMerge runs on it unchanged: a land cell whose
+// water leaves by an outlet is labeled OCEAN with no flow, as a cell beside the sea is, so what leaves through an outlet
+// is booked where all this model's surface water that leaves is booked, in total_loss_to_ocean (run log column 10).
+// Without an outlet the hierarchy is the raster's as before (hierarchy_of_raster), the cells outside the study area
+// with the sea, so that every run without one is unchanged.
 static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::DepressionHierarchy& deps,
                               AppCtx& user_context) {
   if (params.lake_path) {
@@ -909,7 +918,15 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
     return;
   }
   wtm::RasterArrays raster(arp);
-  deps = wtm::hierarchy_of_raster(raster.topo, arp.cell_area, raster.label, raster.final_label, raster.flowdirs);
+  if (!has_outlet(arp)) {
+    deps = wtm::hierarchy_of_raster(raster.topo, arp.cell_area, raster.label, raster.final_label, raster.flowdirs);
+    return;
+  }
+  wtm::NetworkHierarchy h = wtm::hierarchy_of_network(network_of_the_study_area(params, arp));
+  wtm::write_hierarchy_to_raster(h, raster.topo, raster.label, raster.final_label, raster.flowdirs);
+  report_ways_out(arp, wtm::cells_leave_by(h), "with the loss to the ocean (model: separate books all its surface water that leaves there)");
+  report_outlets_and_ponding(params, arp, h);
+  deps = std::move(h.deps);
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
