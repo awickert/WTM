@@ -260,10 +260,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   taper, as it has always been called, in the code, its messages and these notes; the separate model's setting for it
   is `evaporation.taper` (all | deficit). Run log column 32 is renamed:
   ```
-  total_unmet_et → excess_et_ignored (its accumulator is total_excess_et_ignored)
+  total_unmet_et → total_et_not_applied_in_local_water_deficit (the column and its accumulator)
   ```
   `evaporation.taper` is not `evaporation.tapers`, the surface_transition model's switches, which keeps its name. A
-  script that reads column 32 by its old name must read `excess_et_ignored`.
+  script that reads column 32 by its old name must read `total_et_not_applied_in_local_water_deficit`.
 
 - **A negative land evapotranspiration raster is refused at the input** (2026-12-27, branch refuse-negative-et; Andy: a
   negative value "would be an error in the input, I think, unless it somehow represents condensation"). Both models,
@@ -1837,7 +1837,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
-- **Unmet ET, reported beside the evaporation: run log column 32, `excess_et_ignored`** (2026-12-26, branch unmet-et;
+- **Unmet ET, reported beside the evaporation: run log column 32, `total_et_not_applied_in_local_water_deficit`** (2026-12-26, branch unmet-et;
   Andy: "yes record it"; the column named by Andy on 2026-12-27). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
   the unmet ET is the rest of its land rate, `(L - P_met)_+ (1 - A)`, the potential evaporation the extinction depth
   turned off. **It is not water and is in no balance**: no residual reads it. It is made where the evaporation is

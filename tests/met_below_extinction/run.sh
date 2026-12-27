@@ -27,7 +27,7 @@
 #            1.6 times that.
 #   UNMET  : the land's unmet ET over the run is L - (1 - r) P per unit of land area and time, to 1e-9 of it (2026-12-26).
 #            (1) each cell's unmet ET along its path (EvapPath::unmet: the land rate the ramp turned off, made on the
-#            path's own pieces), booked beside the evaporation; (2) the run log's excess_et_ignored, divided as MET's;
+#            path's own pieces), booked beside the evaporation; (2) the run log's total_et_not_applied_in_local_water_deficit, divided as MET's;
 #            (3) yes. With the raw P it is 0. ADDS: MET's and UNMET's totals together are L, to 1e-9: met + unmet is the
 #            land rate below ground. L is the raster's float32 value, 0.4000000059604645: read as 0.4, UNMET is off by
 #            4.0e-08 (job 11330549), forty times the tolerance.
@@ -97,14 +97,14 @@ for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with ev
     check(f"{stem}: MET (the land evaporates (1 - r) P below the extinction depth)", abs(rate / want - 1.0) < 1e-9,
           f"{rate:.12f} m/yr against (1 - r) P = {want:.12f} (raw P would give {min(FIX.L, FIX.P):.3f}); off by {abs(rate / want - 1.0):.1e} (tol 1e-9)")
     if stem == "flat":   # the unmet ET column is the integrated model's (the separate model's is not built)
-        U = log.last("excess_et_ignored")
+        U = log.last("total_et_not_applied_in_local_water_deficit")
         L32 = float(np.float32(FIX.L))   # the land rate as the raster holds it (float32: 0.4000000059604645), which the model reads
         unmet_rate, unmet_want = U / (float(area[land].sum()) * TOTAL_YR), L32 - want
         check("UNMET (the land's unmet ET is L - (1 - r) P below the extinction depth)", abs(unmet_rate / unmet_want - 1.0) < 1e-9,
               f"{unmet_rate:.12f} m/yr against L - (1 - r) P = {unmet_want:.12f} (raw P would give {FIX.L - min(FIX.L, FIX.P):.3f}); "
               f"off by {abs(unmet_rate / unmet_want - 1.0):.1e} (tol 1e-9)")
         check("ADDS (met + unmet is the land rate)", abs((E + U) / (float(area[land].sum()) * TOTAL_YR) / L32 - 1.0) < 1e-9,
-              f"total_evap_removed + excess_et_ignored = {(E + U) / (float(area[land].sum()) * TOTAL_YR):.12f} m/yr against L = {L32:.12f}")
+              f"total_evap_removed + total_et_not_applied_in_local_water_deficit = {(E + U) / (float(area[land].sum()) * TOTAL_YR):.12f} m/yr against L = {L32:.12f}")
     with rasterio.open("inputs/flat_porosity.tif") as s:
         poro = s.read(1).astype(np.float64)
     moved = float(VOL.volume_diff(w, np.full_like(w, FIX.START_WTD), poro, taper=True)[inner].max())

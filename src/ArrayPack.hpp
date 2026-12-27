@@ -211,7 +211,7 @@ struct ArrayPack {
   // turned off, (L - P_met)_+ (1 - A) on land below ground (wtm::LandRate::unmet), integrated along each cell's path
   // with the evaporation it sits beside (wtm::EvapPath::unmet) and booked where total_evap_removed is, with the same
   // stages. NOT WATER: demand that was not met. It is in no balance and no residual reads it; run log column 32.
-  double total_excess_et_ignored = 0;
+  double total_et_not_applied_in_local_water_deficit = 0;
   // EXACT budget-closing accumulators (Picard/BDF2 path): the solver's per-step discrete storage
   // change and specific-yield recharge, summed over owned land cells (per-rank partials). The
   // discrete balance guarantees total_storage_change = total_solver_recharge - total_ocean_outflow

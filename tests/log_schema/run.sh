@@ -80,7 +80,7 @@ EXPECTED = [
     "total_loss_over_boundary",
     # Appended 2026-12-26: the UNMET ET, the potential evaporation the extinction depth turned off below ground
     # (model: integrated; 0 in the separate model). Not water: in no balance, read by no residual.
-    "excess_et_ignored",
+    "total_et_not_applied_in_local_water_deficit",
 ]
 fail = 0
 def check(name, ok, detail):

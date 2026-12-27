@@ -132,7 +132,7 @@ struct EvapPath {
   // piece below ground it is the land rate times the piece's length less what the piece evaporated, and on every piece
   // at or above the surface it is nothing (the ramp is 1 there). So unmet + the evaporation below ground is the land
   // rate times the time below ground, exactly. NOT WATER: it is in no balance; the books report it beside the
-  // evaporation (run log column excess_et_ignored).
+  // evaporation (run log column total_et_not_applied_in_local_water_deficit).
   double unmet = 0.0;
 };
 

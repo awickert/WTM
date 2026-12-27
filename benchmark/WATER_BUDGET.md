@@ -56,7 +56,7 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean − total_loss_over_boundary` (the three ways out: groundwater to the ocean, surface water to the ocean, surface water over a catchment boundary; carries the BDF2 gap) |
 | `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge + boundary_inflow − storage_change − ocean − sink − evap` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
-| `excess_et_ignored` | 32 | **diagnostic, NOT water** | the potential evaporation the extinction depth turned off below ground (model: integrated; 2026-12-26), `Sum (U_1 + U_2) A` over the land, beside column 18. In no balance and read by no residual (§2a). 0 in the separate model. Named by Andy, 2026-12-27 (it was `total_unmet_et`) |
+| `total_et_not_applied_in_local_water_deficit` | 32 | **diagnostic, NOT water** | the potential evaporation the extinction depth turned off below ground (model: integrated; 2026-12-26), `Sum (U_1 + U_2) A` over the land, beside column 18. In no balance and read by no residual (§2a). 0 in the separate model. Named by Andy, 2026-12-27 (it was `total_unmet_et`) |
 
 - The **physical** quantities are what science uses: how much water entered, where and how fast it
   left through the coast (a real Darcy flux, per-cell-mappable), how much the sink removed, how much
@@ -615,7 +615,7 @@ never sees. An hour went into a "35% under-count" that was the yardstick, not th
 total_ocean_outflow(13) stored_volume(14) ocean_loss_closing(15) budget_residual(16)
 exact_budget_residual(17) total_evap_removed(18) recharge_direct(19) runoff_to_surface(20)
 elapsed_time_s(21) solves_done(22) rejects_done(23) ... water_in_transit(29) total_removed_after_step(30)
-total_loss_over_boundary(31) excess_et_ignored(32)`
+total_loss_over_boundary(31) total_et_not_applied_in_local_water_deficit(32)`
 (the full list, pinned, is `tests/log_schema`'s)
 
 ### Columns 21–23 are the denominators, and they exist to make one invariant checkable

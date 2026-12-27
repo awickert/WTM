@@ -2888,7 +2888,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // model: integrated: the step's evaporation is the two parts' sum, each at its accepted state.
       if (evap_path) arp.total_evap_removed += (evap_stage1[c] + evap_path[c]) * face_table.area(c);
       // ...and the unmet ET beside it, the two parts' sum the same way (not water: in no balance).
-      if (evap_path) arp.total_excess_et_ignored += (unmet_stage1[c] + unmet_path[c]) * face_table.area(c);
+      if (evap_path) arp.total_et_not_applied_in_local_water_deficit += (unmet_stage1[c] + unmet_path[c]) * face_table.area(c);
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
       // TR-BDF2 took this above, with the step quadrature, and handed the SAME depth to FSM. Repeating

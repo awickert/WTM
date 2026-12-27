@@ -32,7 +32,7 @@ namespace wtm {
 // without adding it here is the silent-mass-error case; tests/../test_coupling_snapshot.cpp pins
 // the count so that addition fails loudly instead.
 struct CouplingSnapshot {
-  static constexpr std::size_t kAccumulators = 16;   // +total_excess_et_ignored (2026-12-26)
+  static constexpr std::size_t kAccumulators = 16;   // +total_et_not_applied_in_local_water_deficit (2026-12-26)
 
   double total_recharge_direct    = 0;
   double total_runoff_to_surface  = 0;
@@ -49,7 +49,7 @@ struct CouplingSnapshot {
   // tests/lint_norms.sh gives: an accumulator left out of this list is the silent case.
   double total_removed_after_step = 0;
   double total_evap_removed       = 0;
-  double total_excess_et_ignored  = 0;   // not water, but booked with the evaporation, so rolled back with it
+  double total_et_not_applied_in_local_water_deficit  = 0;   // not water, but booked with the evaporation, so rolled back with it
   double total_solver_recharge    = 0;
   // THE TENTH, which the design's "enumerated from source, not assumed" list missed. It reads
   // like a derived quantity -- ArrayPack documents the identity it should satisfy -- but it is
@@ -106,7 +106,7 @@ struct CouplingSnapshot {
     s.total_surface_removed    = arp.total_surface_removed;
     s.total_removed_after_step = arp.total_removed_after_step;
     s.total_evap_removed       = arp.total_evap_removed;
-    s.total_excess_et_ignored  = arp.total_excess_et_ignored;
+    s.total_et_not_applied_in_local_water_deficit  = arp.total_et_not_applied_in_local_water_deficit;
     s.total_solver_recharge    = arp.total_solver_recharge;
     s.total_storage_change     = arp.total_storage_change;
     s.elapsed_time_s           = params.elapsed_time_s;
@@ -159,7 +159,7 @@ struct CouplingSnapshot {
     arp.total_surface_removed    = total_surface_removed;
     arp.total_removed_after_step = total_removed_after_step;
     arp.total_evap_removed       = total_evap_removed;
-    arp.total_excess_et_ignored  = total_excess_et_ignored;
+    arp.total_et_not_applied_in_local_water_deficit  = total_et_not_applied_in_local_water_deficit;
     arp.total_solver_recharge    = total_solver_recharge;
     arp.total_storage_change     = total_storage_change;
   }
