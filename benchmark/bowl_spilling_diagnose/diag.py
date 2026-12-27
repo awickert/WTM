@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""WHY IS THE TIME MODEL'S EQUILIBRIUM ON svspill NOT UNIQUE? (branch svspill-diagnose, 2026-12-27)
+"""WHY IS THE TIME MODEL'S EQUILIBRIUM ON bowl_spilling_flat_sill NOT UNIQUE? (branch svspill-diagnose, 2026-12-27)
 
     diag.py <wtm.x> <work> <region> [--eq TOL] [--starts A,B,C,D] [--from DIR] [--report YR]
 
-Run from tests/bvp_equals_equilibrium (inputs made; make_L.py below makes svspill_e<L> regions). The four starts of
+Run from tests/bvp_equals_equilibrium (inputs made; make_L.py beside this makes bowl_spilling_flat_sill_et<tag>
+regions). (bowl_spilling_flat_sill was svspill until 2026-12-26, then svspill_noet.) The four starts of
 steady-stage2's nonunique.py (A saturated; B A's answer with the north half of the rim rows lowered 0.3 m; C the rim
 raised to its ground; D every land cell 2 m below min(A, 0)), each to the equilibrium stop TOL (default the suite's
 tight 1e-8 m a 10,000-yr report), each with WTM_TRACE_GIVE set, so that each run leaves its last extended-FSM call's
