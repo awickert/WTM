@@ -53,9 +53,8 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
   if (outlets > 0 && !params.lake_path)
     throw std::runtime_error(
         "the mask has " + std::to_string(outlets) +
-        " outlet cells (2), and only model: integrated, with its lakes (no surface_water.routing: off), takes outlets: the "
-        "outline they close is closed to the surface water that this model routes. Give the outlets 0 (ocean, at sea "
-        "level) or the no-data value, or run model: integrated without surface_water.routing.");
+        " outlet cells (2), and only model: integrated takes outlets; model: separate has none built. Give the outlets "
+        "0 (ocean, at sea level) or the no-data value, or run model: integrated.");
   if (outside > 0 && outlets == 0) {
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
