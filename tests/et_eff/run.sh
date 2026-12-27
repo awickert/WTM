@@ -3,7 +3,7 @@
 # ET_eff (#137): is phreatic ET, taken as ET_eff = ET_input * A(wtd) BEFORE the runoff split, booked
 # as it is applied, conserved, bounded by its ramp, and split in the right order?
 #
-# WHY THIS SUITE EXISTS. evaporation.et_iterated nets ET_eff out of the recharge grid in the build
+# WHY THIS SUITE EXISTS. evaporation.method: iterated nets ET_eff out of the recharge grid in the build
 # (src/WTM.cpp, distributed_recharge), before the infiltration-excess split, and books it in column
 # 18. Until 2026-12-10 no fixture had land evaporation above precipitation anywhere, so on every
 # fixture ET_eff never entered the ramp and NOTHING exercised it. The first measurement on an arid
@@ -13,11 +13,11 @@
 #
 # ARMS, all but `ad` at FIXED dt (0.25 yr, 160 steps), so every arm takes the same steps, and all but
 # `sr` and `di` under `continuous` routing:
-#   e1    et_iterated, ONE coupling pass. ET_eff is evaluated once per step, at the table the step
+#   e1    method: iterated, ONE coupling pass. ET_eff is evaluated once per step, at the table the step
 #         starts from, which at one pass is the same thing as per pass.
-#   cmp   the COMPARATOR: et_iterated off, taper 2 on, taper 3 OFF -- ET with no extinction ramp at
+#   cmp   the COMPARATOR: method: in_solve (taper 2) with extinction.acts_on: none (taper 3 OFF) -- ET with no extinction ramp at
 #         all. The arm that should run away. It is what BOUNDED separates from.
-#   k2 k4 k8  et_iterated at coupling caps 2, 4 and 8. ET_eff is then a FOURTH ITERATED TERM: updated
+#   k2 k4 k8  method: iterated at coupling caps 2, 4 and 8. ET_eff is then a FOURTH ITERATED TERM: updated
 #         at the end of every pass from the table that pass solved, at the same pace as the skim and
 #         FillSpillMerge (ET_EFF_DESIGN.md sec 5), and the infiltration-excess split moves with it.
 #         e1 is the cap-1 arm of the same series.
@@ -34,10 +34,11 @@
 #   di4   to the solve only at the start of a report, which one step per report cannot see: what was placed
 #         at every other step was lost, and the two parted by 2.409e+00 m of water.
 #   k4n4  k4 on four MPI ranks.
-#   df    k4 with evaporation.et_iterated, evaporation.tapers.surface_transition and
-#         surface_water.remove_after_step DELETED, so the model's defaults decide them. Until 2026-12-10
-#         the third was refused when omitted with taper 2 off; it is refused now only where the config
-#         STATES surface_transition: false (tests/taper_off's REFUSES arm pins that half).
+#   df    k4 with evaporation.method, evaporation.extinction.acts_on and surface_water.remove_after_step
+#         DELETED, so the model's defaults decide them: the method, the default of acts_on under that
+#         method, and the disposal. Until 2026-12-10 the third was refused when omitted with taper 2 off;
+#         until 2026-12-27 where the config stated tapers.surface_transition: false, a key now refused by
+#         name (tests/taper_off pins that).
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -141,9 +142,9 @@
 #            omitted remove_after_step used to meet. (2) full_config.yaml of the arm that omits all three
 #            keys -- the record the model writes of what it resolved; a refused config writes none and
 #            the arm stops at RUN FAILED. (3) The same object.
-# DEFAULT IS k4  every raster and run-log row of df against k4, which states et_iterated: true,
-#            surface_transition: false and remove_after_step: false: an identity. Before the default
-#            moved this arm ran taper 2.
+# DEFAULT IS k4  every raster and run-log row of df against k4, which states method: iterated,
+#            extinction.acts_on: all and remove_after_step: false: an identity. Before the default
+#            moved (2026-12-10) this arm ran taper 2.
 #
 # RANK INVARIANCE, k4 against k4n4: col 18 and the water table, one rank against four, at cap 4 -- where
 # ET_eff is updated per pass, the path most exposed to an owned-range fault.
@@ -233,7 +234,7 @@ CAP_TOL="${CAP_TOL:-1e-4}"
 # SPREAD: 0   as above.
 # DERIVED 2026-12-10, SEPARATING: max |V(sr) - V(di)| per land cell over all 161 snapshots, meters of
 #   water -- the serial rank-0 build against the distributed one, the same model on this fixture.
-#   Measured 6.182e-12 m. Broken, measured: 1.389e+00 m with the serial build ignoring et_iterated
+#   Measured 6.182e-12 m. Broken, measured: 1.389e+00 m with the serial build ignoring et_iterated (method: iterated)
 #   (ET_eff off on that path, which is what accepting the flag there without implementing it would do).
 #   The bound is the per-solve water tolerance, water_volume_tol = 1e-08: two builds of the same
 #   recharge may legitimately differ by what a solve leaves unresolved, and by nothing larger. 1600x
@@ -261,18 +262,19 @@ RANK_TOL="${RANK_TOL:-1e-8}"
 #   5.164e-02 (cap 4 / cap 1 = 0.948357): from pass 2 on the ponds lose the land rate.
 OW_TOL="${OW_TOL:-1e-7}"
 
-emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
+emit() {   # stem method acts_on iter [adaptive|serial|impulse|default]
   # ROUTING and the recharge PATH: `continuous` and the distributed build on every arm except two.
   # `serial` (arm sr) selects the serial rank-0 build, which needs routing on AND
   # infiltration_during_flow: true, and accepts only `impulse` routing; `impulse` (arm di) is its
   # distributed comparator, identical but for infiltration_during_flow.
   local routing=continuous infil=false
-  case "${6:-}" in serial*) routing=impulse; infil=true ;; impulse*) routing=impulse ;; esac
-  local ramp=line; [ "$3" = true ] && ramp=curve   # the surface_transition taper takes the curve
-  sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
+  case "${5:-}" in serial*) routing=impulse; infil=true ;; impulse*) routing=impulse ;; esac
+  # in_solve takes the curve and the surface_transition section; every other method the line and no section.
+  local ramp=line keep='/@IN_SOLVE@/d'; [ "$2" = in_solve ] && { ramp=curve; keep='s| @IN_SOLVE@||'; }
+  sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "$keep" -e "s|@METHOD@|$2|g" \
       -e "s|@RAMP@|$ramp|g" \
-      -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" -e "s|@ROUTING@|$routing|g" \
-      -e "s|@INFIL@|$infil|g" -e "$(ratio_of_sed 0.3 "$( [ "$3" = true ] && echo precipitation || echo surplus )")" \
+      -e "s|@ACTS_ON@|$3|g" -e "s|@ITER@|$4|g" -e "s|@ROUTING@|$routing|g" \
+      -e "s|@INFIL@|$infil|g" -e "$(ratio_of_sed 0.3 "$( [ "$2" = in_solve ] && echo precipitation || echo surplus )")" \
       config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
   # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.001 is chosen
@@ -283,24 +285,24 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   # dt_min is required
   # on an explicit adaptive mode (#109) and is 1e-5 x dt, the scale-free choice tests/serial_recharge
   # documents; the rest are tests/CONFIG_BASELINE.md's baseline values.
-  # THE DEFAULT ARM (df) OMITS the two keys that pick the ET model, so the model's own default decides
-  # them. Marked OPTIONAL for tests/config_identity.py, with the value each must resolve to: here the
-  # resolution IS the subject, and stating the keys would delete it.
-  if [ "${6:-}" = default ]; then
+  # THE DEFAULT ARM (df) OMITS the key that picks the ET model and the one whose default follows from it, so
+  # the model's own defaults decide them. Marked OPTIONAL for tests/config_identity.py, with the value each must
+  # resolve to: here the resolution IS the subject, and stating the keys would delete it.
+  if [ "${5:-}" = default ]; then
     python3 - "$WORK/$1.yaml" <<'DFPY'
 import sys
 p = sys.argv[1]; lines = open(p).read().splitlines(True)
-drop = [l for l in lines if l.startswith(("  et_iterated:", "    surface_transition:", "  remove_after_step:"))]
+drop = [l for l in lines if l.startswith(("  method:", "    acts_on:", "  remove_after_step:"))]
 assert len(drop) == 3, drop
-out = ["# OPTIONAL: evaporation.et_iterated -- resolved automatically when not declared; the default is the\n",
-       "# subject of this arm. Expect: true\n",
-       "# OPTIONAL: evaporation.tapers.surface_transition -- likewise. Expect: false\n",
+out = ["# OPTIONAL: evaporation.method -- resolved automatically when not declared; the default is the\n",
+       "# subject of this arm. Expect: iterated\n",
+       "# OPTIONAL: evaporation.extinction.acts_on -- likewise, its default under that method. Expect: all\n",
        "# OPTIONAL: surface_water.remove_after_step -- likewise; refused when omitted until 2026-12-10. Expect: false\n"]
 out += [l for l in lines if l not in drop]
 open(p, "w").write("".join(out))
 DFPY
   fi
-  case "${6:-}" in *4)   # FOUR steps per report, saved at every report (sr4, di4)
+  case "${5:-}" in *4)   # FOUR steps per report, saved at every report (sr4, di4)
     python3 - "$WORK/$1.yaml" <<'S4PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -310,7 +312,7 @@ s = s.replace(rep[0], '  report_interval: "4"   # THESE ARMS ONLY: what a step i
 open(p, "w").write(s)
 S4PY
   esac
-  if [ "${6:-}" = adaptive ]; then
+  if [ "${5:-}" = adaptive ]; then
     python3 - "$WORK/$1.yaml" <<'ADPY'
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -341,18 +343,18 @@ run4() { emit "$@"
            || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.log"; exit 2; }; }
 
 echo "=== ET_eff on an arid fixture ==="
-run e1  true  false true  1
-run cmp false true  false 1
-run k2  true  false true  2
-run k4  true  false true  4
-run k8  true  false true  8
-run ad  true  false true  1 adaptive
-run sr  true  false true  1 serial
-run di  true  false true  1 impulse
-run sr4 true  false true  1 serial4
-run di4 true  false true  1 impulse4
-run4 k4n4 true false true 4
-run df  DEFAULT DEFAULT true 4 default   # the ET keys are deleted; DEFAULT marks the tokens they replace
+run e1  iterated all  1
+run cmp in_solve none 1
+run k2  iterated all  2
+run k4  iterated all  4
+run k8  iterated all  8
+run ad  iterated all  1 adaptive
+run sr  iterated all  1 serial
+run di  iterated all  1 impulse
+run sr4 iterated all  1 serial4
+run di4 iterated all  1 impulse4
+run4 k4n4 iterated all 4
+run df  DEFAULT DEFAULT 4 default   # the ET keys are deleted; DEFAULT marks the tokens they replace
 
 WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
 ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" \
@@ -402,7 +404,7 @@ AREA = np.array([band_area(j) for j in range(ny)])[:, None] * np.ones((1, nx))
 # A COPY of src/et_access_ramp.hpp, depthRamp: the shape the arm's config names. `line` is straight in
 # STORED WATER from 0 at the extinction depth to 1 at the surface (etAccessRampLine); `curve` is the
 # quintic (etAccessRampCurve).
-RAMP_SHAPE = cfg["evaporation"]["depth_ramp"]
+RAMP_SHAPE = cfg["evaporation"]["extinction"]["shape"]
 POR_RAMP = rd(f"{INP}/et_eff_porosity.tif").astype(float)
 SMOOTH = float(cfg["solver"]["smoothing"]["storativity_surface"])
 def ramp(w):
@@ -510,7 +512,7 @@ f_e1, f_cmp = last_year_loss("e1"), last_year_loss("cmp")
 check("BOUNDED (with the ramp, the arid drawdown stops)", f_e1 < fall_max,
       f"mean water lost per arid cell over the last year = {f_e1:.4e} m (tol FALL_MAX={fall_max})")
 check("BOUNDED, the comparator (without the ramp it does not)", f_cmp > fall_max,
-      f"same quantity, taper 2 with no extinction ramp = {f_cmp:.4e} m (min FALL_MAX={fall_max})")
+      f"same quantity, in_solve with no extinction taper = {f_cmp:.4e} m (min FALL_MAX={fall_max})")
 
 # ---------------------------------------------------------------------------------------------
 # PER PASS: k2, k4, k8.
@@ -643,22 +645,22 @@ check("RANKS: water table (k4 at n=1 vs n=4)", dv < rank_tol,
       f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol RANK_TOL={rank_tol})")
 
 # ---------------------------------------------------------------------------------------------
-# THE DEFAULT: df omits evaporation.et_iterated and evaporation.tapers.surface_transition.
+# THE DEFAULT: df omits evaporation.method and evaporation.extinction.acts_on.
 print("  -- the default ET model --")
 import yaml as _y
 fcall = _y.safe_load(open(f"{W}/df_prov/full_config.yaml"))
 fc = fcall["evaporation"]
-got = (fc["et_iterated"], fc["tapers"]["surface_transition"], fcall["surface_water"]["remove_after_step"])
-check("DEFAULT RESOLVES (an absent key gives et_iterated true, surface_transition false, remove_after_step false)",
-      bool(got[0]) is True and bool(got[1]) is False and bool(got[2]) is False,
-      f"full_config.yaml records et_iterated = {got[0]}, surface_transition = {got[1]}, "
+got = (fc["method"], fc["extinction"]["acts_on"], fcall["surface_water"]["remove_after_step"])
+check("DEFAULT RESOLVES (an absent key gives method iterated, acts_on all, remove_after_step false)",
+      got[0] == "iterated" and got[1] == "all" and bool(got[2]) is False,
+      f"full_config.yaml records method = {got[0]}, extinction.acts_on = {got[1]}, "
       f"remove_after_step = {got[2]}")
 # THE SAME RUN AS k4, which states those two values: every raster and every run-log data row identical.
 fk, fd = sorted(glob.glob(f"{W}/k4_0*.tif")), sorted(glob.glob(f"{W}/df_0*.tif"))
 same_r = len(fk) == len(fd) > 0 and all(np.array_equal(rd(a), rd(b)) for a, b in zip(fk, fd))
 rows = lambda f: [l for l in open(f) if l[:1].isdigit()]
 same_l = rows(f"{W}/k4.txt") == rows(f"{W}/df.txt")
-check("DEFAULT IS k4 (omitting the keys runs exactly the stated et_iterated / no-taper model)",
+check("DEFAULT IS k4 (omitting the keys runs exactly the stated method: iterated, acts_on: all)",
       same_r and same_l, f"{len(fd)} rasters identical: {same_r}; run-log data rows identical: {same_l}")
 
 print("PASS" if ok else "FAIL")
