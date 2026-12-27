@@ -1,0 +1,93 @@
+# tests/separate_outlet -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: a study area with an OUTLET in its outline of cells without data, run by model: separate
+# (this file turned over by tests/to_model.py, as tests/lake_in_solve turns its own over) and by model: integrated
+# (this file as it is). Copied from tests/lake_in_solve/config.yaml, whose two models are held to each other there
+# (OUTSIDE); what differs is marked PER-ARM. See run.sh.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@, @TYPE@, @END@, @TOTAL@, @DT@, @REPORT@.
+
+model: integrated
+run:
+  type: @TYPE@   # PER-ARM: equilibrium (inputs fixed in time), or transient for the arm whose outlet's ground rises
+  equilibrium_stop:
+    tol: 0   # off: every arm runs its whole time, so that the two models are compared at the same moments
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: saturated   # every arm starts with the table at the ground
+time:
+  total: "@TOTAL@"   # PER-ARM: 100 yr (about six times the aquifer's response time), or 0.3 yr for the filling arm
+  report_interval: "@REPORT@"   # PER-ARM, in steps
+  save_every_n_reports: 1   # LOAD-BEARING: the outlet pond is checked at every report, while it fills
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water, as tests/lake_in_solve asks: NOT the default
+                            # (0.1). The separate arms ask for the same 1e-6 m (tests/lib.sh, SEPARATE_FOR_LAKES)
+    iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and not the cap,
+                     # ends them (tests/lake_in_solve)
+  runoff_ratio: 0   # baseline (tests/CONFIG_BASELINE.md)
+boundaries:
+  land: neumann_toposlope   # the land does not reach the raster's edge (a ring of cells without data around it)
+solver:
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
+    mode: fixed   # the two models are compared at the same steps
+    dt: @DT@   # PER-ARM, in seconds
+    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
+dev:
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells   # the default: which rank runs the extended FSM on each lake unit
+  lake_clocks_from: 58   # the default: a lake unit of 58 or more hierarchy nodes runs with per-lake clocks, a smaller one by turns
+  scaled_residual: true   # the default of the integrated model
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: work   # baseline (tests/CONFIG_BASELINE.md)
+  layout: rectangles   # baseline (tests/CONFIG_BASELINE.md): model: separate runs on the raster only
+evaporation:
+  extinction_depth: 8   # shipped extinction depth (the fixtures have no evaporation)
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'   # PER-ARM: soslope or sopond (make_inputs.py)
+  time_start: 't0'
+  time_end: '@END@'   # PER-ARM: t0, or t1 for the transient arm
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
