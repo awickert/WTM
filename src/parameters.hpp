@@ -78,7 +78,8 @@ struct Parameters {
   // extinction.shape: `line`, THE DEFAULT SINCE 2026-12-21 (Andy's decision), is straight in stored water: the
   // shape model: integrated always uses because its cell paths are then exact, so the FillSpillMerge coupling and
   // the single solve evaporate from ground by the same rule and can be compared. `curve` is the smooth quintic that
-  // was the only shape until then; method: implicit_sink is built on it and refuses the line. Read only under
+  // was the only shape until then; method: implicit_sink is built on it, takes it by default and refuses a stated line
+  // (the shape's default depends on the method, parameters.cpp). Read only under
   // method: iterated (src/et_access_ramp.hpp); implicit_sink takes the curve by name, and netted tapers nothing.
   bool depth_ramp_line = true;
   // method: implicit_sink, the LEGACY option (it was the default until 2026-12-10, Andy's decision, #137): ET as an

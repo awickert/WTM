@@ -166,7 +166,7 @@ evaporation:
                                #   before the split, as ET_eff does, gives (P - ET)(1 - r) = 0.060 m/yr there, and
                                #   both of Corsica's oscillating sites stay flat
                                #   (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md sec 9).
-                               #   It needs extinction.shape: curve, stated.
+                               #   It takes extinction.shape: curve, its default, and refuses a stated line.
                                # netted: ET is netted out of precipitation as the recharge is built, with a hard
                                #   switch at the surface (max(0, P - ET) below it, P - open_water_evaporation
                                #   above it). Nothing tapers and nothing blends, so it takes no extinction or
@@ -176,14 +176,16 @@ evaporation:
                                # below it, so an arid cell stops drawing down instead of running away.
                                # method: iterated and implicit_sink; refused under netted.
     shape: line                # line | curve -- the SHAPE of the taper from 1 at the surface to 0 at
-                               # extinction_depth.
+                               # extinction_depth. Its DEFAULT is the shape the method requires: `line`
+                               # under iterated, `curve` under implicit_sink. full_config.yaml records it.
                                # `line` (the default since 2026-12-21): straight in stored water, which is
                                # straight in depth except in the last centimeter under the surface.
                                # `curve`: the smooth quintic, flat at both ends, that was the only shape
                                # before. The two differ by up to a tenth of the land rate, so water tables
                                # that stand below ground differ between them.
-                               # method: implicit_sink needs `curve`, stated: it puts the rate and its slope into
-                               # the solver at every trial table, and the line's corners would be kinks there.
+                               # method: implicit_sink needs `curve` and takes it by default (a stated line is
+                               # refused): it puts the rate and its slope into the solver at every trial table,
+                               # and the line's corners would be kinks there.
                                # (The integrated model follows each cell's path exactly and needs no slope, so
                                # it takes the line always.)
     # acts_on: all             # all | deficit | none -- WHAT THE TAPER ACTS ON BELOW GROUND. Its DEFAULT depends

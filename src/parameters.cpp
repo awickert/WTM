@@ -405,7 +405,7 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
 
 // THE SEPARATE MODEL'S EVAPORATION (2026-12-27): three questions, three keys (parameters.hpp has what each does).
 //   evaporation.method              where phreatic ET is taken      iterated (default) | implicit_sink | netted
-//   evaporation.extinction.shape    the taper's shape with depth    line (default) | curve
+//   evaporation.extinction.shape    the taper's shape with depth    line | curve; default per method
 //   evaporation.extinction.acts_on  what the taper acts on          all | deficit | none; default per method
 //   evaporation.surface_transition  the blend at the surface        wtd_center, logistic_width (implicit_sink only)
 // Under model: integrated none of them is in the file (model_keys refuses them), so this sets the defaults, which
@@ -419,8 +419,8 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
 //             line only). acts_on: none is REFUSED: ET_eff always tapers to extinction_depth; no untapered ET_eff
 //             was built (tapers.depth_extinction: false under et_iterated was accepted and did nothing).
 //             surface_transition.* is REFUSED: the blend is implicit_sink's and nothing else reads it.
-//   implicit_sink  extinction.shape: curve, which must be STATED: the default, line, is refused with it, because its
-//             implicit sink is built on the curve's smooth slope. extinction.acts_on deficit (its default, as
+//   implicit_sink  extinction.shape: curve, its default; a STATED line is refused, because its implicit sink is
+//             built on the curve's smooth slope. extinction.acts_on deficit (its default, as
 //             depth_extinction's was) | none (no taper: in arid cells the table falls without bound, and a warning
 //             says so). acts_on: all is REFUSED: implicit_sink never tapered all of ET. surface_transition.* as stated.
 //   netted    nothing tapers and nothing blends: ET is netted out of precipitation where the recharge is built, so
@@ -452,14 +452,22 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
         "open-water evaporation across the surface. Under method: iterated nothing reads it (ET_eff switches to the "
         "open-water rate where water stands): remove the section.");
 
+  // THE DEFAULTS OF extinction DEPEND ON THE METHOD, and they are one decision, written here together; full_config.yaml
+  // records what each resolved to.
+  //   shape    the shape the method requires (Andy, 2026-12-27: "have it default to the required shape"): `curve` under
+  //            implicit_sink, whose implicit sink is built on the curve's smooth slope; `line` otherwise (the default
+  //            since 2026-12-21). Until 2026-12-27 the default was `line` everywhere, so implicit_sink had to state
+  //            the curve and a file that did not was refused.
+  //   acts_on  the default the old key had: `all` under iterated (evaporation.taper: all), `deficit` under
+  //            implicit_sink (tapers.depth_extinction: true).
+  const bool sink = (method == "implicit_sink");
+  std::string shape   = sink ? "curve" : "line";
+  std::string acts_on = sink ? "deficit" : "all";
   if (auto n = child(ext, "shape"))
-    p.depth_ramp_line = (require_enum(n.as<std::string>(), "evaporation.extinction.shape", {"line", "curve"}) == "line");
-  // THE DEFAULT OF acts_on DEPENDS ON THE METHOD, and each is the default the old key had: `all` under iterated
-  // (evaporation.taper: all), `deficit` under implicit_sink (tapers.depth_extinction: true). Written as one line here so
-  // that it is one decision; full_config.yaml records the value it resolved to.
-  std::string acts_on = (method == "implicit_sink") ? "deficit" : "all";
+    shape = require_enum(n.as<std::string>(), "evaporation.extinction.shape", {"line", "curve"});
   if (auto n = child(ext, "acts_on"))
     acts_on = require_enum(n.as<std::string>(), "evaporation.extinction.acts_on", {"all", "deficit", "none"});
+  p.depth_ramp_line = (shape == "line");
 
   if (method == "iterated") {
     if (acts_on == "none")
@@ -479,9 +487,9 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
     p.taper_depth_extinction = (acts_on == "deficit");
     if (p.depth_ramp_line)
       throw std::runtime_error(
-          "config: evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line (the default): its "
-          "implicit sink uses the curve's smooth slope. State extinction.shape: curve with implicit_sink, or use "
-          "method: iterated with the line.");
+          "config: evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line: its implicit "
+          "sink uses the curve's smooth slope. State extinction.shape: curve, or leave it out (the curve is "
+          "implicit_sink's default), or use method: iterated with the line.");
     if (auto n = child(st, "wtd_center"))     p.evap_taper_wtdc = n.as<double>();
     if (auto n = child(st, "logistic_width")) p.evap_taper_s    = n.as<double>();
   }
