@@ -279,7 +279,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `shape` defaults to the shape each method requires (Andy: "have it default to the required shape"): `line` under
   iterated, as before, and `curve` under implicit_sink, where the old default, the line, was refused. So an
   implicit_sink config that leaves the shape out now runs on the curve where it used to be refused: among the
-  repository's files, benchmark/picard/config.yaml, benchmark/scheme_bench/config.yaml and the 15 configs under
+  repository's files, benchmark/picard/config.yaml, benchmark/scheme_bench/config.yaml and the 17 configs under
   examples/island_equilibrium/analysis/configs/, all refused since the line became the default on 2026-12-21.
   The refusals keep their meaning (a stated line under implicit_sink; deficit under iterated needs the line; implicit_sink with
   `remove_after_step: true` or `runoff_ratio_of: surplus`); et_iterated with surface_transition can no longer be
