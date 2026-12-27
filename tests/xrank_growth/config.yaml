@@ -44,7 +44,7 @@ surface_water:
   routing: continuous   # THE SUBJECT, and the base arm. run.sh overrides this one key to `impulse`;
                         # the couplings differ in how drift ACCUMULATES, which is the measured thing.
   runoff_ratio: raster
-  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: in_solve the split has always been r P (surplus is refused there)
   collection:
     method: active_set   # the shipped enforcement; the same on every arm, so it is not a variable here
   infiltration_during_flow: false

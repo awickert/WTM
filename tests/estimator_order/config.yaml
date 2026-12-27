@@ -55,7 +55,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-ARM: FSM off vs on
   runoff_ratio: 0.3
-  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: in_solve the split has always been r P (surplus is refused there)
   infiltration_during_flow: false
   collection:
     method: active_set

@@ -6,10 +6,10 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: WTM has no switch between soil ET and lake evaporation -- it BLENDS them
-# as a logistic in water-table depth (evaporation.et_sigmoid). So when ET and open-water evaporation
+# as a logistic in water-table depth (evaporation.surface_transition, under method: in_solve). So when ET and open-water evaporation
 # are EQUAL there is nothing to transition between, and the sigmoid's SHAPE must not matter at all.
 #
-# THAT MAKES evaporation.et_sigmoid THE SUBJECT, not a background default. Two arms vary it by 20x in
+# THAT MAKES evaporation.surface_transition THE SUBJECT, not a background default. Two arms vary it by 20x in
 # both centre and width; two fixtures (`eq`, ET == owe, and `neq`, ET != owe) decide whether the shape
 # is supposed to be invisible. Both overrides live in run.sh, where the pairing is.
 #

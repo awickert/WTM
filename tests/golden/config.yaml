@@ -15,10 +15,11 @@
 #
 # EIGHT KEYS VARY PER CASE and run.sh supplies each: run.type, run.initial_water_table, time.total,
 # surface_water.routing, surface_water.runoff_ratio, io.region, io.time_start, io.time_end.
-# THREE MORE VARY BY ET MODEL: evaporation.et_iterated, evaporation.tapers.surface_transition and
+# MORE VARY BY ET MODEL: evaporation.method, with the extinction shape and acts_on that follow from it, and
 # surface_water.coupling.iterations. The seven original cases run the LEGACY model they were captured
-# under (false / true / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
-# iterated ET model, the default from 2026-12-10 until the integrated model became it on 2026-12-21 (true / false / 4).
+# under (in_solve, on the curve / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
+# iterated ET model, the default from 2026-12-10 until the integrated model became it on 2026-12-21 (iterated, on
+# the line / 4). (Until 2026-12-27 the method was two keys: et_iterated and tapers.surface_transition.)
 #
 # ADAPTIVE STEPPING IS THE DEFAULT HERE, DELIBERATELY. It was pinned OFF between 6ee7840 and 99a8eee
 # because the embedded error estimate was decomposition-dependent (22% spread at n=1/2/6 from states
@@ -61,7 +62,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-CASE: off | continuous | impulse
   runoff_ratio: @RR@   # PER-CASE: 0, or the raster for the runoff cases
-  # runoff_ratio_of: @RATIO_OF@   # PER-CASE: surplus (v2.0.1's r of P - ET) on the et_iterated cases, precipitation (r P) on the surface_transition ones, where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
+  # runoff_ratio_of: @RATIO_OF@   # PER-CASE: surplus (v2.0.1's r of P - ET) on the method: iterated cases, precipitation (r P) on the in_solve ones, where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   collection:
     method: active_set   # the shipped enforcement, and part of every committed reference
   infiltration_during_flow: false

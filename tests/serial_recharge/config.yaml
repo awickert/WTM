@@ -63,7 +63,7 @@ surface_water:
   infiltration_during_flow: true   # THE OTHER HALF, and THE SUBJECT. run.sh overrides this one key to
                                    # false for the distributed reference arm.
   runoff_ratio: 0.3
-  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: in_solve the split has always been r P (surplus is refused there)
   collection:
     method: active_set   # the shipped enforcement; stated because the run resolves it
 boundaries:
