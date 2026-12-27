@@ -256,17 +256,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
-- **Three names, decided by Andy on 2026-12-27** (branch taper-names; Andy: "Generally stop calling the ET with depth
-  a 'fade'; call it a taper as we used to."). Evaporation's decrease with water-table depth is a taper everywhere, in
-  the code, its messages and these notes. The config key and the run log column follow:
+- **Names decided by Andy on 2026-12-27** (branch taper-names). Evaporation's decrease with water-table depth is a
+  taper, as it has always been called, in the code, its messages and these notes; the separate model's setting for it
+  is `evaporation.taper` (all | deficit). Run log column 32 is renamed:
   ```
-  evaporation.fade → evaporation.taper (same values, all | deficit; model: separate)
-  total_unmet_et → excess_et_ignored (run log column 32; its accumulator is total_excess_et_ignored)
-  fade_deficit → taper_deficit (the Parameters member)
+  total_unmet_et → excess_et_ignored (its accumulator is total_excess_et_ignored)
   ```
-  A config that still says `evaporation.fade` is refused by name, with the new key. `evaporation.taper` is not
-  `evaporation.tapers`, the surface_transition model's switches, which keeps its name. A script that reads column 32
-  by its old name must read `excess_et_ignored`.
+  `evaporation.taper` is not `evaporation.tapers`, the surface_transition model's switches, which keeps its name. A
+  script that reads column 32 by its old name must read `excess_et_ignored`.
 
 - **A negative land evapotranspiration raster is refused at the input** (2026-12-27, branch refuse-negative-et; Andy: a
   negative value "would be an error in the input, I think, unless it somehow represents condensation"). Both models,
