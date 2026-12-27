@@ -95,3 +95,5 @@ bvp_start	solver,coupling	20	5	in-solve
 bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	in-solve
 # met_below_extinction (2026-12-26, branch deficit-ramp): seconds NOT YET MEASURED, a placeholder.
 met_below_extinction	et,budget	5	1	in-solve
+# negative_et (2026-12-27, branch refuse-negative-et): seconds NOT YET MEASURED, a placeholder; two of its three runs stop at the input.
+negative_et	et,config	3	3	subsurface

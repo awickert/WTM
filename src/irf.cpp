@@ -77,6 +77,25 @@ static void require_current_snapshot(const Parameters& params) {
   }
 }
 
+// LAND EVAPOTRANSPIRATION IS NEVER NEGATIVE ON LAND (Andy, 2026-12-27: a negative value "would be an error in the
+// input"). The likeliest source is a sign convention, such as a product that stores evaporation as a negative
+// (upward) flux, read as it is. Refused, with the count and the first such cell, rather than given a meaning: the
+// model's two land rates (wtm::land_rate and the line ramp) never had to agree on one. Condensation, if it is ever
+// wanted, is an input of its own. Off the land (the mask's 0), a raster holds what it likes.
+static void require_nonnegative_land_et(const Parameters& params, const ArrayPack& arp, const FloatField& et,
+                                        const std::string& path) {
+  std::size_t negative = 0, first = 0;
+  for (std::size_t i = 0; i < et.size(); i++)
+    if (wtm::in_the_books(arp.land_mask(i)) && et(i) < 0.f && negative++ == 0) first = i;
+  if (negative == 0) return;
+  const auto [col, row] = wtm::place_of(params, arp, static_cast<std::int64_t>(first));
+  throw std::runtime_error("the land evapotranspiration " + path + " is negative at " + std::to_string(negative) +
+                           " land cell(s), the first at row " + std::to_string(row) + ", column " +
+                           std::to_string(col) + " (" + std::to_string(et(first)) +
+                           " m/yr). Evapotranspiration is a loss and is never negative: check the input's sign "
+                           "convention.");
+}
+
 void ReadFrame(Parameters& params, ArrayPack& arp) {
   arp.frame       = wtm::read_frame(params.run_type == "test" ? params.get_path("topography")
                                                               : params.get_path(params.time_start, "topography"));
@@ -118,6 +137,8 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   arp.evap_end            = wtm::read_field<float>(arp, params.get_path(params.time_end, "evaporation"));
   arp.open_water_evap_end = wtm::read_field<float>(arp, params.get_path(params.time_end, "open_water_evaporation"));
   arp.winter_temp_end     = wtm::read_field<float>(arp, params.get_path(params.time_end, "winter_temperature"));
+  require_nonnegative_land_et(params, arp, arp.evap_start, params.get_path(params.time_start, "evaporation"));
+  require_nonnegative_land_et(params, arp, arp.evap_end, params.get_path(params.time_end, "evaporation"));
 
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) {  // raster form
     arp.runoff_ratio_start = wtm::read_field<float>(arp, params.get_path(params.time_start, "runoff_ratio"));
@@ -185,6 +206,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
 
   arp.precip = wtm::read_field<float>(arp, params.get_path(params.time_start, "precipitation"));  // Units: m/yr.
   arp.evap   = wtm::read_field<float>(arp, params.get_path(params.time_start, "evaporation"));    // Units: m/yr.
+  require_nonnegative_land_et(params, arp, arp.evap, params.get_path(params.time_start, "evaporation"));
   arp.open_water_evap =
       wtm::read_field<float>(arp, params.get_path(params.time_start, "open_water_evaporation"));  // Units: m/yr.
   arp.winter_temp =
