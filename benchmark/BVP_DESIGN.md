@@ -299,16 +299,16 @@ water near its lakes that these BVP equations do not. ITS MECHANISM IS NOT MEASU
 cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
 
 LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region bowl_spilling_flat_sill, then named
-svspill; Agate jobs 11258885, 11269139): a spilling bowl whose spill side is a column of cells with the ground exactly at the lake's level. The time run leaves
-those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equation at its settled table is out by
-+5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
-holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
-water. Whether that mechanism is Minneopa's is not measured.
+svspill; Agate jobs 11258885, 11269139): a spilling bowl whose spill side is a column of cells with the ground
+exactly at the lake's level. The time run leaves those cells 0.52 to 1.64 m below their ground and feeds them (the
+BVP cell equation at its settled table is out by +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet
+cells leaves them free (lower), given spill or full holds them at the lake's level (higher). The same bowl with one
+sill cell at the lake's level agrees to 6.4e-12 m of water. Whether that mechanism is Minneopa's is not measured.
 
 LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on
-bowl_spilling_flat_sill is the TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's answer with the north half of the rim
-column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m below min(A, 0)) settle up to 0.162 m
-apart, all at the rim, with the lake at its sill.
+bowl_spilling_flat_sill is the TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's
+answer with the north half of the rim column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m
+below min(A, 0)) settle up to 0.162 m apart, all at the rim, with the lake at its sill.
 
 THE SWEEP (job 11330012; the spilling bowl with land evaporation E and no open-water evaporation; precipitation 0.3
 m/yr; the lake level read at the bowl's center, the sill 12.0 m; the spread the largest |h - h_A| over the land of
