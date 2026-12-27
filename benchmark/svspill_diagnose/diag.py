@@ -115,7 +115,7 @@ def report_give(stem, w):
             zz = float(c["z"])
             # WHICH CELL: the dump's index is the model's own order, not the raster's; the cell is found as the one of
             # the ground (z = 12) whose table gives the dump's stored water: below the taper, S - surf = phi w.
-            west = (float(c["S_minus_surf"]) + 0.0) / 0.25
+            west = (float(c["S_minus_surf"]) + 0.75 * 0.01 / 2.0) / 0.25   # (surf: the taper's bend, storativity_surface 0.01)
             ok = False
             if w is not None:
                 cand = np.argwhere(land & (np.abs(z - zz) < 1e-9))
@@ -139,7 +139,11 @@ W = {}
 if a.frm:
     for nm in starts:
         p = C.last_raster(f"{os.path.abspath(a.frm)}/{nm}_")
-        W[nm] = run(nm, rasterio.open(p).read(1).astype(float))
+        w0 = rasterio.open(p).read(1).astype(float)
+        W[nm] = run(nm, w0)
+        if W[nm] is not None:
+            d0 = np.abs(W[nm] - w0)
+            print(f"MOVED {nm}: max |h - h_from| over the land {d0[land].max():.6e} m (from {p})", flush=True)
 else:
     W["A"] = run("A")
     wA = W["A"]
