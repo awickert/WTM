@@ -256,6 +256,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **Three names, decided by Andy on 2026-12-27** (branch taper-names; Andy: "Generally stop calling the ET with depth
+  a 'fade'; call it a taper as we used to."). Evaporation's decrease with water-table depth is a taper everywhere, in
+  the code, its messages and these notes. The config key and the run log column follow:
+  ```
+  evaporation.fade → evaporation.taper (same values, all | deficit; model: separate)
+  total_unmet_et → excess_et_ignored (run log column 32, and its accumulator)
+  fade_deficit → taper_deficit (the Parameters member)
+  ```
+  A config that still says `evaporation.fade` is refused by name, with the new key. `evaporation.taper` is not
+  `evaporation.tapers`, the surface_transition model's switches, which keeps its name. A script that reads column 32
+  by its old name must read `excess_et_ignored`.
+
 - **A negative land evapotranspiration raster is refused at the input** (2026-12-27, branch refuse-negative-et; Andy: a
   negative value "would be an error in the input, I think, unless it somehow represents condensation"). Both models,
   every run type; a transient run checks its start and end rasters. The message names the file, the number of
