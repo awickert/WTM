@@ -285,6 +285,23 @@ emit() {   # stem method acts_on iter [adaptive|serial|impulse|default]
   # dt_min is required
   # on an explicit adaptive mode (#109) and is 1e-5 x dt, the scale-free choice tests/serial_recharge
   # documents; the rest are tests/CONFIG_BASELINE.md's baseline values.
+  # THE COMPARATOR (implicit_sink) OMITS extinction.shape, so the method's own default decides it: the curve it
+  # requires (Andy, 2026-12-27). Marked OPTIONAL like df's keys; SHAPE DEFAULT below holds full_config.yaml to it.
+  # The comparator ran on a stated curve until then, so its numbers are the same either way.
+  if [ "$2" = implicit_sink ]; then
+    python3 - "$WORK/$1.yaml" <<'SHPY'
+import sys
+p = sys.argv[1]; lines = open(p).read().splitlines(True)
+i = [k for k, l in enumerate(lines) if l.startswith("    shape:")]
+assert len(i) == 1, i
+j = i[0] + 1
+while j < len(lines) and lines[j].startswith(" " * 20 + "#"):
+    j += 1
+out = ["# OPTIONAL: evaporation.extinction.shape -- resolved automatically when not declared: the shape the\n",
+       "# method requires. Expect: curve\n"] + lines[:i[0]] + lines[j:]
+open(p, "w").write("".join(out))
+SHPY
+  fi
   # THE DEFAULT ARM (df) OMITS the key that picks the ET model and the one whose default follows from it, so
   # the model's own defaults decide them. Marked OPTIONAL for tests/config_identity.py, with the value each must
   # resolve to: here the resolution IS the subject, and stating the keys would delete it.
@@ -662,6 +679,12 @@ rows = lambda f: [l for l in open(f) if l[:1].isdigit()]
 same_l = rows(f"{W}/k4.txt") == rows(f"{W}/df.txt")
 check("DEFAULT IS k4 (omitting the keys runs exactly the stated method: iterated, acts_on: all)",
       same_r and same_l, f"{len(fd)} rasters identical: {same_r}; run-log data rows identical: {same_l}")
+
+# THE SHAPE'S DEFAULT under implicit_sink: cmp omits extinction.shape (emit, above).
+fcmp = _y.safe_load(open(f"{W}/cmp_prov/full_config.yaml"))["evaporation"]
+check("SHAPE DEFAULT (implicit_sink with no extinction.shape runs on the curve it requires)",
+      fcmp["method"] == "implicit_sink" and fcmp["extinction"]["shape"] == "curve",
+      f"full_config.yaml records method = {fcmp['method']}, extinction.shape = {fcmp['extinction']['shape']}")
 
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)

@@ -542,7 +542,9 @@ EOF
 # config_separate.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
 # key), and the arm passes on the refusal it names, or, with no refusal named, when the file is read through
 # with no `config: ` message at all. The accepted arms are what keeps the refusals SPECIFIC: a check that refused
-# every method but iterated would pass every refused arm.
+# every method but iterated would pass every refused arm. implicit_sink with no shape is read through: the shape
+# defaults to the curve it requires (Andy, 2026-12-27), and only a STATED line is refused (implicit_sink_line);
+# tests/et_eff's comparator arm holds full_config.yaml to `shape: curve` for it.
 while IFS='|' read -r f evap sw want; do
 python3 - "$REF_SEP" "$WORK/evap_$f.yaml" "$evap" "$sw" <<'EVAPPY'
 import json, sys, yaml
@@ -561,6 +563,7 @@ done <<'EOF'
 iterated_default|{}||
 iterated_deficit|{"method": "iterated", "extinction": {"shape": "line", "acts_on": "deficit"}}||
 implicit_sink|{"method": "implicit_sink", "extinction": {"shape": "curve"}}||
+implicit_sink_default_shape|{"method": "implicit_sink"}||
 implicit_sink_none|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "none"}, "surface_transition": {"wtd_center": 0.05, "logistic_width": 0.1}}||
 netted|{"method": "netted"}||
 method_bogus|{"method": "taper"}||evaporation.method must be iterated | implicit_sink | netted
@@ -570,7 +573,7 @@ iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 
 iterated_none|{"method": "iterated", "extinction": {"acts_on": "none"}}||evaporation.extinction.acts_on: none is not built for method: iterated
 iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the integrated model's rule
 implicit_sink_all|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: implicit_sink
-implicit_sink_line|{"method": "implicit_sink"}||evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line
+implicit_sink_line|{"method": "implicit_sink", "extinction": {"shape": "line"}}||evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line
 implicit_sink_remove|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: implicit_sink
 implicit_sink_surplus|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink
 old_et_iterated|{"et_iterated": true}||the separate model's evaporation keys were REGROUPED (2026-12-27)
