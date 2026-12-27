@@ -9,7 +9,8 @@
 # the first cell. No input in use has one: Minneopa 0.6407 m/yr everywhere, Australia 0.1277 to 1.5291 m/yr, and no
 # fixture.
 #
-# The fixture is tests/ghost_cell's (one row of 10 land cells in an ocean ring), copied, with one value made negative.
+# The fixture is tests/ghost_cell's (one row of 10 land cells in an ocean ring; make_inputs.py there), written here into
+# the work directory for t0 and t1 alike, with one evaporation value made negative.
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
 #   REFUSE_EQ   an equilibrium run whose land ET is -0.1 m/yr at row 1, column 5 aborts, and its message names the
@@ -35,22 +36,28 @@ echo "=== negative land evapotranspiration is refused at the input ==="
 echo "WTM binary: $WTM"
 fail=0
 
-# inputs_<arm>: the ghost_cell fixture, with t1 a copy of t0, and one evaporation value set.  $2 time, $3 row, $4 col.
+# inputs_<arm>: the ghost_cell fixture at t0 and t1 alike, with evaporation -0.1 m/yr at one cell of one time.
+# $2 that time, $3 row, $4 column.
 make_inputs() {
-    local d="$WORK/inputs_$1" f
+    local d="$WORK/inputs_$1"
     mkdir -p "$d"
-    cp ../ghost_cell/inputs/*.tif "$d/"
-    for f in "$d"/*_t0_*.tif; do cp "$f" "${f/_t0_/_t1_}"; done
-    python3 -W ignore - "$d/ghost_cell_test_$2_evaporation.tif" "$3" "$4" <<'EOF'
+    PYTHONPATH="$(readlink -f ..)" python3 -W ignore - "$d" "$2" "$3" "$4" <<'EOF'
 import sys
-from osgeo import gdal
-gdal.UseExceptions()
-ds = gdal.Open(sys.argv[1], gdal.GA_Update)
-b = ds.GetRasterBand(1)
-a = b.ReadAsArray()
-a[int(sys.argv[2]), int(sys.argv[3])] = -0.1
-b.WriteArray(a)
-ds.FlushCache()
+import numpy as np
+from wtm_testgrid import write_tif
+d, when, row, col = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+NX, NY, REGION = 12, 3, "ghost_cell_test"
+def grid(value): return np.full((NY, NX), value, dtype=np.float32)
+mask = grid(1.0); mask[0, :] = mask[-1, :] = mask[:, 0] = mask[:, -1] = 0
+ksat = grid(1e-4); ksat[:, NX // 2:] = 1e-3
+for t in ("t0", "t1"):
+    evap = grid(0.0)
+    if t == when: evap[row, col] = -0.1
+    for name, a in (("topography", grid(100.0)), ("slope", grid(0.0)), ("mask", mask), ("precipitation", grid(0.3)),
+                    ("evaporation", evap), ("open_water_evaporation", grid(0.4)), ("winter_temperature", grid(0.0))):
+        write_tif(f"{d}/{REGION}_{t}_{name}.tif", a, 10.0, -45.0)
+write_tif(f"{d}/{REGION}_horizontal_ksat.tif", ksat, 10.0, -45.0)
+write_tif(f"{d}/{REGION}_porosity.tif", grid(0.25), 10.0, -45.0)
 EOF
 }
 
