@@ -1828,8 +1828,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
-- **Unmet ET, reported beside the evaporation: run log column 32, `total_unmet_et`** (2026-12-26, branch unmet-et;
-  Andy: "yes record it"; the name is a proposal). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
+- **Unmet ET, reported beside the evaporation: run log column 32, `excess_et_ignored`** (2026-12-26, branch unmet-et;
+  Andy: "yes record it"; the column named by Andy on 2026-12-27). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
   the unmet ET is the rest of its land rate, `(L - P_met)_+ (1 - A)`, the potential evaporation the extinction depth
   turned off. **It is not water and is in no balance**: no residual reads it. It is made where the evaporation is
   made, from the same pieces (`wtm::EvapPath::unmet` along each cell's path; each lake cell's `U` beside its `E` in the

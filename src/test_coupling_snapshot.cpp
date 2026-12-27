@@ -41,7 +41,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   arp.total_surface_removed    = 7.5;
   arp.total_removed_after_step = 7.75;
   arp.total_evap_removed       = 8.5;
-  arp.total_unmet_et           = 8.75;
+  arp.excess_et_ignored        = 8.75;
   arp.total_solver_recharge    = 9.5;
   arp.total_storage_change     = 9.75;
   params.elapsed_time_s        = 10.5;
@@ -71,7 +71,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   arp.total_surface_removed    = -7.0;
   arp.total_removed_after_step = -7.25;
   arp.total_evap_removed       = -8.0;
-  arp.total_unmet_et           = -8.25;
+  arp.excess_et_ignored        = -8.25;
   arp.total_solver_recharge    = -9.0;
   arp.total_storage_change     = -9.25;
   params.elapsed_time_s        = -10.0;
@@ -101,7 +101,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   CHECK(arp.total_surface_removed    == 7.5);
   CHECK(arp.total_removed_after_step == 7.75);
   CHECK(arp.total_evap_removed       == 8.5);
-  CHECK(arp.total_unmet_et           == 8.75);
+  CHECK(arp.excess_et_ignored        == 8.75);
   CHECK(arp.total_solver_recharge    == 9.5);
   CHECK(arp.total_storage_change     == 9.75);
   CHECK(params.elapsed_time_s        == 10.5);
@@ -140,7 +140,7 @@ TEST_CASE("coupling snapshot: the accumulator count is pinned at ten") {
   // Not a tautology: tests/lint_norms.sh checks this constant against the number of `double total_*`
   // declarations in ArrayPack.hpp, so raising one without the other fails there. The constant is
   // here so the two places that must agree are both in the build.
-  CHECK(wtm::CouplingSnapshot::kAccumulators == 16);   // 16 since total_unmet_et (2026-12-26)
+  CHECK(wtm::CouplingSnapshot::kAccumulators == 16);   // 16 since excess_et_ignored (2026-12-26)
 }
 
 // ---------------------------------------------------------------------------------------------

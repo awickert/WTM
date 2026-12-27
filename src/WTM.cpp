@@ -468,8 +468,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // to the sea (ArrayPack::total_loss_over_boundary, total_shed_over_boundary). APPENDED.
               "total_loss_over_boundary "
               // Column 32: the UNMET ET, the potential evaporation the extinction depth turned off below ground
-              // (ArrayPack::total_unmet_et; model: integrated). Not water and in no balance. APPENDED.
-              "total_unmet_et "
+              // (ArrayPack::excess_et_ignored; model: integrated). Not water and in no balance. APPENDED.
+              "excess_et_ignored "
            << std::endl;
   textfile.close();
 }
