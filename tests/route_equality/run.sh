@@ -69,8 +69,8 @@ mk() { # $1 stem ; $2 lines inside surface_water: ; $3 lines inside solver: ; $4
       echo "transmissivity: { fdepth: { a: 200, b: 150, fmin: 2 } }"
       # THE LEGACY ET MODEL, STATED (2026-12-10). These configs left it to the defaults, which ran taper 2
       # until the default became et_iterated (#137); stating the old values keeps every arm measuring what
-      # it always has. Without them the base is a taper-off config with no remove_after_step, and refused.
-      echo "evaporation: { et_iterated: false, depth_ramp: curve, tapers: { surface_transition: true, depth_extinction: true } }"
+      # it always has: evaporation.method: implicit_sink on the curve, with its default extinction.acts_on: deficit.
+      echo "evaporation: { method: implicit_sink, extinction: { shape: curve, acts_on: deficit } }"
       echo "surface_water:"
       # routing (not the retired `mode` + `fsm_coupling` pair -- they merged 2026-09-10, #89).
       # The base states `continuous`; the fsm-coupling arm below overrides this same key, which is now
@@ -80,7 +80,7 @@ mk() { # $1 stem ; $2 lines inside surface_water: ; $3 lines inside solver: ; $4
       # which is exactly the failure the slot design exists to prevent.
       printf '%s\n' "${5:-  routing: continuous}"
       echo "  runoff_ratio: 0.3"
-      echo "  runoff_ratio_of: precipitation"   # required with a ratio; r P, the surface_transition taper's split
+      echo "  runoff_ratio_of: precipitation"   # required with a ratio; r P, method: implicit_sink's split
       echo "  infiltration_during_flow: false"
       [ -n "${2:-}" ] && printf '%s\n' "$2"
       echo "solver:"

@@ -42,14 +42,10 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: true
-  et_sigmoid:
-    wtd_center: 0.05
-    logistic_width: 0.1
+  method: iterated
   extinction_depth: 8
-  tapers:
-    surface_transition: false
-    depth_extinction: true
+  extinction:
+    acts_on: all
 surface_water:
   remove_after_step: false
   routing: continuous    # LOAD-BEARING -- see the docstring

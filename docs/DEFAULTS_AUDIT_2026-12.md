@@ -11,6 +11,11 @@ extended_fsm_follows; RANKTIME walk= -> efsm=; LAKEREACH walks= -> calls=; 'N la
 'N extended FSM calls'; 'LAKE WALK' -> 'EXTENDED FSM'; WTM_WALK_BESIDE -> WTM_EFSM_BESIDE;
 WTM_TRACE_WALK_LEDGER -> WTM_TRACE_EFSM_LEDGER; WALKLEDGER, WALKHELD -> EFSMLEDGER, EFSMHELD.)
 
+(2026-12-27: the separate model's evaporation keys were regrouped: evaporation.et_iterated and
+tapers.surface_transition -> evaporation.method (iterated | implicit_sink | netted); depth_ramp -> extinction.shape;
+taper and tapers.depth_extinction -> extinction.acts_on; et_sigmoid.* -> surface_transition.*. The text below
+names the keys as they were.)
+
 **STATUS: COMPLETE (2026-12-24).** Every key parsed has a row; every check named below ran. The behavior
 change discussed under "The fallback" is not on this branch: a proposal of option (b) is on branch
 `default-coherence-refuse`.

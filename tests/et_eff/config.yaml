@@ -4,9 +4,10 @@
 #
 # TOKENS substituted by run.sh, per arm:
 #   @INPUTS@ @WORK@ @STEM@   paths
-#   @ETI@                    evaporation.et_iterated
-#   @T2@                     evaporation.tapers.surface_transition (taper 2)
-#   @T3@                     evaporation.tapers.depth_extinction   (taper 3)
+#   @METHOD@                 evaporation.method: iterated, or implicit_sink on the comparator
+#   @IMPLICIT_SINK@               a line marker: run.sh keeps the line under implicit_sink and deletes it otherwise
+#   @RAMP@                   evaporation.extinction.shape, which follows from the method
+#   @ACTS_ON@                evaporation.extinction.acts_on
 #   @ITER@                   surface_water.coupling.iterations
 #   @ROUTING@                surface_water.routing
 #   @INFIL@                  surface_water.infiltration_during_flow
@@ -43,7 +44,7 @@ surface_water:
                        # routing the serial path accepts
   runoff_ratio: 0.3   # NONZERO ON PURPOSE: ORDER asserts the ratio acts on P - ET_eff, which needs a
                       # ratio to act; ONE_DEBIT needs a channel that moves water
-  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (r of P - ET_eff, v2.0.1's rule, the split ORDER asserts) on the et_iterated and taper-off arms, precipitation (r P, its split since it was written) on the surface_transition arms (run.sh uncomments this line: lib.sh, ratio_of_sed)
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (r of P - ET_eff, v2.0.1's rule, the split ORDER asserts) on the method: iterated and netted arms, precipitation (r P, its split since it was written) on the implicit_sink arm (run.sh uncomments this line: lib.sh, ratio_of_sed)
   infiltration_during_flow: @INFIL@   # PER-ARM. true on `sr` only: with routing on it selects the SERIAL
                                     # rank-0 recharge build. The fixture's vertical_ksat is ZERO, so
                                     # FillSpillMerge infiltrates nothing on the way and `sr` and `di`
@@ -82,19 +83,19 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: @ETI@   # PER-ARM: THE SUBJECT. ET_eff = ET_input * A(wtd), netted out of the recharge
-                       # grid before the runoff split
-  et_sigmoid:
-    wtd_center: 0.05   # the shipped ET sigmoid; read only by the taper-2 comparator arm
-    logistic_width: 0.1   # as above
+  method: @METHOD@   # PER-ARM: THE SUBJECT. iterated: ET_eff = ET_input * A(wtd), netted out of the recharge
+                     # grid before the runoff split. implicit_sink on the comparator arm, whose ET is the
+                     # implicit residual sink
+  surface_transition:   # @IMPLICIT_SINK@ the comparator arm only: run.sh deletes these lines on the iterated arms
+    wtd_center: 0.05   # @IMPLICIT_SINK@ the shipped ET sigmoid; read only by the implicit_sink comparator arm
+    logistic_width: 0.1   # @IMPLICIT_SINK@ as above
   extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
-  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
-                       # that taper is off; `curve` where it is on, because the taper is built on the
-                       # curve's smooth slope and the model refuses the line with it
-  tapers:
-    surface_transition: @T2@   # PER-ARM. Off wherever et_iterated is on (the two are refused together);
-                               # on for the comparator arm, whose ET is the implicit residual sink
-    depth_extinction: @T3@   # PER-ARM. Off on the comparator: ET with NO ramp, the unbounded case
+  extinction:
+    shape: @RAMP@   # PER-ARM, and it FOLLOWS FROM the method: `line`, the shipped shape, under iterated;
+                    # `curve` under implicit_sink, because it is built on the curve's smooth slope and the
+                    # model refuses the line with it
+    acts_on: @ACTS_ON@   # PER-ARM. all (iterated's default) on the iterated arms; none on the comparator:
+                         # ET with NO taper, the unbounded case
 io:
   source: '@INPUTS@'
   region: 'et_eff'

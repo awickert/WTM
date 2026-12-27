@@ -102,7 +102,7 @@ TEST_CASE("evaporation path: more inflow never ends lower, with the model's smoo
 namespace {
 // The same line as a function of the water table, for the STEPPED path: an independent integrator.
 // It is the model's own etAccessRampLine (the shape the shipped model takes under
-// evaporation.depth_ramp: line), so this case also holds that function and wtm::LineRamp together.
+// evaporation.extinction.shape: line), so this case also holds that function and wtm::LineRamp together.
 struct LineAsFunction {
   double por;
   double operator()(const double w) const { return wtm::etAccessRampLine(w, DEXT, por); }

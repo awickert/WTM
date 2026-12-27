@@ -12,9 +12,9 @@
 #
 # The fixture (make_inputs.py): a flat plateau in an ocean ring, ground that holds its own water (1e-10 m/s), the
 # table 12 m down everywhere, P 0.5, L 0.4 m/yr, runoff ratio 0.5: (1 - r) P = 0.25 m/yr < L. Two runs, 10 yr at 1-yr
-# steps, one rank: model: integrated, and model: separate with evaporation.taper: deficit (the July rule as the separate
-# model's option, 2026-12-26), whose ET_eff the books count the same way. Under taper: all (the separate default) the
-# separate arm evaporates nothing below the extinction depth and fails MET and STILL.
+# steps, one rank: model: integrated, and model: separate with evaporation.extinction.acts_on: deficit (the July rule as
+# the separate model's option, 2026-12-26), whose ET_eff the books count the same way. Under acts_on: all (the default
+# under method: iterated) the separate arm evaporates nothing below the extinction depth and fails MET and STILL.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
@@ -55,11 +55,11 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 echo "=== below the extinction depth, does a cell evaporate the rain that reaches the ground, and no more? ==="
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat|g" config.yaml > "$WORK/flat.yaml"
 "$WTM" "$WORK/flat.yaml" > "$WORK/flat.err" 2>&1 || { echo "RUN FAILED"; tail -3 "$WORK/flat.err"; exit 2; }
-# THE SEPARATE MODEL'S JULY RULE (evaporation.taper: deficit, 2026-12-26): the same file turned over to model: separate
-# (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, et_iterated: true), and the taper asked for.
+# THE SEPARATE MODEL'S JULY RULE (evaporation.extinction.acts_on: deficit, 2026-12-26): the same file turned over to
+# model: separate (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, method: iterated), and the taper asked for.
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat_sep|g" config.yaml \
   | "$PY" ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
-      "evaporation.taper=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2
+      "evaporation.extinction.acts_on=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2
 "$WTM" "$WORK/flat_sep.yaml" > "$WORK/flat_sep.err" 2>&1 || { echo "RUN FAILED: flat_sep"; tail -3 "$WORK/flat_sep.err"; exit 2; }
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, sys
@@ -84,7 +84,7 @@ mpd = 6371000.0 * np.pi / 180.0   # the model's cell areas (tests/lake_in_solve_
 latN = t.f - np.arange(ny) * abs(t.e)
 area = np.repeat((mpd * abs(t.e) * mpd * t.a * (np.cos(np.radians(latN)) + np.cos(np.radians(latN - abs(t.e)))) / 2.0)[:, None], nx, axis=1)
 inner = land.copy(); inner[1, :] = inner[-2, :] = inner[:, 1] = inner[:, -2] = False   # not next to the ocean
-for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with evaporation.taper: deficit
+for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with evaporation.extinction.acts_on: deficit
     snaps = sorted(glob.glob(f"{W}/{stem}_0*.tif"))
     with rasterio.open(snaps[-1]) as s:
         w = s.read(1).astype(np.float64)

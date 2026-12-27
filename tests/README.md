@@ -181,7 +181,7 @@ steps).
 | what you changed | while working | when the change is done |
 |---|---|---|
 | the lakes in the solve (the lake network, the lake path, evaporation along the path) | `tests/check.sh --model new coupling` | `tests/check.sh --model new` |
-| the FillSpillMerge coupling, a collector, the tapers, `et_iterated` | `tests/check.sh --model old <area>` | `tests/check.sh --model old` |
+| the FillSpillMerge coupling, a collector, the separate model's evaporation (`evaporation.method`) | `tests/check.sh --model old <area>` | `tests/check.sh --model old` |
 | the groundwater solve, the integrators, the step controller, the boundaries, input reading | `tests/check.sh <area>` | `tests/check.sh required -j 8` |
 | a test helper or the unit binary | `tests/check.sh unit` | `tests/check.sh required -j 8` |
 

@@ -31,7 +31,7 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 mk() { # $1 stem, $2 tolerance
   sed -e "s|@INPUTS@|$(readlink -f ../lake_fill/inputs_slug)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@ROUTING@|continuous|" -e "s|@ITER@|12|" -e "s|@CTOL@|$2|" -e "s|@DT@|7884000|" -e "s|@REPORT@|4|" \
-      -e "s|@TOTAL@|4yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|0|" -e "$(ratio_of_sed 0 surplus)" config.yaml > "$WORK/$1.yaml"
+      -e "s|@TOTAL@|4yr|" -e "s|@RR@|0|" -e "$(ratio_of_sed 0 surplus)" config.yaml > "$WORK/$1.yaml"
 }
 echo "=== surface_water.coupling.tolerance: does it decide when the passes stop? ==="
 for a in loose:1 default:0.01 tight:1e-06; do

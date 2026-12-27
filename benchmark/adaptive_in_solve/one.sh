@@ -10,7 +10,7 @@ sed -e "s|@INPUTS@|$T/inputs|g" -e "s|@WORK@|$W|g" -e "s|@STEM@|$stem|g" -e "s|@
 [ "$routing" = continuous ] && {
   python3 $T/../to_model.py separate surface_water.routing=continuous surface_water.remove_after_step=false \
       surface_water.infiltration_during_flow=false surface_water.collection.method=active_set surface_water.coupling.tolerance=1e-6 \
-      evaporation.et_iterated=true evaporation.depth_ramp=line evaporation.tapers.surface_transition=false \
+      evaporation.method=iterated evaporation.extinction.shape=line \
       solver.method=anderson solver.time_integration=tr-bdf2 dev.storage_form=volume < $W/$stem.yaml > $W/$stem.separate \
     && mv $W/$stem.separate $W/$stem.yaml || exit 1; }
 OMP_NUM_THREADS=1 ${WTM:-/home/awickert/models/WTM/build/wtm.x} $W/$stem.yaml > $W/$stem.err 2>&1 || echo "RUN FAILED $stem: $(grep -a ERROR $W/$stem.err | head -1 | cut -c1-160)"

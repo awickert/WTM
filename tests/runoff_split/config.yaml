@@ -19,16 +19,16 @@
 #
 # WHAT THIS SUITE MEASURES: that the EVAPORATION rule and the DISPOSAL of above-surface water are
 # SEPARATE decisions (#130). Until they were separated,
-# `evaporation.tapers.surface_transition: false` also deleted every cell's standing water once per
+# `evaporation.tapers.surface_transition: false` (now method: netted) also deleted every cell's standing water once per
 # cycle, in addition to whatever surface_water.collection.method was configured.
 #
 # WHY THIS SUITE EXISTS AT ALL: before #130, NO test in the repo ran the taper OFF. Three files in
-# the whole tree set surface_transition: false and not one of them was a test config, so an entire
+# the whole tree set surface_transition: false (method: netted) and not one of them was a test config, so an entire
 # evaporation-and-disposal regime -- the classic WTM / Fan Reinfelder et al. (2013) groundwater-alone
 # mode -- shipped with zero coverage. That is why the conflation survived, and why the serial and
 # distributed recharge paths were able to disagree about it unnoticed.
 #
-# evaporation.tapers.surface_transition: true -- see the note at the key itself.
+# evaporation.method: implicit_sink -- see the note at the key itself.
 # surface_water.collection.method is the PER-ARM variable (active_set), which is the whole point: with
 # the taper off, the collector -- and only the collector -- decides what happens to the water.
 #
@@ -121,25 +121,24 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # TAPER ON, and this is what makes the control valid. With it OFF the
+                     # recharge above standing water is P - open_water_evaporation, so it is
+                     # STATE-DEPENDENT and signed: measured -6.38e+10 on this fixture at
+                     # r = 0. The split only applies where rech > 0, so summing a mixed-sign
+                     # domain breaks the proportionality and (1 - r) is not the right
+                     # expectation -- the first run of this suite failed on exactly that, at
+                     # 4.91e-01 relative, which is the control doing its job on MY metric.
+                     # With the taper ON, rech = precip: a pure forcing integral, positive
+                     # everywhere, independent of the state, so the split is exact and the
+                     # arithmetic is the answer.   # THE SUBJECT: taper OFF. Fixed across every arm.
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # TAPER ON, and this is what makes the control valid. With it OFF the
-                             # recharge above standing water is P - open_water_evaporation, so it is
-                             # STATE-DEPENDENT and signed: measured -6.38e+10 on this fixture at
-                             # r = 0. The split only applies where rech > 0, so summing a mixed-sign
-                             # domain breaks the proportionality and (1 - r) is not the right
-                             # expectation -- the first run of this suite failed on exactly that, at
-                             # 4.91e-01 relative, which is the control doing its job on MY metric.
-                             # With the taper ON, rech = precip: a pure forcing integral, positive
-                             # everywhere, independent of the state, so the split is exact and the
-                             # arithmetic is the answer.   # THE SUBJECT: taper OFF. Fixed across every arm.
-    depth_extinction: true   # as above -- shipped taper configuration
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'fsm_test'

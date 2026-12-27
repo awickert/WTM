@@ -89,16 +89,16 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # both tapers as SHIPPED. The taper governs surface-water removal, and
+                     # turning it off would remove the very water this suite watches gather
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. This suite asserts recharge = surface_removed +
     logistic_width: 0.1   # ocean_outflow with NO evaporation term (see the header), so the taper
   extinction_depth: 8   # shape is not part of the claim -- shipped values, examined and left alone
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # both tapers as SHIPPED. The taper governs surface-water removal, and
-    depth_extinction: true   # turning it off would remove the very water this suite watches gather
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # implicit_sink's default; see the note on method
 io:
   source: '@INPUTS@'
   region: 'runoffgather'

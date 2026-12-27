@@ -139,7 +139,7 @@ path of a sweep that stays below ground, against an independent Runge-Kutta path
 
 Two things to know. (1) A negative land rate (condensation) is all deficit (`wtm::land_rate`'s choice, to confirm), and
 its unmet ET is then negative below ground: `L x (time) - (what evaporated)`. (2) The separate model books its
-evaporation another way (the taper's quadrature, and `et_iterated`'s `ET_eff` at the recharge build), and column 32
+evaporation another way (`method: implicit_sink`'s quadrature, and `method: iterated`'s `ET_eff` at the recharge build), and column 32
 reads 0 there.
 
 Reporting ocean loss **both ways** — once physically (direct flux) and once by closure (difference) —
@@ -373,8 +373,8 @@ this.
 ### Two definitions of "recharge", and which one this uses
 
 **Phreatic ET is counted on the OUTPUT side, under both mechanisms (#137, 2026-12-10).** Taper 2
-applies ET inside the residual, so its source is bare precipitation and ET is booked in column 18.
-`evaporation.et_iterated` instead nets `ET_eff = ET_input * A(wtd)` out of the recharge grid before
+(`evaporation.method: implicit_sink`) applies ET inside the residual, so its source is bare precipitation and ET is booked in column 18.
+`evaporation.method: iterated` instead nets `ET_eff = ET_input * A(wtd)` out of the recharge grid before
 the solve, and books the same volume in column 18. Until this date both input terms then counted the
 source NET of `ET_eff` while column 18 subtracted it again, so the identity removed the same water
 twice. Measured on an arid fixture (land ET above precipitation over half the domain, 80 steps at

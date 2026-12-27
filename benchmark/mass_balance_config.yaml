@@ -67,15 +67,15 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
-  et_sigmoid:
-    wtd_center: 0.05   # PARAMETERISES the surface-transition taper, on below
-    logistic_width: 0.1   # PARAMETERISES the surface-transition taper, on below
-  extinction_depth: 8   # gates the depth_extinction taper, on below
-  depth_ramp: curve   # the surface_transition taper below is built on the curve; the default is line
-  tapers:
-    surface_transition: true   # SHIPPED-ON. With routing on, this taper moves water across the surface, so it is inside the mass balance being checked
-    depth_extinction: true   # SHIPPED-ON -- the shipped taper configuration
+  method: implicit_sink   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
+                     # SHIPPED-ON. With routing on, this taper moves water across the surface, so it is inside the mass balance being checked
+  surface_transition:
+    wtd_center: 0.05   # PARAMETERISES the surface-transition taper (method: implicit_sink)
+    logistic_width: 0.1   # PARAMETERISES the surface-transition taper (method: implicit_sink)
+  extinction_depth: 8   # gates the extinction taper (acts_on: deficit, below)
+  extinction:
+    shape: curve   # method: implicit_sink (above) is built on the curve, which is also its default (2026-12-27)
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'mb'

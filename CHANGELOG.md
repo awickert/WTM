@@ -256,6 +256,41 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The separate model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
+  approved by Andy; `implicit_sink` named by Andy, as `in_solve` already names the integrated model's evaporation along
+  each cell's path). `evaporation.method` says WHERE phreatic ET is taken (`iterated`, the
+  default, ET_eff in the coupling's recharge grid; `implicit_sink`, the legacy implicit sink; `netted`, ET netted from
+  precipitation where the recharge is built), `evaporation.extinction` HOW it tapers to `extinction_depth` (`shape`:
+  line | curve; `acts_on`: all | deficit | none), and `evaporation.surface_transition` the land-to-open-water blend
+  at the surface (implicit_sink only). The old keys mixed the blend with the taper and are refused by name, with the
+  translation:
+  ```
+  et_iterated: true,  tapers.surface_transition: false → method: iterated
+  et_iterated: false, tapers.surface_transition: true  → method: implicit_sink
+  et_iterated: false, tapers.surface_transition: false → method: netted
+  depth_ramp → extinction.shape
+  taper (under et_iterated) → extinction.acts_on (all | deficit)
+  tapers.depth_extinction (under surface_transition) → extinction.acts_on (true: deficit, false: none)
+  et_sigmoid.wtd_center → surface_transition.wtd_center
+  et_sigmoid.logistic_width → surface_transition.logistic_width
+  ```
+  Every config that ran selects the same code path and the same values: the switches inside the model are
+  unchanged, and `acts_on` defaults to what each old key defaulted to (all under iterated, deficit under implicit_sink).
+  `shape` defaults to the shape each method requires (Andy: "have it default to the required shape"): `line` under
+  iterated, as before, and `curve` under implicit_sink, where the old default, the line, was refused. So an
+  implicit_sink config that leaves the shape out now runs on the curve where it used to be refused: among the
+  repository's files, benchmark/picard/config.yaml, benchmark/scheme_bench/config.yaml and the 17 configs under
+  examples/island_equilibrium/analysis/configs/, all refused since the line became the default on 2026-12-21.
+  The refusals keep their meaning (a stated line under implicit_sink; deficit under iterated needs the line; implicit_sink with
+  `remove_after_step: true` or `runoff_ratio_of: surplus`); et_iterated with surface_transition can no longer be
+  written. New refusals, each a combination never built or a key nothing reads: `acts_on: all` under implicit_sink,
+  `acts_on: none` under iterated, any extinction or surface_transition key under netted, surface_transition under
+  iterated. The #130 rule (a stated `tapers.surface_transition: false` needed an explicit
+  `surface_water.remove_after_step`) now travels in the old key's refusal message: no value of `method` was ever
+  written to mean the deletion. `full_config.yaml` records `method` on every separate-model run, `extinction` under
+  iterated and implicit_sink (`acts_on` always, since its default depends on the method), and `surface_transition` under
+  implicit_sink only.
+
 - **tests/bvp_equals_equilibrium: fixtures and lake cases get plain descriptive names** (2026-12-27, branch
   plain-fixture-names; Andy: "svspill: rename to plain descriptive names"). The fixtures' "sv" prefix said nothing.
   Each fixture is its region, so its input files (`<region>_t0_*.tif`) follow it:

@@ -21,7 +21,9 @@
 #   ELSEWHERE : what the integrated model refuses that is not a whole setting: solver.time_step.mode: ramp (the
 #               Newton solver's), every surface_water.routing but off, which is groundwater only (in_solve is the old
 #               name of the model), and the retired dev.lake_path, dev.evaporation_path and dev.fill_spill_merge
-#               (removed 2026-12-26; refused at either value). As REFUSED.
+#               (removed 2026-12-26; refused at either value). As REFUSED. And in a file of EITHER model, each of the
+#               separate model's evaporation keys regrouped on 2026-12-27 (et_iterated, depth_ramp, taper,
+#               tapers.*, et_sigmoid.*), refused by name, with the translation.
 #   STARTUP   : the base run records `model: integrated`, says that the lake network's leaf of every land cell is the
 #               depression hierarchy's label (0 cells differ) and what damping the scaled residual took.
 #   CONTROLS  : neither base file is refused and neither prints any of the messages above, so a check that passed on
@@ -57,9 +59,9 @@ W, WTM = os.environ["WORK"], os.environ["WTM"]
 SEPARATE = {
     "surface_water.remove_after_step": "false",
     "surface_water.infiltration_during_flow": "false", "surface_water.collection.method": "active_set",
-    "surface_water.coupling.tolerance": "0.01", "evaporation.et_iterated": "false", "evaporation.depth_ramp": "line", "evaporation.taper": "all",
-    "evaporation.et_sigmoid.wtd_center": "0.05", "evaporation.et_sigmoid.logistic_width": "0.1",
-    "evaporation.tapers.surface_transition": "false", "evaporation.tapers.depth_extinction": "true",
+    "surface_water.coupling.tolerance": "0.01", "evaporation.method": "iterated",
+    "evaporation.extinction.shape": "line", "evaporation.extinction.acts_on": "all",
+    "evaporation.surface_transition.wtd_center": "0.05", "evaporation.surface_transition.logistic_width": "0.1",
     "solver.method": "anderson", "solver.time_integration": "tr-bdf2", "solver.newton.dt0": "3600",
     "solver.time_step.grow_if_niter_leq": "8",
     "dev.storage_form": "volume",
@@ -116,11 +118,20 @@ MORE = {
     ("dev.evaporation_path", "true"): "dev.evaporation_path and dev.lake_path were replaced by the `model:` line",
     **{("dev.fill_spill_merge", v): "dev.fill_spill_merge was REMOVED (2026-12-26)" for v in ("false", "true")},
 }
+# THE OLD EVAPORATION KEYS (regrouped 2026-12-27): refused by name in a file of either model, with the translation.
+OLD_EVAPORATION = {"evaporation.et_iterated": "true", "evaporation.depth_ramp": "line", "evaporation.taper": "all",
+                   "evaporation.tapers.surface_transition": "false", "evaporation.tapers.depth_extinction": "true",
+                   "evaporation.et_sigmoid.wtd_center": "0.05", "evaporation.et_sigmoid.logistic_width": "0.1"}
+regrouped = "the separate model's evaporation keys were REGROUPED (2026-12-27)"
+MORE.update({kv: regrouped for kv in OLD_EVAPORATION.items()})
 got = {kv: added("integrated", *kv) for kv in MORE}
 got[("separate: surface_water.routing", "in_solve")] = added("separate", "surface_water.routing", "in_solve")
 MORE[("separate: surface_water.routing", "in_solve")] = "surface_water.routing: in_solve became `model: integrated`"
+for k, v in OLD_EVAPORATION.items():
+    got[("separate: " + k, v)] = added("separate", k, v)
+    MORE[("separate: " + k, v)] = regrouped
 bad = [kv for kv, (rc, out) in got.items() if rc == 0 or MORE[kv] not in out]
-check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the three retired keys)", not bad,
+check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the three retired keys, the old evaporation keys)", not bad,
       f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
 
 b = open(f"{W}/integrated.yaml.out").read()

@@ -562,7 +562,7 @@ struct AppCtx {
   // from rech_source at build time.
   Vec infiltration_excess_dist_vec = nullptr;
 
-  // ET_eff (#137, evaporation.et_iterated): the phreatic-ET DEPTH that the recharge grid (rech_source)
+  // ET_eff (#137, evaporation.method: iterated): the phreatic-ET DEPTH that the recharge grid (rech_source)
   // currently has subtracted, per owned cell, for this step. ONE meaning and one lifetime: ASSIGNED by
   // the step's build, and changed only where the grid's ET leg is changed, so it always equals the ET
   // the next solve will integrate. Two readers: the exact budget adds it back to the solve's source,

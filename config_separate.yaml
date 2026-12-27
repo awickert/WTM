@@ -136,71 +136,76 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]; 0 = off
 
 evaporation:
-  # HOW ET REACHES THE WATER TABLE.
-  # THE DEFAULT, since 2026-12-10 (#137), is et_iterated: true with tapers.surface_transition: false.
-  # Phreatic ET is then a FOURTH ITERATED TERM in the coupling's recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to
-  # extinction_depth below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts
-  # on P - ET_eff.
-  # Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term that cannot be known
-  # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
-  # coupling pass from the table that pass solved, and the split moves with it; at
-  # surface_water.coupling.iterations: 1 it is evaluated once per step. The ramp is what bounds an arid
-  # table: as a cell deepens A -> 0 and the net source returns to +P. Where water STANDS above the
-  # surface (wtd > 0) the cell loses open_water_evaporation instead, a hard switch at the surface (Andy,
-  # 2026-12-10; until then a lake lost the land `evaporation` rate). Both recharge paths (distributed
-  # and serial) apply it.
-  #
-  # THE LEGACY OPTION is tapers.surface_transition: true with et_iterated: false, the default until
-  # 2026-12-10: ET as an implicit sink inside the solve, blended to the open-water rate across wtd = 0.
-  # It charges the FULL ET to the water table AFTER runoff has taken its share of the gross rain, which
-  # put Corsica at a net source of 0.010 m/yr, inside the band where the model has a limit cycle; taking
-  # ET before the split, as ET_eff does, gives (P - ET)(1 - r) = 0.060 m/yr there, and both of Corsica's
-  # oscillating sites stay flat (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md
-  # sec 9). The two together are REFUSED by name: they would evaporate the same water twice. With both
-  # off, ET is netted out of precipitation as the recharge is built, with a hard switch at the surface
-  # (max(0, P - ET) below it, P - open_water_evaporation above it).
-  #
-  et_iterated: true
-  # taper: all                 # WHAT THE EXTINCTION RAMP TAPERS BELOW GROUND, under et_iterated (2026-12-26; named by
-                               # Andy, 2026-12-27). `all` (the default): ET_eff = ET x ramp, nothing below extinction_depth.
-                               # `deficit`: Andy's July rule, the integrated model's (Andy, 2026-12-26: "The separate
-                               # model can have the July rule as an option."): ET met by precipitation at any depth,
-                               # min(L, P) + (L - P)_+ x ramp, P being what surface_water.runoff_ratio_of says ET is met
-                               # from; standing water keeps open_water_evaporation. Needs depth_ramp: line.
-  et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
-    wtd_center: 0.05
-    logistic_width: 0.1
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. ET_eff's
-                               # ramp reaches zero here, and so does depth_extinction's. With neither
-                               # (et_iterated off, surface_transition off) it DOES NOTHING, and the run
-                               # says so at startup.
-  depth_ramp: line             # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
+  # THREE QUESTIONS, THREE KEYS (2026-12-27): WHERE phreatic ET is taken (method), HOW it tapers with depth to
+  # extinction_depth (extinction), and how land ET blends into open-water ET across the surface (surface_transition,
+  # implicit_sink only). The keys they replace, et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*, are refused by
+  # name, with the translation.
+  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. The extinction
+                               # taper reaches zero here, under method: iterated and implicit_sink. Under
+                               # method: netted it DOES NOTHING, and the run says so at startup.
+  method: iterated             # iterated | implicit_sink | netted -- WHERE PHREATIC ET IS TAKEN.
+                               # iterated, THE DEFAULT since 2026-12-10 (#137): phreatic ET is a FOURTH ITERATED
+                               #   TERM in the coupling's recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A
+                               #   the extinction taper below -- taken out of precipitation BEFORE the
+                               #   runoff_ratio split, so the ratio acts on P - ET_eff.
+                               #   Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term
+                               #   that cannot be known until a pass completes, listed explicitly in the
+                               #   iteration. It is re-evaluated at the end of EVERY coupling pass from the table
+                               #   that pass solved, and the split moves with it; at
+                               #   surface_water.coupling.iterations: 1 it is evaluated once per step. The taper
+                               #   is what bounds an arid table: as a cell deepens A -> 0 and the net source
+                               #   returns to +P. Where water STANDS above the surface (wtd > 0) the cell loses
+                               #   open_water_evaporation instead, a hard switch at the surface (Andy, 2026-12-10;
+                               #   until then a lake lost the land `evaporation` rate). Both recharge paths
+                               #   (distributed and serial) apply it.
+                               # implicit_sink, THE LEGACY OPTION and the default until 2026-12-10: ET as an implicit
+                               #   sink inside the solve, blended to the open-water rate across wtd = 0
+                               #   (surface_transition, below). It charges the FULL ET to the water table AFTER
+                               #   runoff has taken its share of the gross rain, which put Corsica at a net source
+                               #   of 0.010 m/yr, inside the band where the model has a limit cycle; taking ET
+                               #   before the split, as ET_eff does, gives (P - ET)(1 - r) = 0.060 m/yr there, and
+                               #   both of Corsica's oscillating sites stay flat
+                               #   (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md sec 9).
+                               #   It takes extinction.shape: curve, its default, and refuses a stated line.
+                               # netted: ET is netted out of precipitation as the recharge is built, with a hard
+                               #   switch at the surface (max(0, P - ET) below it, P - open_water_evaporation
+                               #   above it). Nothing tapers and nothing blends, so it takes no extinction or
+                               #   surface_transition section. The model is stiffest exactly where the other two
+                               #   smooth, and a free-surface run can fail to find a usable step.
+  extinction:                  # THE TAPER TO extinction_depth: roots and capillarity cannot reach the table
+                               # below it, so an arid cell stops drawing down instead of running away.
+                               # method: iterated and implicit_sink; refused under netted.
+    shape: line                # line | curve -- the SHAPE of the taper from 1 at the surface to 0 at
+                               # extinction_depth. Its DEFAULT is the shape the method requires: `line`
+                               # under iterated, `curve` under implicit_sink. full_config.yaml records it.
                                # `line` (the default since 2026-12-21): straight in stored water, which is
                                # straight in depth except in the last centimeter under the surface.
                                # `curve`: the smooth quintic, flat at both ends, that was the only shape
                                # before. The two differ by up to a tenth of the land rate, so water tables
                                # that stand below ground differ between them.
-                               # tapers.surface_transition: true needs `curve`, stated: that taper puts the
-                               # rate and its slope into the solver at every trial table, and the line's
-                               # corners would be kinks there. (The integrated model follows each cell's
-                               # path exactly and needs no slope, so it takes the line always.)
-                               # WHAT IS TAPERED differs: tapers.depth_extinction tapers only the deficit, the
-                               # ET beyond precipitation (Andy's rule of July 2026, issue #4, 896ab5cb), as
-                               # model: integrated does since 2026-12-26; et_iterated's ET_eff tapers ALL of
-                               # ET (ET_input * A), unchanged.
-  tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
-                               # the keys above (et_sigmoid.* for the first, extinction_depth for the
-                               # second). With both tapers off AND et_iterated off the model is stiffest
-                               # exactly where they smooth, and a free-surface run can fail to find a
-                               # usable step.
-    surface_transition: false  # blend phreatic ET to open-water ET across wtd = 0 as an implicit sink in
-                               # the solve, instead of switching hard at the surface. The LEGACY option
-                               # (above). Writing `false` here requires surface_water.remove_after_step
-                               # to be stated too; leaving the key to its default does not.
-    depth_extinction: true     # no phreatic ET below evaporation.extinction_depth: roots and
-                               # capillarity cannot reach the table there, so an arid cell stops
-                               # drawing down instead of running away. Read by surface_transition only;
-                               # ET_eff applies its ramp whatever this says.
+                               # method: implicit_sink needs `curve` and takes it by default (a stated line is
+                               # refused): it puts the rate and its slope into the solver at every trial table,
+                               # and the line's corners would be kinks there.
+                               # (The integrated model follows each cell's path exactly and needs no slope, so
+                               # it takes the line always.)
+    # acts_on: all             # all | deficit | none -- WHAT THE TAPER ACTS ON BELOW GROUND. Its DEFAULT depends
+                               # on the method, and full_config.yaml records the value it resolved to:
+                               #   all      ET_eff = ET x taper, nothing below extinction_depth. iterated's default.
+                               #   deficit  Andy's July rule (issue #4, 896ab5cb), the integrated model's since
+                               #            2026-12-26: ET met by precipitation at any depth, the taper acting only
+                               #            on the rest, min(L, P) + (L - P)_+ x taper. implicit_sink's default (its own
+                               #            rule, on the curve). Under iterated (Andy, 2026-12-26: "The separate
+                               #            model can have the July rule as an option.") P is what
+                               #            surface_water.runoff_ratio_of says ET is met from, standing water keeps
+                               #            open_water_evaporation, and the shape must be the line.
+                               #   none     no taper: in arid cells (ET > precip) the in-solve sink draws the table
+                               #            down WITHOUT BOUND, and the run warns. implicit_sink only, for testing.
+                               # Refused where it was never built: all under implicit_sink, none under iterated.
+  # surface_transition:        # method: implicit_sink ONLY: the continuous soil<->open-water ET blend across the
+                               # surface, a logistic in the water-table depth. Refused under iterated and
+                               # netted, where nothing reads it.
+  #   wtd_center: 0.05         # the depth of half the blend [m] (small and positive: pond -> exposed)
+  #   logistic_width: 0.1      # the logistic width of the blend [m]
 
 surface_water:
   routing: continuous          # continuous | impulse | off -- REQUIRED, with no default: what happens to
@@ -246,11 +251,10 @@ surface_water:
                                #   routing: continuous + false               full FSM, lakes persist
                                #   routing: continuous + true                iterate FSM, then remove
                                # DEFAULTS TO false (keep standing water) when omitted (Andy,
-                               # 2026-12-10), EXCEPT in a config that writes
-                               # evaporation.tapers.surface_transition: false. Taper-off used to perform
-                               # this disposal as a side effect, so such a config may have been written
-                               # to mean it, and the key is refused rather than defaulted there (#109,
-                               # #130). Leaving surface_transition to its default (off) is not that case.
+                               # 2026-12-10). No evaporation.method deletes standing water. (The old
+                               # evaporation.tapers.surface_transition: false did, as a side effect, and a
+                               # file that wrote it had to state this key too (#109, #130); that key is
+                               # now refused by name, and its message says to keep this line.)
   coupling:
     iterations: unlimited      # how many times a step may solve against its OWN surface-water exchange
                                # (#112). `unlimited`, THE DEFAULT (since 2026-12-22): no cap. The passes
@@ -291,16 +295,17 @@ surface_water:
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   # runoff_ratio_of: surplus   # REQUIRED with a runoff ratio, refused without one (no default; Andy, 2026-12-26):
                                #   surplus        v2.0.1's rule: r of what precipitation leaves after evaporation.
-                               #                  Under et_iterated that evaporation is ET_eff, the TAPERED one (land ET
-                               #                  times the extinction ramp, open-water ET where water stands); with the
-                               #                  tapers off, v2.0.1 exactly: max(0, P - ET), or P - open-water ET. A
-                               #                  runoff-ratio raster made for v2.0.1 means the same here. What this
-                               #                  model has always done. Refused with tapers.surface_transition.
-                               #   precipitation  r P runs off first; ET_eff (or the tapers-off netting) takes from
-                               #                  the (1 - r) P left. The split tapers.surface_transition has always
-                               #                  used (its own evaporation still meets ET from all of P there).
-                               #   Under evaporation.taper: deficit the part of ET_eff met at any depth is (1 - r) P
-                               #   under precipitation and all of P under surplus.
+                               #                  Under evaporation.method: iterated that evaporation is ET_eff, the
+                               #                  TAPERED one (land ET times the extinction taper, open-water ET where
+                               #                  water stands); under method: netted, v2.0.1 exactly: max(0, P - ET),
+                               #                  or P - open-water ET. A runoff-ratio raster made for v2.0.1 means the
+                               #                  same here. What this model has always done. Refused with
+                               #                  method: implicit_sink.
+                               #   precipitation  r P runs off first; ET_eff (or netted's netting) takes from the
+                               #                  (1 - r) P left. The split method: implicit_sink has always used (its own
+                               #                  evaporation still meets ET from all of P there).
+                               #   Under evaporation.extinction.acts_on: deficit (method: iterated) the part of
+                               #   ET_eff met at any depth is (1 - r) P under precipitation and all of P under surplus.
   infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
                                # path). Belongs to routing: impulse, the one routing it runs with: it is
                                # refused with `continuous`.

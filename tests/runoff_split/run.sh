@@ -58,7 +58,7 @@
 #             and r = 0.6 arms are what carry it.
 #   ROUTING OFF (2026-12-24) the same identity at EVERY report with routing: off, twelve steps to a report, where the
 #             share leaves the model instead of reaching FillSpillMerge. The hand-over was made once a report from the
-#             last step's share; it is made every step now. The surface_transition taper is off in this arm, so that
+#             last step's share; it is made every step now. This arm runs evaporation.method: netted, so that
 #             the share depends on the water table. Guard: the share taken out differs between reports, or the last
 #             step would stand for all of them and this could not see the defect.
 #
@@ -111,12 +111,22 @@ echo "=== runoff_ratio split: is the routed share exact? ==="
 run r0 0
 run r3 0.3
 run r6 0.6
-# ROUTING OFF: one coupling pass (the most routing: off allows), a report a year (12 steps), and the taper off.
+# ROUTING OFF: one coupling pass (the most routing: off allows), a report a year (12 steps), and method: netted.
 emit off3 0.3
 sed -i -e 's|^  routing: continuous.*|  routing: off   # this arm'"'"'s subject|' -e 's|^    iterations: 2.*|    iterations: 1   # the most routing: off allows|' \
-       -e 's|^  report_interval: "2"|  report_interval: "12"|' -e 's|^    surface_transition: true.*|    surface_transition: false   # so that the share depends on the water table|' \
+       -e 's|^  report_interval: "2"|  report_interval: "12"|' \
        -e 's|^  runoff_ratio_of: precipitation.*|  runoff_ratio_of: surplus   # the tapers off: v2.0.1'"'"'s r of max(0, P - ET), which this arm has always measured|' "$WORK/off3.yaml"
-[ "$(grep -cE '^  routing: off |^    iterations: 1 |^  report_interval: "12"|^    surface_transition: false |^  runoff_ratio_of: surplus ' "$WORK/off3.yaml")" = 5 ] \
+# The evaporation section becomes method: netted, which takes no extinction or surface_transition section, so the
+# section is rewritten whole rather than line by line: extinction_depth as it was, and the method.
+python3 - "$WORK/off3.yaml" <<'OFFPY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+m = re.search(r"^evaporation:\n((?:[ #].*\n|\n)*)", s, re.M)
+depth = re.search(r"^  extinction_depth: .*$", m.group(1), re.M).group(0)
+s = s[:m.start()] + "evaporation:\n  method: netted   # so that the share depends on the water table\n" + depth + "\n" + s[m.end():]
+open(p, "w").write(s)
+OFFPY
+[ "$(grep -cE '^  routing: off |^    iterations: 1 |^  report_interval: "12"|^  method: netted |^  runoff_ratio_of: surplus ' "$WORK/off3.yaml")" = 5 ] \
   || { echo "ERROR: the routing-off arm's config was not made as meant"; exit 2; }
 "$WTM" "$WORK/off3.yaml" > "$WORK/off3.log" 2>&1 || { echo "RUN FAILED: off3 (routing: off)"; tail -3 "$WORK/off3.log"; exit 2; }
 

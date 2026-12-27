@@ -424,7 +424,7 @@ static double evapTaperTangent(const double wtd, const double et_yr, const doubl
 // Taper 3 accessibility A(wtd). THE SHAPE LIVES IN src/et_access_ramp.hpp, in one place, because the
 // ET_eff formulation of #137 needs the same ramp in WTM.cpp's coupling pass loop and a second copy of
 // a shape function is how two paths quietly stop agreeing. These forward to it; behaviour unchanged.
-// This taper is built on the CURVE's smooth slope and takes it by name; evaporation.depth_ramp: line
+// This taper is built on the CURVE's smooth slope and takes it by name; evaporation.extinction.shape: line
 // is refused with it (parameters.cpp).
 static double accessTaper(const double wtd) {
   return wtm::etAccessRampCurve(wtd, g_extinction_depth);
@@ -923,7 +923,7 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, bool e
       storage  = S_c * (a_c * h1 - b_c * h0 + c_c * hm1);
     }
     recharge = rech;  // recharge is now a fixed VOLUME (depth); the storativity scaling has moved out.
-    // ET_eff ADDED BACK (#137). Under evaporation.et_iterated the source carries `- ET_eff`, and that
+    // ET_eff ADDED BACK (#137). Under evaporation.method: iterated the source carries `- ET_eff`, and that
     // same water is booked as an outflow in total_evap_removed. The exact identity subtracts
     // total_evap_removed, so its source term must be the source GROSS of ET -- the footing taper 2
     // already has, where the source is bare precipitation and ET is a sink inside the solve. ONE
@@ -3135,12 +3135,13 @@ bool extinction_on() { return g_extinction; }
 
 // WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED (under
 // model: integrated, as under taper 3, only the part of it that precipitation does not meet, since 2026-12-26:
-// wtm::land_rate; under et_iterated all of it). The key that reads as this choice (evaporation.tapers.depth_extinction) makes it for one of the four ways the
-// model evaporates, so the key is not the answer:
+// wtm::land_rate; under method: iterated all of it, unless extinction.acts_on: deficit). The key that reads as this
+// choice (evaporation.extinction.acts_on) makes it for one of the four ways the model evaporates, so the key is
+// not the answer:
 //   model: integrated                        always: the depth ramp is part of each cell's path (deficit only)
-//   evaporation.et_iterated                  always: ET * A(water table depth)
-//   evaporation.tapers.surface_transition    only with tapers.depth_extinction
-//   none of the three                        never: evaporation is taken out of precipitation where the
+//   evaporation.method: iterated             always: ET * A(water table depth)
+//   evaporation.method: implicit_sink             only with extinction.acts_on: deficit (its default)
+//   evaporation.method: netted               never: evaporation is taken out of precipitation where the
 //                                            recharge is built and does not draw on the table below ground
 // Read after resolve_defaults (which decides the first two) and read_evap_taper_options.
 bool depth_ramp_applied(const Parameters& params) {
@@ -3157,13 +3158,13 @@ bool remove_after_step_on() { return g_remove_after_step; }
 // sees the flag) AND in update() (so a standalone solve still parses it). Idempotent -- it just
 // re-reads the same PETSc options -- so the double call is harmless.
 void read_evap_taper_options(const Parameters& params) {
-  g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
+  g_evap_taper = params.taper_surface_transition;   // evaporation.method: implicit_sink
   g_evap_path      = params.evaporation_path;       // model: integrated
   g_lake_path      = params.lake_path;              // model: integrated, unless surface_water.routing: off
   g_scaled_residual = params.evaporation_path && params.scaled_residual;   // dev.scaled_residual
   g_evap_path_dext = params.extinction_depth;
   g_runoff_of      = params.runoff_of;
-  // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
+  // Config-owned (evaporation.surface_transition). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which
   // the bridge pushed into PETSc's options DB for this line to read back. Reading Parameters directly
   // means the value is stored, schema-checked, and appears in the resolved-config log -- none of which
@@ -3172,7 +3173,7 @@ void read_evap_taper_options(const Parameters& params) {
   g_evap_taper_s    = params.evap_taper_s;
 
   // Taper 3: accessibility / extinction-depth clamp (awickert/WTM#4). Own on/off toggle plus the depth.
-  g_extinction = params.taper_depth_extinction;     // evaporation.tapers.depth_extinction
+  g_extinction = params.taper_depth_extinction;     // evaporation.extinction.acts_on under implicit_sink: deficit | none
   g_extinction_depth = params.extinction_depth;  // config-owned; -wtm_extinction_depth retired
 
   // open_water_evap is supplied either way, so E_eff has the owe it needs, and the recharge paths
@@ -3183,29 +3184,29 @@ void read_evap_taper_options(const Parameters& params) {
 }
 
 // Emit configuration warnings for the evaporation model, once, on rank 0 (the caller guards it). Each
-// message says what the run will actually do. Four switches decide it:
-//   evaporation.tapers.surface_transition   taper 2: ET as an implicit sink inside the solve, blended to
-//                                           the open-water rate across wtd = 0
-//   evaporation.et_iterated                 ET_eff = ET * A(wtd), a term in the coupling's recharge grid,
-//                                           with A the extinction ramp to evaporation.extinction_depth
-//   evaporation.tapers.depth_extinction     taper 3: gates taper 2's deficit with the same ramp. Read by
-//                                           taper 2 and by nothing else
-//   surface_water.remove_after_step         deletes standing water at the end of each accepted step
-// parameters.cpp refuses surface_transition with et_iterated (the same water twice) and surface_transition
-// with remove_after_step, so neither pair reaches here.
+// message says what the run will actually do. Three settings decide it:
+//   evaporation.method                  iterated: ET_eff = ET * A(wtd), a term in the coupling's recharge
+//                                       grid, with A the extinction ramp to evaporation.extinction_depth;
+//                                       implicit_sink: taper 2, ET as an implicit sink inside the solve, blended to
+//                                       the open-water rate across wtd = 0 (surface_transition.*);
+//                                       netted: ET taken out of precipitation where the recharge is built
+//   evaporation.extinction.acts_on      under implicit_sink, taper 3: deficit gates taper 2's deficit with the
+//                                       ramp, none leaves it ungated
+//   surface_water.remove_after_step     deletes standing water at the end of each accepted step
+// parameters.cpp refuses implicit_sink with remove_after_step, so that pair does not reach here.
 //
-// THE DEFAULT, since 2026-12-10, is surface_transition off with et_iterated on (Andy's decision, #137).
-// ET_eff always applies the ramp, so the default depth_extinction: true is coherent with it (the switch is
-// simply not read) and nothing is printed. Taper 2 (with taper 3) is the LEGACY option and prints nothing
-// either: it is still tested and supported, but it charges the full ET to the water table AFTER runoff has
-// taken its share of the rain, which put Corsica inside the band where the model has a limit cycle
-// (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md sec 9). This comment used to call
-// taper 2 + taper 3 "the intended (blessed) configuration" and flag every other combination.
+// THE DEFAULT, since 2026-12-10, is method: iterated (Andy's decision, #137), and it prints nothing. implicit_sink
+// (taper 2, with taper 3) is the LEGACY option and prints nothing either: it is still tested and supported,
+// but it charges the full ET to the water table AFTER runoff has taken its share of the rain, which put
+// Corsica inside the band where the model has a limit cycle (examples/island_equilibrium/OSCILLATION.md;
+// benchmark/ET_EFF_DESIGN.md sec 9). This comment used to call taper 2 + taper 3 "the intended (blessed)
+// configuration" and flag every other combination.
 //
-// Until 2026-12-10 this function did not read et_iterated, so a run with surface_transition off and
-// et_iterated on was told that all surface water was removed every step, that no phreatic ET was applied,
-// and that depth_extinction had no effect -- measured on Corsica, that run kept 254 ponded cells and booked
-// its ET (ET_EFF_DESIGN.md sec 9). See SURFACE_SINK_DESIGN.md 14 for the tapers.
+// Until 2026-12-10 this function did not read et_iterated, so a run with ET_eff on was told that all surface
+// water was removed every step, that no phreatic ET was applied, and that the depth taper had no effect --
+// measured on Corsica, that run kept 254 ponded cells and booked its ET (ET_EFF_DESIGN.md sec 9). See
+// SURFACE_SINK_DESIGN.md 14 for the tapers. Until 2026-12-27 it also warned that depth_extinction: false did
+// nothing under et_iterated; that combination cannot be written now (extinction.acts_on: none is refused there).
 void warn_taper_configuration(const Parameters& params) {
   // evap_mode is GONE (2026-09-10). It had been frozen at 0 and unsettable, so the whole
   // `if (params.evap_mode)` half of this function -- three warnings about the mode-1 configurations --
@@ -3214,31 +3215,22 @@ void warn_taper_configuration(const Parameters& params) {
   // about a setting they could not set, on every single run.
   const bool removes = params.remove_after_step;
   // model: integrated takes evaporation inside the solve, along each cell's path, and uses none of the three
-  // mechanisms below. resolve_defaults.cpp has said what it does to depth_ramp, et_iterated and
-  // tapers.depth_extinction. Until 2026-12-24 such a run fell through to the last branch, because
+  // mechanisms below. resolve_defaults.cpp has said what it does to the shape of the ramp and to et_iterated.
+  // Until 2026-12-24 such a run fell through to the last branch, because
   // resolve_defaults switches et_iterated off for it, and was told that its evaporation was taken out of
   // precipitation and that extinction_depth was not used: neither is true of it.
   if (g_evap_path) return;
   if (g_evap_taper) {
     if (!g_extinction)
-      std::cerr << "WARNING: evaporation.tapers.surface_transition without depth_extinction: in arid "
+      std::cerr << "WARNING: evaporation.method: implicit_sink with extinction.acts_on: none: in arid "
                    "cells (ET > precip) the evaporation taper draws the water table down WITHOUT BOUND "
-                   "(no equilibrium). Turn depth_extinction on -- the accessibility / extinction-depth "
+                   "(no equilibrium). State acts_on: deficit (the default) -- the accessibility / extinction-depth "
                    "clamp -- unless you specifically want the surface taper alone for testing."
                 << std::endl;
-  } else if (params.et_iterated) {
-    // The default when depth_extinction is on; only its being OFF needs saying.
-    if (!g_extinction)
-      std::cerr << "WARNING: evaporation.tapers.depth_extinction: false has no effect under "
-                   "evaporation.et_iterated. ET is taken as ET * A(water table depth), and A always falls "
-                   "to zero at evaporation.extinction_depth (" << params.extinction_depth << " m): "
-                   "depth_extinction switches that ramp only for the surface_transition taper, which is "
-                   "off."
-                << std::endl;
-  } else {
-    // surface_transition off and et_iterated off: ET is netted out of precipitation when the recharge is
-    // built (build_cell in WTM.cpp), with a hard switch at the land surface.
-    std::cerr << "WARNING: evaporation.tapers.surface_transition and evaporation.et_iterated are both off. "
+  } else if (!params.et_iterated) {
+    // method: netted: ET is netted out of precipitation when the recharge is built (build_cell in WTM.cpp),
+    // with a hard switch at the land surface. (method: iterated, the default, prints nothing.)
+    std::cerr << "WARNING: evaporation.method: netted. "
                  "Evaporation is then taken out of precipitation when each step's recharge is built: where "
                  "the water table is below the surface a cell receives max(0, P - ET), so ET never draws "
                  "the water table down; where water stands above the surface it receives P minus "
@@ -3246,17 +3238,16 @@ void warn_taper_configuration(const Parameters& params) {
                  "lake formation can differ between MPI rank counts. Standing water is "
               << (removes ? "deleted at the end of every step (surface_water.remove_after_step: true)."
                           : "kept (surface_water.remove_after_step: false).")
-              << " The default is evaporation.et_iterated: true." << std::endl;
+              << " The default is evaporation.method: iterated." << std::endl;
     // A LINE OF ITS OWN for the key that reads as honored and is not (it was a clause of the paragraph above
     // until 2026-12-24). Measured under routing: continuous: 8 m and 1000 m give the same water table to the
     // last bit (benchmark/minneopa/results.txt, 48 iv).
     std::cerr << "WARNING [evaporation.extinction_depth]: extinction_depth (" << params.extinction_depth
               << " m) does nothing in this run"
-              << (g_extinction ? ", and neither does tapers.depth_extinction: true" : "")
               << ": no evaporation is taken from the water table below ground, at any depth. To have "
-                 "evaporation fall off with depth to extinction_depth, state evaporation.et_iterated: true, or "
-                 "evaporation.tapers.surface_transition: true with tapers.depth_extinction: true (the legacy "
-                 "taper), or model: integrated."
+                 "evaporation fall off with depth to extinction_depth, state evaporation.method: iterated (the "
+                 "default), or method: implicit_sink with extinction.acts_on: deficit (the legacy taper), or "
+                 "model: integrated."
               << std::endl;
   }
 }

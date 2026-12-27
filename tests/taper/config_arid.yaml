@@ -5,15 +5,15 @@
 # PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
-# WHAT STUDY C MEASURES: taper 3 (evaporation.tapers.depth_extinction) clamps an arid drawdown. This is
+# WHAT STUDY C MEASURES: taper 3 (evaporation.extinction.acts_on: deficit under method: implicit_sink) clamps an arid drawdown. This is
 # the regression that BITES: with ET = 0.5 > precip = 0.2, taper 2 ALONE has no equilibrium and the
 # table runs away; taper 3 halts it at ~ -d_ext. The suite asserts the runaway AND that the clamp depth
 # scales with d_ext -- so the taper-2-alone arm IS the pre-taper-3 behaviour, deliberately preserved.
 #
 # THREE ARMS, differing in TWO keys, substituted by run.sh into the slots marked PER-ARM:
-#     C2   depth_extinction false             -- taper 2 alone; must run away
-#     C8   depth_extinction true, d_ext 8     -- clamps at ~ -8 m
-#     C4   depth_extinction true, d_ext 4     -- clamps at ~ -4 m, proving the depth scales
+#     C2   acts_on none                       -- taper 2 alone; must run away
+#     C8   acts_on deficit, d_ext 8           -- clamps at ~ -8 m
+#     C4   acts_on deficit, d_ext 4           -- clamps at ~ -4 m, proving the depth scales
 #
 # THIS IS A SEPARATE FILE FROM config.yaml (studies A and B) because the two experiments differ in
 # eight keys, including whether the FSM runs at all. They shared one generator body with an override
@@ -99,17 +99,16 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
-    wtd_center: 0.05   # PARAMETERISES taper 2, which is on below and is half the subject
-    logistic_width: 0.1   # PARAMETERISES taper 2, which is on below and is half the subject
+  method: implicit_sink   # taper 2, half the subject
+  surface_transition:
+    wtd_center: 0.05   # PARAMETERISES taper 2, which method: implicit_sink turns on and is half the subject
+    logistic_width: 0.1   # PARAMETERISES taper 2, which method: implicit_sink turns on and is half the subject
   extinction_depth: @DEXT@   # PER-ARM: 8 and 4 on the two clamping arms; the assertion is
                              # that the clamp depth TRACKS this, so it is the subject
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true
-    depth_extinction: @TAPER3@   # PER-ARM: false on C2 (the runaway control), true on C8/C4
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: @ACTS_ON@   # PER-ARM: none on C2 (the runaway control), deficit on C8/C4
 io:
   source: '@INPUTS@'
   region: 'taper_test'

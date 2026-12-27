@@ -4,16 +4,16 @@
 #
 # WHAT THIS SUITE MEASURES: that the EVAPORATION rule and the DISPOSAL of above-surface water are
 # SEPARATE decisions (#130). Until they were separated,
-# `evaporation.tapers.surface_transition: false` also deleted every cell's standing water once per
+# `evaporation.tapers.surface_transition: false` (now method: netted) also deleted every cell's standing water once per
 # cycle, in addition to whatever surface_water.collection.method was configured.
 #
 # WHY THIS SUITE EXISTS AT ALL: before #130, NO test in the repo ran the taper OFF. Three files in
-# the whole tree set surface_transition: false and not one of them was a test config, so an entire
+# the whole tree set surface_transition: false (method: netted) and not one of them was a test config, so an entire
 # evaporation-and-disposal regime -- the classic WTM / Fan Reinfelder et al. (2013) groundwater-alone
 # mode -- shipped with zero coverage. That is why the conflation survived, and why the serial and
 # distributed recharge paths were able to disagree about it unnoticed.
 #
-# evaporation.tapers.surface_transition: false is the SUBJECT and is fixed for every arm.
+# evaporation.method: netted is the SUBJECT and is fixed for every arm.
 # surface_water.collection.method is the PER-ARM variable (@METHOD@), which is the whole point: with
 # the taper off, the collector -- and only the collector -- decides what happens to the water.
 #
@@ -105,15 +105,8 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
-    logistic_width: 0.1   # as above -- shipped ET sigmoid shape
+  method: netted   # THE SUBJECT: taper OFF. Fixed across every arm.
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
-  tapers:
-    surface_transition: false   # THE SUBJECT: taper OFF. Fixed across every arm.
-    depth_extinction: true   # as above -- shipped taper configuration
 io:
   source: '@INPUTS@'
   region: 'fsm_test'
