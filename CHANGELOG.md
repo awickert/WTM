@@ -256,6 +256,43 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **tests/bvp_equals_equilibrium: fixtures and lake cases get plain descriptive names** (2026-12-27, branch
+  plain-fixture-names; Andy: "svspill: rename to plain descriptive names"). The fixtures' "sv" prefix said nothing.
+  Each fixture is its region, so its input files (`<region>_t0_*.tif`) follow it:
+  ```
+  svdeep → plane_deep_table
+  svseep → plane_seepage_face
+  svet → plane_land_et
+  svhet → plane_ksat_step
+  svll → plane_unequal_cells
+  svout → plane_outlet
+  svbowl → bowl_open_water_et
+  svspill → bowl_land_et
+  svspill_noet → bowl_spilling_flat_sill
+  svspilltilt → bowl_spilling_tilted
+  svflat → bowl_shelf
+  svtwo → two_bowls
+  svllake → bowl_unequal_cells
+  svseep_owner4.tif → plane_seepage_face_owner4.tif
+  ```
+  Before 2026-12-26 svspill had no evaporation; that spilling bowl is now bowl_spilling_flat_sill. A lake case is
+  named `<fixture>_<arm>`:
+  ```
+  bowl_wet → bowl_open_water_et_wet
+  bowl_atground → bowl_open_water_et_atground
+  spill_wet → bowl_land_et_wet
+  spill_noet_spill → bowl_spilling_flat_sill_spill
+  spill_noet_full → bowl_spilling_flat_sill_full
+  spilltilt_atground → bowl_spilling_tilted_atground
+  spilltilt_spill → bowl_spilling_tilted_spill
+  flat_atground → bowl_shelf_atground
+  flat_full → bowl_shelf_full
+  two_wet → two_bowls_wet
+  latlon_lake_wet → bowl_unequal_cells_wet
+  ```
+  The groundwater cases keep their names. The Agate jobs cited in the suite and in benchmark/BVP_DESIGN.md ran under
+  the old names. make_inputs.py writes the same 118 rasters, byte for byte, under the new names.
+
 - **Names decided by Andy on 2026-12-27** (branch taper-names). Evaporation's decrease with water-table depth is a
   taper, as it has always been called, in the code, its messages and these notes; the separate model's setting for it
   is `evaporation.taper` (all | deficit). Run log column 32 is renamed:

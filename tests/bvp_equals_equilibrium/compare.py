@@ -43,7 +43,7 @@ from wtm_log import read_log  # noqa: E402
 YEAR = 31536000.0
 # A PROPOSAL (Andy decides): a settled cell whose table is within this of its ground counts as AT its ground for
 # raster:atground. The time run leaves a lake's cells at its own level at |wtd| of 1e-14 to 7e-13 m, either side of
-# 0 (svflat, Agate job 11259020), and the BVP's hold rule (level >= ground) is exact, so without a margin
+# 0 (bowl_shelf, Agate job 11259020), and the BVP's hold rule (level >= ground) is exact, so without a margin
 # those cells fall out of the hold by rounding alone.
 AT_GROUND = 1e-9
 EARTH = 6371000.0
@@ -61,42 +61,42 @@ LEVELS = {
 # ground; raster:atground = every settled cell at or above it, to within AT_GROUND, held at max(table, ground)); set: dotted keys set in BOTH configs; ranks.
 CASES = [
     # GROUNDWATER ONLY
-    dict(name="deep",        region="svdeep",  lakes=False, bvp_lakes="ground"),
-    dict(name="seep",        region="svseep",  lakes=False, bvp_lakes="ground"),
-    dict(name="et_runoff",   region="svet",    lakes=False, bvp_lakes="ground",
+    dict(name="deep",                          region="plane_deep_table", lakes=False, bvp_lakes="ground"),
+    dict(name="seep",                          region="plane_seepage_face", lakes=False, bvp_lakes="ground"),
+    dict(name="et_runoff",                     region="plane_land_et", lakes=False, bvp_lakes="ground",
          set={"surface_water.runoff_ratio": 0.3, "surface_water.runoff_ratio_of": "precipitation"}),
-    dict(name="hetero",      region="svhet",   lakes=False, bvp_lakes="ground"),
-    dict(name="latlon",      region="svll",    lakes=False, bvp_lakes="ground"),
-    dict(name="seep_lakes",  region="svseep",  lakes=True,  bvp_lakes="ground"),
-    dict(name="outlet",      region="svout",   lakes=True,  bvp_lakes="ground"),
-    dict(name="seep_edge",   region="svseep",  lakes=False, bvp_lakes="ground",
+    dict(name="hetero",                        region="plane_ksat_step", lakes=False, bvp_lakes="ground"),
+    dict(name="latlon",                        region="plane_unequal_cells", lakes=False, bvp_lakes="ground"),
+    dict(name="seep_lakes",                    region="plane_seepage_face", lakes=True,  bvp_lakes="ground"),
+    dict(name="outlet",                        region="plane_outlet", lakes=True,  bvp_lakes="ground"),
+    dict(name="seep_edge",                     region="plane_seepage_face", lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_edge_r4", region="svseep", lakes=False, bvp_lakes="ground", ranks=4,
+    dict(name="seep_edge_r4",                  region="plane_seepage_face", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_cells",  region="svseep",  lakes=False, bvp_lakes="ground",
+    dict(name="seep_cells",                    region="plane_seepage_face", lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions"}),
-    dict(name="seep_cells_r4", region="svseep", lakes=False, bvp_lakes="ground", ranks=4,
+    dict(name="seep_cells_r4",                 region="plane_seepage_face", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions",
-              "parallel.owner_map": "@INPUTS@/svseep_owner4.tif"}),
+              "parallel.owner_map": "@INPUTS@/plane_seepage_face_owner4.tif"}),
     # LAKES. raster:wet only where no cell of a lake has its ground at the lake's level: such a cell settles within
     # 1e-12 m of its ground, on either side, so whether "wet" holds it is rounding. Measured (Agate job 11266661):
     # the spilling bowl on the tilted plane given its wet cells agreed to 2.3e-06 and 3.7e-10 m at the loose and mid
-    # levels and differed by 2.195 m at the tight one; svflat's shelf likewise (1.029 m). Those two cases were taken
-    # out; raster:atground and full hold those cells.
-    dict(name="bowl_wet",       region="svbowl",  lakes=True, bvp_lakes="raster:wet"),
-    dict(name="bowl_atground",  region="svbowl",  lakes=True, bvp_lakes="raster:atground"),
-    # svspill (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe a
-    # level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
-    dict(name="spill_wet",      region="svspill", lakes=True, bvp_lakes="raster:wet"),
-    # THE OPEN QUESTION (make_inputs.py, svspill_noet): the spilling lake with its rim column at its level
-    dict(name="spill_noet_spill", region="svspill_noet", lakes=True, bvp_lakes="spill"),
-    dict(name="spill_noet_full",  region="svspill_noet", lakes=True, bvp_lakes="full"),
-    dict(name="spilltilt_atground", region="svspilltilt", lakes=True, bvp_lakes="raster:atground"),
-    dict(name="spilltilt_spill", region="svspilltilt", lakes=True, bvp_lakes="spill"),
-    dict(name="flat_atground",  region="svflat",  lakes=True, bvp_lakes="raster:atground"),
-    dict(name="flat_full",      region="svflat",  lakes=True, bvp_lakes="full"),
-    dict(name="two_wet",        region="svtwo",   lakes=True, bvp_lakes="raster:wet"),
-    dict(name="latlon_lake_wet", region="svllake", lakes=True, bvp_lakes="raster:wet"),
+    # levels and differed by 2.195 m at the tight one; bowl_shelf likewise (1.029 m). Those two cases were taken out;
+    # raster:atground and full hold those cells.
+    dict(name="bowl_open_water_et_wet",        region="bowl_open_water_et", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_open_water_et_atground",   region="bowl_open_water_et", lakes=True, bvp_lakes="raster:atground"),
+    # bowl_land_et (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe
+    # a level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
+    dict(name="bowl_land_et_wet",              region="bowl_land_et", lakes=True, bvp_lakes="raster:wet"),
+    # THE OPEN QUESTION (make_inputs.py, bowl_spilling_flat_sill): the spilling lake, its rim column at its level
+    dict(name="bowl_spilling_flat_sill_spill", region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="spill"),
+    dict(name="bowl_spilling_flat_sill_full",  region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="full"),
+    dict(name="bowl_spilling_tilted_atground", region="bowl_spilling_tilted", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_spilling_tilted_spill",    region="bowl_spilling_tilted", lakes=True, bvp_lakes="spill"),
+    dict(name="bowl_shelf_atground",           region="bowl_shelf", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_shelf_full",               region="bowl_shelf", lakes=True, bvp_lakes="full"),
+    dict(name="two_bowls_wet",                 region="two_bowls", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_unequal_cells_wet",        region="bowl_unequal_cells", lakes=True, bvp_lakes="raster:wet"),
 ]
 
 
@@ -261,7 +261,7 @@ def one(a, inputs, c, lv, L):
             return sum(rl.col(n)[-1] - rl.col(n)[-2] for n in names) / per
         e_gw = rate("total_ocean_outflow") - rate("boundary_inflow_gw")
         # Surface water out, less the runoff ratio's share, which leaves at once and never reaches the ground; the
-        # BVP's seepage is only what the ground sheds (runoff_ratio 0.3 on svet: 0.3/0.7 of the recharge
+        # BVP's seepage is only what the ground sheds (runoff_ratio 0.3 on plane_land_et: 0.3/0.7 of the recharge
         # apart without this, Agate job 11259020).
         e_sw = rate("total_loss_to_ocean", "total_loss_over_boundary") - rate("runoff_to_surface")
         e_ev = rate("total_evap_removed")
