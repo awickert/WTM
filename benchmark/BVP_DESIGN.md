@@ -298,19 +298,19 @@ The settled run is settled there (last report's change, median 2.2e-08 m). So th
 water near its lakes that these BVP equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the BVP
 cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
 
-LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region svspill; Agate jobs 11258885, 11269139):
-a spilling bowl whose spill side is a column of cells with the ground exactly at the lake's level. The time run leaves
+LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region bowl_spilling_flat_sill, then named
+svspill; Agate jobs 11258885, 11269139): a spilling bowl whose spill side is a column of cells with the ground exactly at the lake's level. The time run leaves
 those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equation at its settled table is out by
 +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
 holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
 water. Whether that mechanism is Minneopa's is not measured.
 
-LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on svspill is the
-TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's answer with the north half of the rim
+LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on
+bowl_spilling_flat_sill is the TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's answer with the north half of the rim
 column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m below min(A, 0)) settle up to 0.162 m
 apart, all at the rim, with the lake at its sill.
 
-THE SWEEP (job 11330012; svspill's bowl with land evaporation E and no open-water evaporation; precipitation 0.3
+THE SWEEP (job 11330012; the spilling bowl with land evaporation E and no open-water evaporation; precipitation 0.3
 m/yr; the lake level read at the bowl's center, the sill 12.0 m; the spread the largest |h - h_A| over the land of
 B, C, D; the last two columns the largest difference in water, time run against BVP, at the tight level):
 
@@ -330,7 +330,7 @@ a land rate below the precipitation is met at any depth (wtm::land_rate), so eva
 non-uniqueness: it removes it ONLY BY LOWERING THE LAKE OFF ITS SILL. While the lake spills (0 to 0.02 m/yr) the
 starts still differ by 0.155 to 0.162 m.
 
-IN THE SUITE: svspill carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); svspill_noet is the bowl
-without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim column sits at
-its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
+IN THE SUITE: bowl_land_et carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); bowl_spilling_flat_sill
+is the bowl without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim
+column sits at its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
 when a spilling lake's rim cells sit at its level.

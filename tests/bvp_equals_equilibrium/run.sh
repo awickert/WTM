@@ -61,29 +61,29 @@ import os, sys
 gap_tol, book_tol = float(os.environ["GAP_TOL"]), float(os.environ["BOOK_TOL"])
 ladder = sys.argv[2] == "1"
 # EXPECT: the cases measured to DISAGREE, with why.
-# HISTORY. svspill was the bowl with no evaporation, which fills to its sill and spills; its spill side is a column of
-# cells with the ground exactly at the full lake's level (12.000 m). There all three svspill cases failed (in water
-# 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139, reproduced on fork-master 01406f6a, job 11330012), and
-# the cause was the time model, not the BVP: its equilibrium there is not unique, four starts settling up to 0.162 m
-# apart at the rim (job 11330012; 0.163 m, job 11269040).
-# NOW svspill has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
+# HISTORY. bowl_land_et was first the bowl with no evaporation (the fixture now kept as bowl_spilling_flat_sill), which
+# fills to its sill and spills; its spill side is a column of cells with the ground exactly at the full lake's level
+# (12.000 m). There all three of its cases failed (in water 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139,
+# reproduced on fork-master 01406f6a, job 11330012), and the cause was the time model, not the BVP: its equilibrium
+# there is not unique, four starts settling up to 0.162 m apart at the rim (job 11330012; 0.163 m, job 11269040).
+# NOW bowl_land_et has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
 # 11.096 m, 0.9 m below its sill, four starts agree to 2.2e-09 m, and spill_wet agrees to 3.821e-11 m (job 11330012).
 # It keeps only that wet arm: spill and full would hold the lake at the sill, 12.0 m, against the time run's 11.096 m
 # (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not resolve
 # the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
-# THE OPEN QUESTION, on svspill_noet (svspill as it was, no evaporation; make_inputs.py): when a spilling lake's rim
-# cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all at
-# the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job 11330012;
-# 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
+# THE OPEN QUESTION, on bowl_spilling_flat_sill (the same bowl, no evaporation; make_inputs.py): when a spilling lake's
+# rim cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all
+# at the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job
+# 11330012; 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
 EXPECT = {
     "spill_noet_spill": "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
     "spill_noet_full":  "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
 }
-# ET MUST ACT on the cases whose fixture is given land evaporation for what it does (svspill: make_inputs.py), or
+# ET MUST ACT on the cases whose fixture is given land evaporation for what it does (bowl_land_et: make_inputs.py), or
 # they no longer test what make_inputs.py says of them. (1) the quantity the code touches: each land cell's evaporation;
 # (2) the quantity read: the BVP budget's evaporation (the sum over the cells it does not hold at a lake level) and
 # the time run's total_evap_removed over its last report; (3) each is a sum of those cells' rates, none negative on
-# svspill (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
+# bowl_land_et (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
 ET_ACTS = ("spill_wet",)
 rows = {}
 for line in open(sys.argv[1]):
