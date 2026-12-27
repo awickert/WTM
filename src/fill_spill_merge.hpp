@@ -1609,7 +1609,14 @@ static void FillDepressions(
 
     // The outlet cell never impacts the amount of water the depression can hold
     // and its water table is adjusted in the if-clause above, if appropriate.
-    if (static_cast<int32_t>(arp.topo.xyToI(c.x, c.y)) != out_cell) {
+    // BUT AT AN EXIT (2026-12-27): where a depression leaves over an exit (an outlet of the mask, src/study_area.hpp),
+    // the sill is the land cell beside it, at the exit's level or its own ground, whichever is higher
+    // (dephier/sill.hpp, SillAtExit). Where the exit stands above that cell's ground, the cell is part of the
+    // depression and lies below its sill: it holds water, and the depression's volume counts it
+    // (CalculateNetworkVolumes, CalculateWtdVol). So it is skipped only where its ground is at the sill, which is
+    // where every sill between two cells and to an ocean cell stands (SillCrossed: the higher of the two cells), and
+    // those are as before.
+    if (static_cast<int32_t>(arp.topo.xyToI(c.x, c.y)) != out_cell || static_cast<double>(arp.topo(c.x, c.y)) < out_elev) {
       // Add this cell to those affected so that its volume is available for
       // filling.
       cells_affected.emplace_back(arp.topo.xyToI(c.x, c.y));
