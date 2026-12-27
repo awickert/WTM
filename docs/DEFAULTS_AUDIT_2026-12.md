@@ -12,7 +12,7 @@ extended_fsm_follows; RANKTIME walk= -> efsm=; LAKEREACH walks= -> calls=; 'N la
 WTM_TRACE_WALK_LEDGER -> WTM_TRACE_EFSM_LEDGER; WALKLEDGER, WALKHELD -> EFSMLEDGER, EFSMHELD.)
 
 (2026-12-27: the separate model's evaporation keys were regrouped: evaporation.et_iterated and
-tapers.surface_transition -> evaporation.method (iterated | in_solve | netted); depth_ramp -> extinction.shape;
+tapers.surface_transition -> evaporation.method (iterated | implicit_sink | netted); depth_ramp -> extinction.shape;
 taper and tapers.depth_extinction -> extinction.acts_on; et_sigmoid.* -> surface_transition.*. The text below
 names the keys as they were.)
 

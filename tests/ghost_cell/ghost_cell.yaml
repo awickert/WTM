@@ -29,9 +29,9 @@ surface_water:
 evaporation:   # STATED 2026-12-10, when the default ET model changed (#137). This file had left all of
                # it to the defaults, so it ran taper 2; these are those defaults, written down so this
                # MPI ghost-cell check keeps measuring what it always has.
-  method: in_solve
+  method: implicit_sink
   extinction:
-    shape: curve   # method: in_solve (above) is built on the curve; the default is line (2026-12-21)
+    shape: curve   # method: implicit_sink (above) is built on the curve; the default is line (2026-12-21)
     acts_on: deficit
 io:
   source: inputs

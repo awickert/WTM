@@ -258,14 +258,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 - **The separate model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
   approved by Andy, the names a proposal). `evaporation.method` says WHERE phreatic ET is taken (`iterated`, the
-  default, ET_eff in the coupling's recharge grid; `in_solve`, the legacy implicit sink; `netted`, ET netted from
+  default, ET_eff in the coupling's recharge grid; `implicit_sink`, the legacy implicit sink; `netted`, ET netted from
   precipitation where the recharge is built), `evaporation.extinction` HOW it tapers to `extinction_depth` (`shape`:
   line | curve; `acts_on`: all | deficit | none), and `evaporation.surface_transition` the land-to-open-water blend
-  at the surface (in_solve only). The old keys mixed the blend with the taper and are refused by name, with the
+  at the surface (implicit_sink only). The old keys mixed the blend with the taper and are refused by name, with the
   translation:
   ```
   et_iterated: true,  tapers.surface_transition: false → method: iterated
-  et_iterated: false, tapers.surface_transition: true  → method: in_solve
+  et_iterated: false, tapers.surface_transition: true  → method: implicit_sink
   et_iterated: false, tapers.surface_transition: false → method: netted
   depth_ramp → extinction.shape
   taper (under et_iterated) → extinction.acts_on (all | deficit)
@@ -274,16 +274,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   et_sigmoid.logistic_width → surface_transition.logistic_width
   ```
   Every config that ran selects the same code path and the same values: the switches inside the model are
-  unchanged, and `acts_on` defaults to what each old key defaulted to (all under iterated, deficit under in_solve).
-  The refusals keep their meaning (the line under in_solve; deficit under iterated needs the line; in_solve with
+  unchanged, and `acts_on` defaults to what each old key defaulted to (all under iterated, deficit under implicit_sink).
+  The refusals keep their meaning (the line under implicit_sink; deficit under iterated needs the line; implicit_sink with
   `remove_after_step: true` or `runoff_ratio_of: surplus`); et_iterated with surface_transition can no longer be
-  written. New refusals, each a combination never built or a key nothing reads: `acts_on: all` under in_solve,
+  written. New refusals, each a combination never built or a key nothing reads: `acts_on: all` under implicit_sink,
   `acts_on: none` under iterated, any extinction or surface_transition key under netted, surface_transition under
   iterated. The #130 rule (a stated `tapers.surface_transition: false` needed an explicit
   `surface_water.remove_after_step`) now travels in the old key's refusal message: no value of `method` was ever
   written to mean the deletion. `full_config.yaml` records `method` on every separate-model run, `extinction` under
-  iterated and in_solve (`acts_on` always, since its default depends on the method), and `surface_transition` under
-  in_solve only.
+  iterated and implicit_sink (`acts_on` always, since its default depends on the method), and `surface_transition` under
+  implicit_sink only.
 
 - **Names decided by Andy on 2026-12-27** (branch taper-names). Evaporation's decrease with water-table depth is a
   taper, as it has always been called, in the code, its messages and these notes; the separate model's setting for it

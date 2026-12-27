@@ -15,7 +15,7 @@
 # `sr` and `di` under `continuous` routing:
 #   e1    method: iterated, ONE coupling pass. ET_eff is evaluated once per step, at the table the step
 #         starts from, which at one pass is the same thing as per pass.
-#   cmp   the COMPARATOR: method: in_solve (taper 2) with extinction.acts_on: none (taper 3 OFF) -- ET with no extinction ramp at
+#   cmp   the COMPARATOR: method: implicit_sink (taper 2) with extinction.acts_on: none (taper 3 OFF) -- ET with no extinction ramp at
 #         all. The arm that should run away. It is what BOUNDED separates from.
 #   k2 k4 k8  method: iterated at coupling caps 2, 4 and 8. ET_eff is then a FOURTH ITERATED TERM: updated
 #         at the end of every pass from the table that pass solved, at the same pace as the skim and
@@ -269,12 +269,12 @@ emit() {   # stem method acts_on iter [adaptive|serial|impulse|default]
   # distributed comparator, identical but for infiltration_during_flow.
   local routing=continuous infil=false
   case "${5:-}" in serial*) routing=impulse; infil=true ;; impulse*) routing=impulse ;; esac
-  # in_solve takes the curve and the surface_transition section; every other method the line and no section.
-  local ramp=line keep='/@IN_SOLVE@/d'; [ "$2" = in_solve ] && { ramp=curve; keep='s| @IN_SOLVE@||'; }
+  # implicit_sink takes the curve and the surface_transition section; every other method the line and no section.
+  local ramp=line keep='/@IMPLICIT_SINK@/d'; [ "$2" = implicit_sink ] && { ramp=curve; keep='s| @IMPLICIT_SINK@||'; }
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "$keep" -e "s|@METHOD@|$2|g" \
       -e "s|@RAMP@|$ramp|g" \
       -e "s|@ACTS_ON@|$3|g" -e "s|@ITER@|$4|g" -e "s|@ROUTING@|$routing|g" \
-      -e "s|@INFIL@|$infil|g" -e "$(ratio_of_sed 0.3 "$( [ "$2" = in_solve ] && echo precipitation || echo surplus )")" \
+      -e "s|@INFIL@|$infil|g" -e "$(ratio_of_sed 0.3 "$( [ "$2" = implicit_sink ] && echo precipitation || echo surplus )")" \
       config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
   # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.001 is chosen
@@ -344,7 +344,7 @@ run4() { emit "$@"
 
 echo "=== ET_eff on an arid fixture ==="
 run e1  iterated all  1
-run cmp in_solve none 1
+run cmp implicit_sink none 1
 run k2  iterated all  2
 run k4  iterated all  4
 run k8  iterated all  8
@@ -512,7 +512,7 @@ f_e1, f_cmp = last_year_loss("e1"), last_year_loss("cmp")
 check("BOUNDED (with the ramp, the arid drawdown stops)", f_e1 < fall_max,
       f"mean water lost per arid cell over the last year = {f_e1:.4e} m (tol FALL_MAX={fall_max})")
 check("BOUNDED, the comparator (without the ramp it does not)", f_cmp > fall_max,
-      f"same quantity, in_solve with no extinction taper = {f_cmp:.4e} m (min FALL_MAX={fall_max})")
+      f"same quantity, implicit_sink with no extinction taper = {f_cmp:.4e} m (min FALL_MAX={fall_max})")
 
 # ---------------------------------------------------------------------------------------------
 # PER PASS: k2, k4, k8.

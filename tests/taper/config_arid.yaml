@@ -5,7 +5,7 @@
 # PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
-# WHAT STUDY C MEASURES: taper 3 (evaporation.extinction.acts_on: deficit under method: in_solve) clamps an arid drawdown. This is
+# WHAT STUDY C MEASURES: taper 3 (evaporation.extinction.acts_on: deficit under method: implicit_sink) clamps an arid drawdown. This is
 # the regression that BITES: with ET = 0.5 > precip = 0.2, taper 2 ALONE has no equilibrium and the
 # table runs away; taper 3 halts it at ~ -d_ext. The suite asserts the runaway AND that the clamp depth
 # scales with d_ext -- so the taper-2-alone arm IS the pre-taper-3 behaviour, deliberately preserved.
@@ -99,14 +99,14 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # taper 2, half the subject
+  method: implicit_sink   # taper 2, half the subject
   surface_transition:
-    wtd_center: 0.05   # PARAMETERISES taper 2, which method: in_solve turns on and is half the subject
-    logistic_width: 0.1   # PARAMETERISES taper 2, which method: in_solve turns on and is half the subject
+    wtd_center: 0.05   # PARAMETERISES taper 2, which method: implicit_sink turns on and is half the subject
+    logistic_width: 0.1   # PARAMETERISES taper 2, which method: implicit_sink turns on and is half the subject
   extinction_depth: @DEXT@   # PER-ARM: 8 and 4 on the two clamping arms; the assertion is
                              # that the clamp depth TRACKS this, so it is the subject
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
     acts_on: @ACTS_ON@   # PER-ARM: none on C2 (the runaway control), deficit on C8/C4
 io:

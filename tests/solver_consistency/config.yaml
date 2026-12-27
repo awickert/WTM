@@ -102,15 +102,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # the legacy method, the default until 2026-12-10. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
+  method: implicit_sink   # the legacy method, the default until 2026-12-10. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
   surface_transition:
     wtd_center: 0.05   # UNSTATED: nobody chose this -- decide it for this suite
     logistic_width: 0.1   # UNSTATED: nobody chose this -- decide it for this suite
   extinction_depth: 8   # UNSTATED: nobody chose this -- decide it for this suite
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
-    acts_on: deficit   # in_solve's default
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'sconsist'

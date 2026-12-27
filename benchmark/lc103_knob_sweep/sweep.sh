@@ -41,7 +41,7 @@ echo "--- KNOB: solver.smoothing.storativity_surface ---"
 run_arm smooth_0    64 "storativity_surface: 0$"   -e 's|^    storativity_surface: 0.01.*|    storativity_surface: 0|'
 run_arm smooth_0p1  64 "storativity_surface: 0.1"  -e 's|^    storativity_surface: 0.01.*|    storativity_surface: 0.1|'
 echo "--- KNOB: evaporation.method (was evaporation.tapers.surface_transition) ---"
-run_arm taper_off 64 "method: netted" -e 's|^  method: in_solve.*|  method: netted|' \
+run_arm taper_off 64 "method: netted" -e 's|^  method: implicit_sink.*|  method: netted|' \
     -e '/^  surface_transition:/,/^    logistic_width:/d' -e '/^  extinction:/,/^    acts_on:/d'
 echo "--- KNOB: dev.storage_form ---"
 run_arm store_volume 64 "storage_form: volume" -e 's|^  storage_form: secant.*|  storage_form: volume|'

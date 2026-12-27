@@ -400,7 +400,7 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
   // This field is only the INITIAL one: every step's build (build_step_recharge, WTM.cpp) rebuilds the
   // grid before a solve reads it, under et_iterated too.
   const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
-  std::cout << (evap_taper ? "p initial recharge field: precipitation (evaporation.method: in_solve applies ET)"
+  std::cout << (evap_taper ? "p initial recharge field: precipitation (evaporation.method: implicit_sink applies ET)"
                            : "p initial recharge field: precipitation net of evaporation")
             << std::endl;
 #pragma omp parallel for default(none) shared(arp, params, evap_taper)

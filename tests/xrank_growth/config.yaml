@@ -44,7 +44,7 @@ surface_water:
   routing: continuous   # THE SUBJECT, and the base arm. run.sh overrides this one key to `impulse`;
                         # the couplings differ in how drift ACCUMULATES, which is the measured thing.
   runoff_ratio: raster
-  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: in_solve the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: implicit_sink the split has always been r P (surplus is refused there)
   collection:
     method: active_set   # the shipped enforcement; the same on every arm, so it is not a variable here
   infiltration_during_flow: false
@@ -93,15 +93,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # the legacy method, the default until 2026-12-10, with its default extinction: the result is obtained under it
+  method: implicit_sink   # the legacy method, the default until 2026-12-10, with its default extinction: the result is obtained under it
   surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
-    acts_on: deficit   # in_solve's default
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'runoff_test'

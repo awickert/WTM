@@ -43,7 +43,7 @@ enum class DepthRamp { curve, line };
 inline DepthRamp g_depth_ramp = DepthRamp::curve;
 
 // THE CURVE. A(wtd): 1 at/above the surface, 0 at or below -d_ext, C2 quintic in between. d_ext > 0.
-// Called by name only by the legacy method: in_solve, which is built on its smoothness and
+// Called by name only by the legacy method: implicit_sink, which is built on its smoothness and
 // which the line is refused with (parameters.cpp); everything else calls depthRamp below.
 inline double etAccessRampCurve(const double wtd, const double d_ext) {
   if (wtd >= 0.0) return 1.0;      // at/above the surface: fully accessible

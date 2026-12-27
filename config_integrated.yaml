@@ -231,7 +231,7 @@ evaporation:
   # (2) Its shape here is a straight line in stored water (the default since 2026-12-21, 0ac19f4b, Andy's decision).
   #     With it each cell's path through a stage is solved exactly, its corners at the surface and at extinction_depth
   #     met as switches in time, and the solver sees only where the path ends, so it needs no smooth slope.
-  # (3) The separate model's legacy evaporation.method: in_solve evaluates the rate and its slope at every trial table
+  # (3) The separate model's legacy evaporation.method: implicit_sink evaluates the rate and its slope at every trial table
   #     inside the solver, where a corner would be a kink; it keeps the smooth quintic curve (config_separate.yaml).
   # The separate model's evaporation.method, .extinction and .surface_transition are not this model's, and are refused.
   extinction_depth: 8          # depth below which the deficit (L - (1 - r) P) can no longer draw on the water table [m]:

@@ -62,7 +62,7 @@ emit() { # $1 stem, $2 io.region (REQUIRED -- the region IS the arm here)
 #
 # WHAT PERMITS THE MOUND. Two settings together, and neither alone is enough:
 #   surface_water.collection.method: off        -- active_set would pin wtd <= 0, deleting the mound
-#   evaporation.method: in_solve                -- with the taper OFF the model removes ALL surface
+#   evaporation.method: implicit_sink                -- with the taper OFF the model removes ALL surface
 #                                                  water every step (irf.cpp: `if (wtd > 0) wtd = 0`)
 # An earlier version of this comment claimed `collection.method: off` was "the physical successor to
 # -wtm_dev_allow_aboveground_water_columns". It is not, and that error is what emptied this suite: the

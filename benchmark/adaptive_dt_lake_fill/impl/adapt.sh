@@ -35,7 +35,7 @@ O=sys.argv[1]
 mask=rasterio.open('/home/awickert/models/WTM/tests/lake_fill/inputs_fill/lake_fill_t0_mask.tif').read(1)>0
 walls=dict(l.split()[0::2] for l in open(O+'/walls.txt'))
 print("REFERENCE: routing impulse, fixed dt 1/1024 yr, same fixture and ET model. ERROR: |wtd - reference| over the", int(mask.sum()), "land cells of the final (0.5 yr) raster, m.")
-print("ARMS: f = fixed 32 steps per year, a = adaptive (error_tol 0.5, start dt 1/32 yr); 1 or 4 = coupling pass cap. ET: t = et_iterated (shipped; now evaporation.method: iterated), f = taper 2 (method: in_solve).")
+print("ARMS: f = fixed 32 steps per year, a = adaptive (error_tol 0.5, start dt 1/32 yr); 1 or 4 = coupling pass cap. ET: t = et_iterated (shipped; now evaporation.method: iterated), f = taper 2 (method: implicit_sink).")
 print(f"{'arm':12s} {'rc':>10s} {'steps':>5s} {'rejects':>7s} {'max_err':>10s} {'median_err':>10s} {'wall_s':>6s}")
 for fx in ("fill","slug"):
     for e in "tf":

@@ -65,7 +65,7 @@ surface_water:
   routing: @ROUTING@   # PER-ARM, and it RESOLVES from the collector rather than being free:
                        # `explicit` cannot take the continuous coupling, so those arms get impulse
   runoff_ratio: 0.3
-  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: in_solve the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: implicit_sink the split has always been r P (surplus is refused there)
   infiltration_during_flow: false
 @COLLECTION@
 boundaries:
@@ -114,15 +114,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # the legacy method, the default until 2026-12-10. With routing on, this taper moves water across the surface, so it is inside the budget being closed
+  method: implicit_sink   # the legacy method, the default until 2026-12-10. With routing on, this taper moves water across the surface, so it is inside the budget being closed
   surface_transition:
-    wtd_center: 0.05   # PARAMETERISES the surface-transition taper (method: in_solve)
-    logistic_width: 0.1   # PARAMETERISES the surface-transition taper (method: in_solve)
+    wtd_center: 0.05   # PARAMETERISES the surface-transition taper (method: implicit_sink)
+    logistic_width: 0.1   # PARAMETERISES the surface-transition taper (method: implicit_sink)
   extinction_depth: 8   # gates the extinction taper (acts_on: deficit, below)
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
-    acts_on: deficit   # in_solve's default
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'fsm_test'

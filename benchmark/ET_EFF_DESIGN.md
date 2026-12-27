@@ -7,7 +7,7 @@ normalized and nothing else changed in substance. Andy's words are in quotation 
 the state of the build and section 9 is a reading added on 2026-12-10.
 
 (2026-12-27: the separate model's evaporation keys were regrouped: evaporation.et_iterated and
-tapers.surface_transition -> evaporation.method (iterated | in_solve | netted); depth_ramp -> extinction.shape;
+tapers.surface_transition -> evaporation.method (iterated | implicit_sink | netted); depth_ramp -> extinction.shape;
 taper and tapers.depth_extinction -> extinction.acts_on; et_sigmoid.* -> surface_transition.*. The text below
 names the keys as they were.) `et_iterated` is `evaporation.method: iterated`.
 

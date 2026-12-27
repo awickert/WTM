@@ -498,7 +498,7 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  method: in_solve       # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
+  method: implicit_sink       # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
                          # 2026-12-10, when et_iterated (now method: iterated) became the default;
                          # _work_137/C4 is the new default
   surface_transition:
@@ -506,7 +506,7 @@ evaporation:
     logistic_width: 0.1
   extinction_depth: 8
   extinction:
-    shape: curve         # method: in_solve is built on the curve; the default is line
+    shape: curve         # method: implicit_sink is built on the curve; the default is line
     acts_on: deficit
 surface_water:
   routing: {sv['routing']}    # LOAD-BEARING -- see the docstring

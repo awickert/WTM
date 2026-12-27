@@ -279,7 +279,7 @@ _wtm_work_cleanup() {
 # (surface_water.runoff_ratio_of, 2026-12-26: required wherever a runoff ratio acts, refused where none does). Where
 # the ratio the template is given acts (anything but 0), the line is uncommented and given the mode; where it is 0 the
 # line stays a comment. The mode is the one that reproduces the suite's results: `precipitation` under model:
-# integrated and under the separate model's evaporation.method: in_solve (r P, its split since it was written);
+# integrated and under the separate model's evaporation.method: implicit_sink (r P, its split since it was written);
 # `surplus` (v2.0.1's r of P - ET) under the separate model otherwise.
 ratio_of_sed() {
     case "$1" in

@@ -68,7 +68,7 @@ double ksat_soilbottom_smoothing_width();
 bool extinction_on();
 // Whether evaporation (or, as under model: integrated, its part that precipitation does not meet) falls to
 // nothing at evaporation.extinction_depth in the run as resolved, whatever
-// extinction.acts_on says: that key chooses it only under method: in_solve (see the definition).
+// extinction.acts_on says: that key chooses it only under method: implicit_sink (see the definition).
 bool depth_ramp_applied(const Parameters& params);
 bool remove_after_step_on();
 

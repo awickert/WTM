@@ -516,7 +516,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // ★ WHERE IS ET APPLIED? ONE PREDICATE, and gating on taper 2 alone would be a mass error (#137).
   // The build either nets ET into the forcing itself, or hands over bare precipitation because ET is
   // applied somewhere else. "Somewhere else" now has TWO forms:
-  //    method: in_solve            ET is an implicit sink inside the solve's residual
+  //    method: implicit_sink            ET is an implicit sink inside the solve's residual
   //    method: iterated (#137)     ET_eff = ET_input * A(wtd) is a term in the coupling's recharge
   //                                grid, updated once per pass alongside the skim and FSM
   // Gating on the first alone would let the build net ET while the iterated term removed it again --
@@ -2694,7 +2694,7 @@ static double recharge_grid_residual(AppCtx& user_context,
 // Counted wherever evaporation in the run as resolved stops at that depth (FanDarcyGroundwater::depth_ramp_applied),
 // which is not what evaporation.extinction.acts_on says alone: under model: integrated and under method: iterated
 // the depth always tapers (until 2026-12-24 stating the old tapers.depth_extinction: false there only silenced this
-// count). Not counted under method: in_solve with acts_on: none, where evaporation reaches any depth, nor under
+// count). Not counted under method: implicit_sink with acts_on: none, where evaporation reaches any depth, nor under
 // method: netted, where evaporation is taken out of precipitation and does not draw on the table at all (the depth
 // then means nothing).
 // Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
@@ -5253,9 +5253,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // its parse (parameters.cpp), so the names live in one place. Written are the keys the run's method READS, and only
   // those, because the parse refuses the others under that method and this file must load as it is:
   //   method      every run of the separate model: a reader must be able to see which ET mechanism ran
-  //   extinction  under iterated and in_solve: its shape, and what it acts on, whose default depends on the method,
+  //   extinction  under iterated and implicit_sink: its shape, and what it acts on, whose default depends on the method,
   //               so the value it resolved to is recorded rather than left to be worked out
-  //   surface_transition  under in_solve only, the one method that blends at the surface
+  //   surface_transition  under implicit_sink only, the one method that blends at the surface
   // Under netted nothing tapers and nothing blends, and only the method is written.
   if (own("evaporation.method")) {
     const std::string method = params.evaporation_method();
@@ -5265,7 +5265,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
       f << "    shape: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
       f << "    acts_on: " << params.extinction_acts_on() << "\n";
     }
-    if (method == "in_solve") {
+    if (method == "implicit_sink") {
       f << "  surface_transition:\n";
       f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
       f << "    logistic_width: " << params.evap_taper_s << "\n";

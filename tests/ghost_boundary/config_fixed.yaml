@@ -106,13 +106,13 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # INERT here: routing: off and no cell is driven across the surface on this fixture
+  method: implicit_sink   # INERT here: routing: off and no cell is driven across the surface on this fixture
   surface_transition:
     wtd_center: 0.05   # INERT: routing is off and both tapers are off below
     logistic_width: 0.1   # INERT, as above
   extinction_depth: 8   # INERT: it gates the extinction taper (acts_on, below)
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
     acts_on: deficit   # SHIPPED-ON; see the note on method
 io:

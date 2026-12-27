@@ -404,10 +404,10 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
 }
 
 // THE SEPARATE MODEL'S EVAPORATION (2026-12-27): three questions, three keys (parameters.hpp has what each does).
-//   evaporation.method              where phreatic ET is taken      iterated (default) | in_solve | netted
+//   evaporation.method              where phreatic ET is taken      iterated (default) | implicit_sink | netted
 //   evaporation.extinction.shape    the taper's shape with depth    line (default) | curve
 //   evaporation.extinction.acts_on  what the taper acts on          all | deficit | none; default per method
-//   evaporation.surface_transition  the blend at the surface        wtd_center, logistic_width (in_solve only)
+//   evaporation.surface_transition  the blend at the surface        wtd_center, logistic_width (implicit_sink only)
 // Under model: integrated none of them is in the file (model_keys refuses them), so this sets the defaults, which
 // resolve_defaults.cpp then replaces with the integrated model's own switches, as before.
 //
@@ -418,11 +418,11 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
 //   iterated  extinction.shape (line | curve); extinction.acts_on all (its default) | deficit (the July rule, on the
 //             line only). acts_on: none is REFUSED: ET_eff always tapers to extinction_depth; no untapered ET_eff
 //             was built (tapers.depth_extinction: false under et_iterated was accepted and did nothing).
-//             surface_transition.* is REFUSED: the blend is in_solve's and nothing else reads it.
-//   in_solve  extinction.shape: curve, which must be STATED: the default, line, is refused with it, because its
+//             surface_transition.* is REFUSED: the blend is implicit_sink's and nothing else reads it.
+//   implicit_sink  extinction.shape: curve, which must be STATED: the default, line, is refused with it, because its
 //             implicit sink is built on the curve's smooth slope. extinction.acts_on deficit (its default, as
 //             depth_extinction's was) | none (no taper: in arid cells the table falls without bound, and a warning
-//             says so). acts_on: all is REFUSED: in_solve never tapered all of ET. surface_transition.* as stated.
+//             says so). acts_on: all is REFUSED: implicit_sink never tapered all of ET. surface_transition.* as stated.
 //   netted    nothing tapers and nothing blends: ET is netted out of precipitation where the recharge is built, so
 //             any extinction or surface_transition key is REFUSED.
 // The pairing that was refused before, et_iterated with surface_transition (the same water twice), cannot be written
@@ -435,9 +435,9 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
   };
   const YAML::Node m = child(evaporation, "method");
   const std::string method =
-      m ? require_enum(m.as<std::string>(), "evaporation.method", {"iterated", "in_solve", "netted"}) : std::string("iterated");
+      m ? require_enum(m.as<std::string>(), "evaporation.method", {"iterated", "implicit_sink", "netted"}) : std::string("iterated");
   p.et_iterated              = (method == "iterated");
-  p.taper_surface_transition = (method == "in_solve");
+  p.taper_surface_transition = (method == "implicit_sink");
 
   const YAML::Node ext = child(evaporation, "extinction");
   const YAML::Node st  = child(evaporation, "surface_transition");
@@ -445,19 +445,19 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
     throw std::runtime_error(
         "config: evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition: ET is "
         "netted out of precipitation where the recharge is built, so nothing tapers with depth and nothing blends at "
-        "the surface. Remove the section, or state method: iterated (or in_solve) for evaporation that tapers with depth.");
+        "the surface. Remove the section, or state method: iterated (or implicit_sink) for evaporation that tapers with depth.");
   if (method == "iterated" && st)
     throw std::runtime_error(
-        "config: evaporation.surface_transition belongs to method: in_solve, whose implicit sink blends land to "
+        "config: evaporation.surface_transition belongs to method: implicit_sink, whose implicit sink blends land to "
         "open-water evaporation across the surface. Under method: iterated nothing reads it (ET_eff switches to the "
         "open-water rate where water stands): remove the section.");
 
   if (auto n = child(ext, "shape"))
     p.depth_ramp_line = (require_enum(n.as<std::string>(), "evaporation.extinction.shape", {"line", "curve"}) == "line");
   // THE DEFAULT OF acts_on DEPENDS ON THE METHOD, and each is the default the old key had: `all` under iterated
-  // (evaporation.taper: all), `deficit` under in_solve (tapers.depth_extinction: true). Written as one line here so
+  // (evaporation.taper: all), `deficit` under implicit_sink (tapers.depth_extinction: true). Written as one line here so
   // that it is one decision; full_config.yaml records the value it resolved to.
-  std::string acts_on = (method == "in_solve") ? "deficit" : "all";
+  std::string acts_on = (method == "implicit_sink") ? "deficit" : "all";
   if (auto n = child(ext, "acts_on"))
     acts_on = require_enum(n.as<std::string>(), "evaporation.extinction.acts_on", {"all", "deficit", "none"});
 
@@ -471,16 +471,16 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
       throw std::runtime_error(
           "config: evaporation.extinction.acts_on: deficit under method: iterated is the integrated model's rule, on "
           "the straight line: state extinction.shape: line, or acts_on: all.");
-  } else if (method == "in_solve") {
+  } else if (method == "implicit_sink") {
     if (acts_on == "all")
       throw std::runtime_error(
-          "config: evaporation.extinction.acts_on: all is not built for method: in_solve, whose taper acts only on the "
+          "config: evaporation.extinction.acts_on: all is not built for method: implicit_sink, whose taper acts only on the "
           "part of evaporation that precipitation does not meet. State acts_on: deficit (the default) or none.");
     p.taper_depth_extinction = (acts_on == "deficit");
     if (p.depth_ramp_line)
       throw std::runtime_error(
-          "config: evaporation.method: in_solve is not built for evaporation.extinction.shape: line (the default): its "
-          "implicit sink uses the curve's smooth slope. State extinction.shape: curve with in_solve, or use "
+          "config: evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line (the default): its "
+          "implicit sink uses the curve's smooth slope. State extinction.shape: curve with implicit_sink, or use "
           "method: iterated with the line.");
     if (auto n = child(st, "wtd_center"))     p.evap_taper_wtdc = n.as<double>();
     if (auto n = child(st, "logistic_width")) p.evap_taper_s    = n.as<double>();
@@ -488,7 +488,7 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
 }
 
 std::string Parameters::evaporation_method() const {
-  return et_iterated ? "iterated" : taper_surface_transition ? "in_solve" : "netted";
+  return et_iterated ? "iterated" : taper_surface_transition ? "implicit_sink" : "netted";
 }
 
 std::string Parameters::extinction_acts_on() const {
@@ -589,7 +589,7 @@ Parameters::Parameters(const std::string& config_file) {
       throw std::runtime_error(
           "config: the separate model's evaporation keys were REGROUPED (2026-12-27). Translate:\n"
           "    et_iterated: true  (or absent), tapers.surface_transition: false (or absent)  ->  method: iterated (the default)\n"
-          "    et_iterated: false, tapers.surface_transition: true                         ->  method: in_solve\n"
+          "    et_iterated: false, tapers.surface_transition: true                         ->  method: implicit_sink\n"
           "    et_iterated: false, tapers.surface_transition: false (or absent)            ->  method: netted\n"
           "    depth_ramp: line | curve                                    ->  extinction.shape: line | curve\n"
           "    taper: all | deficit  (under et_iterated)                   ->  extinction.acts_on: all | deficit\n"
@@ -998,15 +998,15 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
-  // runoff_ratio_of: surplus WITH method: in_solve is refused: in_solve takes evaporation as a sink inside the solve,
-  // so what precipitation leaves after it is not known where the recharge is split. Under in_solve the split is r P
+  // runoff_ratio_of: surplus WITH method: implicit_sink is refused: implicit_sink takes evaporation as a sink inside the solve,
+  // so what precipitation leaves after it is not known where the recharge is split. Under implicit_sink the split is r P
   // (precipitation), as it always was, and its evapRemoval meets evaporation from all of P (its own July rule,
   // unchanged: the legacy method is not given the integrated model's met share).
   if (runoff_ratio_on && runoff_of == wtm::RunoffOf::surplus && taper_surface_transition)
     throw std::runtime_error(
-        "config: surface_water.runoff_ratio_of: surplus is not built for evaporation.method: in_solve, which takes "
+        "config: surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink, which takes "
         "evaporation inside the solve, after the recharge is split. State runoff_ratio_of: precipitation (the split "
-        "in_solve has always used), or use method: iterated.");
+        "implicit_sink has always used), or use method: iterated.");
   // The method-by-method refusals of evaporation.extinction and .surface_transition are read_separate_evaporation's,
   // above. ET_eff and the in-solve sink at once (the same water evaporated twice, #137) was refused here while they
   // were two booleans; one key, evaporation.method, now holds both, so the pair cannot be written.
@@ -1025,7 +1025,7 @@ Parameters::Parameters(const std::string& config_file) {
   // evaporation.method was ever written to mean the deletion, so the rule is not carried to it: an absent
   // remove_after_step is false, and standing water is kept (Andy, 2026-12-10).
 
-  // in_solve + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
+  // implicit_sink + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
   // UNASSESSED. It is a coherent-looking fourth combination -- lakes form, evaporate at the blended
   // E_eff during the step, then are cleared -- and it is not vacuous: measured on
   // tests/fsm_consistency it moves 127 cells and takes the map from 16 ponded cells at +3.39 m to
@@ -1035,7 +1035,7 @@ Parameters::Parameters(const std::string& config_file) {
   if (taper_surface_transition && remove_after_step)
     throw std::runtime_error(
         "config: surface_water.remove_after_step: true is not implemented with "
-        "evaporation.method: in_solve, and its value is unassessed. The supported "
+        "evaporation.method: implicit_sink, and its value is unassessed. The supported "
         "surface-water modes are: (1) routing: off + remove_after_step: true, the groundwater-alone "
         "disposal; (2) routing: continuous + remove_after_step: false, full FillSpillMerge with "
         "persistent lakes; (3) routing: continuous + remove_after_step: true, iterate then remove. "

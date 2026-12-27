@@ -537,7 +537,7 @@ adaptive|604800|accepted
 EOF
 
 # ---- EVAPORATION: the separate model's three keys, each method's refusals, and the old keys -------------------
-# (2026-12-27.) evaporation.method (iterated | in_solve | netted), .extinction (shape, acts_on) and
+# (2026-12-27.) evaporation.method (iterated | implicit_sink | netted), .extinction (shape, acts_on) and
 # .surface_transition replaced et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*. Each arm below is
 # config_separate.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
 # key), and the arm passes on the refusal it names, or, with no refusal named, when the file is read through
@@ -560,19 +560,19 @@ EVAPPY
 done <<'EOF'
 iterated_default|{}||
 iterated_deficit|{"method": "iterated", "extinction": {"shape": "line", "acts_on": "deficit"}}||
-in_solve|{"method": "in_solve", "extinction": {"shape": "curve"}}||
-in_solve_none|{"method": "in_solve", "extinction": {"shape": "curve", "acts_on": "none"}, "surface_transition": {"wtd_center": 0.05, "logistic_width": 0.1}}||
+implicit_sink|{"method": "implicit_sink", "extinction": {"shape": "curve"}}||
+implicit_sink_none|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "none"}, "surface_transition": {"wtd_center": 0.05, "logistic_width": 0.1}}||
 netted|{"method": "netted"}||
-method_bogus|{"method": "taper"}||evaporation.method must be iterated | in_solve | netted
+method_bogus|{"method": "taper"}||evaporation.method must be iterated | implicit_sink | netted
 netted_extinction|{"method": "netted", "extinction": {"shape": "line"}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
 netted_transition|{"method": "netted", "surface_transition": {"wtd_center": 0.05}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
-iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 0.05}}||evaporation.surface_transition belongs to method: in_solve
+iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 0.05}}||evaporation.surface_transition belongs to method: implicit_sink
 iterated_none|{"method": "iterated", "extinction": {"acts_on": "none"}}||evaporation.extinction.acts_on: none is not built for method: iterated
 iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the integrated model's rule
-in_solve_all|{"method": "in_solve", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: in_solve
-in_solve_line|{"method": "in_solve"}||evaporation.method: in_solve is not built for evaporation.extinction.shape: line
-in_solve_remove|{"method": "in_solve", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: in_solve
-in_solve_surplus|{"method": "in_solve", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: in_solve
+implicit_sink_all|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: implicit_sink
+implicit_sink_line|{"method": "implicit_sink"}||evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line
+implicit_sink_remove|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: implicit_sink
+implicit_sink_surplus|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink
 old_et_iterated|{"et_iterated": true}||the separate model's evaporation keys were REGROUPED (2026-12-27)
 old_depth_ramp|{"depth_ramp": "line"}||the separate model's evaporation keys were REGROUPED (2026-12-27)
 old_taper|{"taper": "all"}||the separate model's evaporation keys were REGROUPED (2026-12-27)

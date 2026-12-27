@@ -17,7 +17,7 @@
 # surface_water.routing, surface_water.runoff_ratio, io.region, io.time_start, io.time_end.
 # MORE VARY BY ET MODEL: evaporation.method, with the extinction shape and acts_on that follow from it, and
 # surface_water.coupling.iterations. The seven original cases run the LEGACY model they were captured
-# under (in_solve, on the curve / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
+# under (implicit_sink, on the curve / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
 # iterated ET model, the default from 2026-12-10 until the integrated model became it on 2026-12-21 (iterated, on
 # the line / 4). (Until 2026-12-27 the method was two keys: et_iterated and tapers.surface_transition.)
 #
@@ -29,7 +29,7 @@
 # asserts the controller's cross-rank determinism directly and far more sensitively.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TOTAL@, @ROUTING@,
-# @RR@, @REGION@, @TSTART@, @TEND@, @METHOD@, @RAMP@, @ACTS_ON@, @IN_SOLVE@ (a line marker), @ITER@.
+# @RR@, @REGION@, @TSTART@, @TEND@, @METHOD@, @RAMP@, @ACTS_ON@, @IMPLICIT_SINK@ (a line marker), @ITER@.
 
 model: separate
 run:
@@ -62,7 +62,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-CASE: off | continuous | impulse
   runoff_ratio: @RR@   # PER-CASE: 0, or the raster for the runoff cases
-  # runoff_ratio_of: @RATIO_OF@   # PER-CASE: surplus (v2.0.1's r of P - ET) on the method: iterated cases, precipitation (r P) on the in_solve ones, where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
+  # runoff_ratio_of: @RATIO_OF@   # PER-CASE: surplus (v2.0.1's r of P - ET) on the method: iterated cases, precipitation (r P) on the implicit_sink ones, where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   collection:
     method: active_set   # the shipped enforcement, and part of every committed reference
   infiltration_during_flow: false
@@ -112,16 +112,16 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: @METHOD@   # PER-ET-MODEL (#137): in_solve on the legacy cases (the default they were captured under), iterated on continuous_eti_*. With routing: off the in_solve taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing there
-  surface_transition:   # @IN_SOLVE@ (run.sh keeps these three lines under in_solve and deletes them under iterated)
-    wtd_center: 0.05   # @IN_SOLVE@ the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
-    logistic_width: 0.1   # @IN_SOLVE@ so this shape is part of what the goldens PIN -- changing it invalidates
+  method: @METHOD@   # PER-ET-MODEL (#137): implicit_sink on the legacy cases (the default they were captured under), iterated on continuous_eti_*. With routing: off the implicit_sink taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing there
+  surface_transition:   # @IMPLICIT_SINK@ (run.sh keeps these three lines under implicit_sink and deletes them under iterated)
+    wtd_center: 0.05   # @IMPLICIT_SINK@ the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
+    logistic_width: 0.1   # @IMPLICIT_SINK@ so this shape is part of what the goldens PIN -- changing it invalidates
   extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
   extinction:
     shape: @RAMP@   # PER-ARM, and it FOLLOWS FROM the method: `line`, the shipped shape, under iterated;
-                    # `curve` under in_solve, because it is built on the curve's smooth slope and the
+                    # `curve` under implicit_sink, because it is built on the curve's smooth slope and the
                     # model refuses the line with it
-    acts_on: @ACTS_ON@   # PER-ET-MODEL: each method's default (in_solve: deficit, iterated: all)
+    acts_on: @ACTS_ON@   # PER-ET-MODEL: each method's default (implicit_sink: deficit, iterated: all)
 io:
   source: '@INPUTS@'
   region: '@REGION@'   # PER-CASE: each case names its fixture

@@ -65,10 +65,10 @@ struct Parameters {
   double extinction_depth = 8.0;
 
   // THE SEPARATE MODEL'S EVAPORATION (2026-12-27): three questions, three keys, read in parameters.cpp.
-  //   evaporation.method              WHERE phreatic ET is taken: iterated | in_solve | netted
+  //   evaporation.method              WHERE phreatic ET is taken: iterated | implicit_sink | netted
   //   evaporation.extinction          HOW it tapers with depth to extinction_depth: shape (line | curve) and
   //                                   acts_on (all | deficit | none)
-  //   evaporation.surface_transition  the land-to-open-water blend across the ground surface (in_solve only):
+  //   evaporation.surface_transition  the land-to-open-water blend across the ground surface (implicit_sink only):
   //                                   wtd_center, logistic_width
   // The members below are the INTERNAL FORM the solver and the recharge build read, set from those keys and
   // nowhere else; evaporation_method() and extinction_acts_on() give the keys back from them. The integrated
@@ -78,14 +78,14 @@ struct Parameters {
   // extinction.shape: `line`, THE DEFAULT SINCE 2026-12-21 (Andy's decision), is straight in stored water: the
   // shape model: integrated always uses because its cell paths are then exact, so the FillSpillMerge coupling and
   // the single solve evaporate from ground by the same rule and can be compared. `curve` is the smooth quintic that
-  // was the only shape until then; method: in_solve is built on it and refuses the line. Read only under
-  // method: iterated (src/et_access_ramp.hpp); in_solve takes the curve by name, and netted tapers nothing.
+  // was the only shape until then; method: implicit_sink is built on it and refuses the line. Read only under
+  // method: iterated (src/et_access_ramp.hpp); implicit_sink takes the curve by name, and netted tapers nothing.
   bool depth_ramp_line = true;
-  // method: in_solve, the LEGACY option (it was the default until 2026-12-10, Andy's decision, #137): ET as an
+  // method: implicit_sink, the LEGACY option (it was the default until 2026-12-10, Andy's decision, #137): ET as an
   // implicit sink inside the solve, blended to the open-water rate across the surface (surface_transition.*). It
   // charges the full ET to the water table AFTER runoff has taken its share of gross rain, which put Corsica inside
   // the band where the model has a limit cycle (benchmark/ET_EFF_DESIGN.md sec 9).
-  bool taper_surface_transition = false;  // method: in_solve
+  bool taper_surface_transition = false;  // method: implicit_sink
   // model: integrated (2026-12-24; model: integrated before, from 2026-12-21). THE LAKES AND THE
   // GROUNDWATER ARE ONE SOLVE: evaporation is taken inside the solve along the path each cell follows through a
   // stage (src/evaporation_path.hpp: open water, sitting at the surface, land with the depth ramp, the crossing
@@ -140,13 +140,13 @@ struct Parameters {
   // standing water, the #109 rule). That key is now refused by name, with the rule in its message (parameters.cpp),
   // and no value of evaporation.method was ever written to mean the deletion, so nothing else asks for it.
 
-  // extinction.acts_on under method: in_solve. true = `deficit` (its DEFAULT, as depth_extinction's was): the
+  // extinction.acts_on under method: implicit_sink. true = `deficit` (its DEFAULT, as depth_extinction's was): the
   // ramp tapers only what precipitation does not meet (the taper's own July rule, on the curve); false = `none`:
-  // ET with no taper below ground, which in arid cells draws the table down without bound. Read by in_solve alone.
+  // ET with no taper below ground, which in arid cells draws the table down without bound. Read by implicit_sink alone.
   bool taper_depth_extinction   = true;
   // method: iterated (#137), THE DEFAULT since 2026-12-10: phreatic ET as a FOURTH ITERATED TERM in the
   // coupling's recharge grid -- ET_eff(w) = ET_input * A(w), with A the extinction ramp -- instead of as an
-  // implicit sink inside the residual (in_solve) or as a build-time netting of the forcing (netted).
+  // implicit sink inside the residual (implicit_sink) or as a build-time netting of the forcing (netted).
   // Andy, 2026-10-03: "ET_eff(w) is just like skim and FSM: it cannot be known until a prior pass is complete and
   // is iterated over. And like these: it can be listed explicitly in the iteration. And should."
   // Both this and taper_surface_transition false is method: netted.
@@ -158,7 +158,7 @@ struct Parameters {
   bool taper_deficit            = false;
   // The keys back from the members above: one definition, beside them, for the writer of full_config.yaml and
   // for every message that names the method. Defined in parameters.cpp, beside the parse they invert.
-  std::string evaporation_method() const;   // iterated | in_solve | netted
+  std::string evaporation_method() const;   // iterated | implicit_sink | netted
   std::string extinction_acts_on() const;   // all | deficit | none (none under netted: nothing tapers)
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type
@@ -351,7 +351,7 @@ struct Parameters {
   // raster's. The separate model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
   bool cells_in_a_list() const { return model == "integrated" && regions(); }
 
-  // evaporation.surface_transition (method: in_solve only): the soil<->open-water ET sigmoid across the ground
+  // evaporation.surface_transition (method: implicit_sink only): the soil<->open-water ET sigmoid across the ground
   // surface. Config-owned -- these were reached only through -wtm_evap_taper_wtdc / -wtm_evap_taper_s, which the
   // YAML bridge set from these very keys, so the flags were pure transport with no CLI callers anywhere in the
   // repo. Held here instead: the value is stored, schema-checked, and printed in the resolved-config log.

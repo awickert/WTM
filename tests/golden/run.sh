@@ -43,15 +43,15 @@ make_work golden
 emit_cfg() { # $1 inputs, $2 region, $3 routing, $4 initial_water_table, $5 run.type,
              # $6 time.total, $7 runoff_ratio, $8 time_start, $9 time_end   -> stdout config
              # ETMODEL=legacy (when unset) | eti selects the ET-model keys; see below.
-    # evaporation.method and what follows from it. IN_SOLVE keeps (in_solve) or deletes (iterated) the lines of the
-    # surface_transition section, which only in_solve takes.
-    local METHOD=in_solve ACTS=deficit ITER=1 RAMP=curve IN_SOLVE='s| @IN_SOLVE@||'
-    [ "${ETMODEL:-legacy}" = eti ] && { METHOD=iterated; ACTS=all; ITER=4; RAMP=line; IN_SOLVE='/@IN_SOLVE@/d'; }
+    # evaporation.method and what follows from it. IMPLICIT_SINK keeps (implicit_sink) or deletes (iterated) the lines of the
+    # surface_transition section, which only implicit_sink takes.
+    local METHOD=implicit_sink ACTS=deficit ITER=1 RAMP=curve IMPLICIT_SINK='s| @IMPLICIT_SINK@||'
+    [ "${ETMODEL:-legacy}" = eti ] && { METHOD=iterated; ACTS=all; ITER=4; RAMP=line; IMPLICIT_SINK='/@IMPLICIT_SINK@/d'; }
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@ROUTING@|$3|g" -e "s|@IWT@|$4|g" \
         -e "s|@RUNTYPE@|$5|g" -e "s|@TOTAL@|$6|g" -e "s|@RR@|$7|g" \
-        -e "$(ratio_of_sed "$7" "$( [ "$METHOD" = in_solve ] && echo precipitation || echo surplus )")" \
+        -e "$(ratio_of_sed "$7" "$( [ "$METHOD" = implicit_sink ] && echo precipitation || echo surplus )")" \
         -e "s|@TSTART@|$8|g" -e "s|@TEND@|$9|g" \
-        -e "$IN_SOLVE" -e "s|@METHOD@|$METHOD|g" -e "s|@ACTS_ON@|$ACTS|g" -e "s|@RAMP@|$RAMP|g" -e "s|@ITER@|$ITER|g" \
+        -e "$IMPLICIT_SINK" -e "s|@METHOD@|$METHOD|g" -e "s|@ACTS_ON@|$ACTS|g" -e "s|@RAMP@|$RAMP|g" -e "s|@ITER@|$ITER|g" \
         -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
 }
 

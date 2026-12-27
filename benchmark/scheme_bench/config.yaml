@@ -72,7 +72,7 @@ dev:
 parallel:
   threads_per_rank: 1
 evaporation:
-  method: in_solve   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
+  method: implicit_sink   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
   surface_transition:
     wtd_center: 0.05
     logistic_width: 0.1

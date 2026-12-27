@@ -2,7 +2,7 @@
 """Surface-transition taper tests (the SURFACE_SINK_DESIGN sec 14d experiment sequence).
 
 These exercise the smooth surface-water transition -- the sub-surface sink (-wtm_surface_sink,
-taper 1) plus the demand-identity evaporation taper (evaporation.method: in_solve) -- on the matrix-free
+taper 1) plus the demand-identity evaporation taper (evaporation.method: implicit_sink) -- on the matrix-free
 Anderson solver (forced with solver.method: anderson; the default is now Picard). This validates the tapers on
 the matrix-free path specifically (the Picard-path tapers are exercised by the golden suite). It is
 the path whose hard wtd=0 switch used to make FillSpillMerge lake formation flip with the MPI rank
@@ -265,7 +265,7 @@ def _arid_run(wtm, d, tag, flags, acts_on, dext):
 # that a depth matches the depth that was configured, so expressing it as a volume would compare the
 # measurement against a parameter in different units, which is the error, not the fix.
 def study_c(wtm):
-    """Taper 3 (evaporation.extinction.acts_on: deficit under in_solve) clamps the arid drawdown. This is the
+    """Taper 3 (evaporation.extinction.acts_on: deficit under implicit_sink) clamps the arid drawdown. This is the
     regression that BITES: without taper 3, taper 2 alone has NO equilibrium in an arid cell (E_eff >
     precip) and the table runs away; with it, drawdown halts at ~ -d_ext. The taper-2-alone run below IS
     the pre-taper-3 behavior -- the test asserts it runs away while the extinction runs clamp, so it
@@ -280,7 +280,7 @@ def study_c(wtm):
     with tempfile.TemporaryDirectory(prefix="taperC_") as d:
         _arid_fixture(d)
         # Both tapers are CONFIG keys now (evaporation.method, .extinction.acts_on). taper 3 (acts_on: deficit)
-        # is in_solve's default, so "taper 2
+        # is implicit_sink's default, so "taper 2
         # alone" must explicitly disable it -- stated in the config rather than passed as a flag, so
         # each arm's config says which tapers its run used.
         w2 = float(_arid_run(wtm, d, "C2", E, acts_on="none", dext=8)[c])

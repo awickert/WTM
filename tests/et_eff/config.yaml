@@ -4,8 +4,8 @@
 #
 # TOKENS substituted by run.sh, per arm:
 #   @INPUTS@ @WORK@ @STEM@   paths
-#   @METHOD@                 evaporation.method: iterated, or in_solve on the comparator
-#   @IN_SOLVE@               a line marker: run.sh keeps the line under in_solve and deletes it otherwise
+#   @METHOD@                 evaporation.method: iterated, or implicit_sink on the comparator
+#   @IMPLICIT_SINK@               a line marker: run.sh keeps the line under implicit_sink and deletes it otherwise
 #   @RAMP@                   evaporation.extinction.shape, which follows from the method
 #   @ACTS_ON@                evaporation.extinction.acts_on
 #   @ITER@                   surface_water.coupling.iterations
@@ -44,7 +44,7 @@ surface_water:
                        # routing the serial path accepts
   runoff_ratio: 0.3   # NONZERO ON PURPOSE: ORDER asserts the ratio acts on P - ET_eff, which needs a
                       # ratio to act; ONE_DEBIT needs a channel that moves water
-  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (r of P - ET_eff, v2.0.1's rule, the split ORDER asserts) on the method: iterated and netted arms, precipitation (r P, its split since it was written) on the in_solve arm (run.sh uncomments this line: lib.sh, ratio_of_sed)
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (r of P - ET_eff, v2.0.1's rule, the split ORDER asserts) on the method: iterated and netted arms, precipitation (r P, its split since it was written) on the implicit_sink arm (run.sh uncomments this line: lib.sh, ratio_of_sed)
   infiltration_during_flow: @INFIL@   # PER-ARM. true on `sr` only: with routing on it selects the SERIAL
                                     # rank-0 recharge build. The fixture's vertical_ksat is ZERO, so
                                     # FillSpillMerge infiltrates nothing on the way and `sr` and `di`
@@ -84,15 +84,15 @@ parallel:
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
   method: @METHOD@   # PER-ARM: THE SUBJECT. iterated: ET_eff = ET_input * A(wtd), netted out of the recharge
-                     # grid before the runoff split. in_solve on the comparator arm, whose ET is the
+                     # grid before the runoff split. implicit_sink on the comparator arm, whose ET is the
                      # implicit residual sink
-  surface_transition:   # @IN_SOLVE@ the comparator arm only: run.sh deletes these lines on the iterated arms
-    wtd_center: 0.05   # @IN_SOLVE@ the shipped ET sigmoid; read only by the in_solve comparator arm
-    logistic_width: 0.1   # @IN_SOLVE@ as above
+  surface_transition:   # @IMPLICIT_SINK@ the comparator arm only: run.sh deletes these lines on the iterated arms
+    wtd_center: 0.05   # @IMPLICIT_SINK@ the shipped ET sigmoid; read only by the implicit_sink comparator arm
+    logistic_width: 0.1   # @IMPLICIT_SINK@ as above
   extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
   extinction:
     shape: @RAMP@   # PER-ARM, and it FOLLOWS FROM the method: `line`, the shipped shape, under iterated;
-                    # `curve` under in_solve, because it is built on the curve's smooth slope and the
+                    # `curve` under implicit_sink, because it is built on the curve's smooth slope and the
                     # model refuses the line with it
     acts_on: @ACTS_ON@   # PER-ARM. all (iterated's default) on the iterated arms; none on the comparator:
                          # ET with NO taper, the unbounded case

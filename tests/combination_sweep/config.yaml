@@ -121,15 +121,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  method: in_solve   # the legacy method, the default until 2026-12-10. With routing on, this taper moves water across the surface, so it is inside every cell of the sweep
+  method: implicit_sink   # the legacy method, the default until 2026-12-10. With routing on, this taper moves water across the surface, so it is inside every cell of the sweep
   surface_transition:
-    wtd_center: 0.05   # PARAMETERISES the surface-transition taper (method: in_solve)
-    logistic_width: 0.1   # PARAMETERISES the surface-transition taper (method: in_solve)
+    wtd_center: 0.05   # PARAMETERISES the surface-transition taper (method: implicit_sink)
+    logistic_width: 0.1   # PARAMETERISES the surface-transition taper (method: implicit_sink)
   extinction_depth: 8   # gates the extinction taper (acts_on: deficit, below)
   extinction:
-    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
                    # which is built on the curve and is refused with the line
-    acts_on: deficit   # in_solve's default
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'rech_test'
