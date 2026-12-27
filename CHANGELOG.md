@@ -257,7 +257,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 ### Changed
 
 - **The separate model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
-  approved by Andy, the names a proposal). `evaporation.method` says WHERE phreatic ET is taken (`iterated`, the
+  approved by Andy; `implicit_sink` named by Andy, as `in_solve` already names the integrated model's evaporation along
+  each cell's path). `evaporation.method` says WHERE phreatic ET is taken (`iterated`, the
   default, ET_eff in the coupling's recharge grid; `implicit_sink`, the legacy implicit sink; `netted`, ET netted from
   precipitation where the recharge is built), `evaporation.extinction` HOW it tapers to `extinction_depth` (`shape`:
   line | curve; `acts_on`: all | deficit | none), and `evaporation.surface_transition` the land-to-open-water blend
@@ -275,7 +276,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   ```
   Every config that ran selects the same code path and the same values: the switches inside the model are
   unchanged, and `acts_on` defaults to what each old key defaulted to (all under iterated, deficit under implicit_sink).
-  The refusals keep their meaning (the line under implicit_sink; deficit under iterated needs the line; implicit_sink with
+  `shape` defaults to the shape each method requires (Andy: "have it default to the required shape"): `line` under
+  iterated, as before, and `curve` under implicit_sink, where the old default, the line, was refused. So an
+  implicit_sink config that leaves the shape out now runs on the curve where it used to be refused: among the
+  repository's files, benchmark/picard/config.yaml, benchmark/scheme_bench/config.yaml and the 15 configs under
+  examples/island_equilibrium/analysis/configs/, all refused since the line became the default on 2026-12-21.
+  The refusals keep their meaning (a stated line under implicit_sink; deficit under iterated needs the line; implicit_sink with
   `remove_after_step: true` or `runoff_ratio_of: surplus`); et_iterated with surface_transition can no longer be
   written. New refusals, each a combination never built or a key nothing reads: `acts_on: all` under implicit_sink,
   `acts_on: none` under iterated, any extinction or surface_transition key under netted, surface_transition under
