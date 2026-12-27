@@ -70,7 +70,7 @@ struct LineRamp {
 // THE LAND RATE BELOW GROUND: THE RAMP GATES ONLY THE DEFICIT (Andy, July 2026: awickert/WTM#4, commit 896ab5cb,
 // benchmark/SURFACE_SINK_DESIGN.md sec 14e and 14f; restored in the integrated model 2026-12-26). The extinction
 // depth was built for cells where evaporation exceeds precipitation. Evaporation that the cell's precipitation can
-// meet is taken at any depth; only the rest, the deficit, needs the water table and fades to nothing at the
+// meet is taken at any depth; only the rest, the deficit, needs the water table and tapers to nothing at the
 // extinction depth:
 //     rate = min(L, P) + (L - P)_+ x A
 // with L the land rate, P the precipitation the land evaporation is met from (wtm::split_rain's `met`,
@@ -132,7 +132,7 @@ struct EvapPath {
   // piece below ground it is the land rate times the piece's length less what the piece evaporated, and on every piece
   // at or above the surface it is nothing (the ramp is 1 there). So unmet + the evaporation below ground is the land
   // rate times the time below ground, exactly. NOT WATER: it is in no balance; the books report it beside the
-  // evaporation (run log column total_unmet_et).
+  // evaporation (run log column excess_et_ignored).
   double unmet = 0.0;
 };
 

@@ -147,11 +147,11 @@ struct Parameters {
   // iteration. And should." ON BY DEFAULT since 2026-12-10 (it was off while it was being built):
   // this CHANGES THE ANSWER of any config that leaves both ET keys unstated -- see CHANGELOG.
   bool et_iterated              = true;
-  // evaporation.fade (separate model, under et_iterated; 2026-12-26): what the extinction ramp fades below ground.
+  // evaporation.taper (separate model, under et_iterated; 2026-12-26): what the extinction ramp tapers below ground.
   // false = `all` (the default: ET_eff = L A, as always); true = `deficit` (Andy's July rule, the integrated model's:
   // ET_eff = min(L, P_met) + (L - P_met)_+ A, P_met from wtm::split_rain). Andy, 2026-12-26: "The separate model can
-  // have the July rule as an option." The key's name is a proposal.
-  bool fade_deficit             = false;
+  // have the July rule as an option." The key named `taper` by Andy, 2026-12-27.
+  bool taper_deficit            = false;
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type
   // dependent -- 0.001 for equilibrium, 0 for transient (a time-evolution run must play out in full) --
@@ -440,7 +440,7 @@ struct Parameters {
   // whenever a runoff ratio acts (runoff_ratio_on), refused otherwise (Andy, 2026-12-26: "Making it required is
   // safer. Yes."). WITHOUT A RATIO it stays `surplus`, the mode under which no ratio changes nothing: no runoff in
   // either mode, the met share all of P in the integrated model (as `precipitation` with r = 0 would give), and the
-  // separate model's ET_eff fading all of ET as before. Not written to full_config.yaml then.
+  // separate model's ET_eff tapering all of ET as before. Not written to full_config.yaml then.
   wtm::RunoffOf runoff_of = wtm::RunoffOf::surplus;
   // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,

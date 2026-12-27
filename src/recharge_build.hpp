@@ -29,8 +29,8 @@ constexpr double RECHARGE_SECONDS_IN_A_YEAR = 31536000.;   // WTM.cpp's seconds_
 // was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
 // or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
 // MET (2026-12-26): the depth of precipitation that meets the land rate below ground, taken at any depth, the ramp
-// fading only the rest (land_rate). 0 under evaporation.fade: all, the separate model's default, where ET_eff fades
-// all of ET as it always has (0 + L A is L A to the bit); split_rain's met share under fade: deficit (the July rule,
+// tapering only the rest (land_rate). 0 under evaporation.taper: all, the separate model's default, where ET_eff tapers
+// all of ET as it always has (0 + L A is L A to the bit); split_rain's met share under taper: deficit (the July rule,
 // the integrated model's).
 inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
                                   const double d_ext, const double porosity, const double met) {
@@ -60,8 +60,8 @@ struct BuiltCell {
 //   integrated      P bare (ET is the solve's); the split of P against the land rate L (surplus: r max(0, P - L) on
 //                   every land cell, wet or dry: option a1, confirmed by Andy 2026-12-26; precipitation: r P).
 //   et_iterated     surplus: r (P - ET_eff) where positive; precipitation: r P first, ET_eff taken from the rest.
-//                   ET_eff below ground fades ALL of the land rate with evaporation.fade: all (the default, as before),
-//                   or only the deficit beyond the precipitation split_rain says it is met from, with fade: deficit
+//                   ET_eff below ground tapers ALL of the land rate with evaporation.taper: all (the default, as before),
+//                   or only the deficit beyond the precipitation split_rain says it is met from, with taper: deficit
 //                   (Andy's July rule, the integrated model's; Andy, 2026-12-26: "The separate model can have the July
 //                   rule as an option.").
 //   taper off       surplus: v2.0.1 exactly (r max(0, P - ET), or r (P - open-water ET) on standing water);
@@ -70,7 +70,7 @@ struct BuiltCell {
 inline BuiltCell build_cell(const float precip_f, const float evap_f, const float owe_f, const float rratio_f,
                                    const double wtd, const bool land, const bool et_applied_elsewhere,
                                    const bool et_iter, const double d_ext, const double dt, const double porosity,
-                                   const bool integrated, const RunoffOf mode, const bool fade_deficit) {
+                                   const bool integrated, const RunoffOf mode, const bool taper_deficit) {
   BuiltCell c{0.0, 0.0, 0.0};
   const bool by_rain = (mode == RunoffOf::precipitation);
   if (et_applied_elsewhere) {
@@ -79,9 +79,9 @@ inline BuiltCell build_cell(const float precip_f, const float evap_f, const floa
     if (!land) { c.rech = P; return c; }
     if (et_iter) {
       // ET_eff, subtracted BEFORE the split under surplus (as it always was), AFTER it under precipitation. Its met
-      // share (fade: deficit) is split_rain's: (1 - r) P under precipitation, all of P under surplus.
+      // share (taper: deficit) is split_rain's: (1 - r) P under precipitation, all of P under surplus.
       const RunoffSplit first = split_rain(P, 0.0, rratio_f, mode);   // its met share does not read E
-      c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity, fade_deficit ? first.met : 0.0);
+      c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity, taper_deficit ? first.met : 0.0);
       const RunoffSplit sp = split_rain(P, c.et_eff, rratio_f, mode);
       c.ie   = sp.runoff;
       c.rech = by_rain ? sp.ground - c.et_eff : (P - c.et_eff) - c.ie;

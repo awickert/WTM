@@ -161,8 +161,8 @@ evaporation:
   # (max(0, P - ET) below it, P - open_water_evaporation above it).
   #
   et_iterated: true
-  # fade: all                  # WHAT THE EXTINCTION RAMP FADES BELOW GROUND, under et_iterated (2026-12-26; the name is
-                               # a proposal). `all` (the default): ET_eff = ET x ramp, nothing below extinction_depth.
+  # taper: all                 # WHAT THE EXTINCTION RAMP TAPERS BELOW GROUND, under et_iterated (2026-12-26; named by
+                               # Andy, 2026-12-27). `all` (the default): ET_eff = ET x ramp, nothing below extinction_depth.
                                # `deficit`: Andy's July rule, the integrated model's (Andy, 2026-12-26: "The separate
                                # model can have the July rule as an option."): ET met by precipitation at any depth,
                                # min(L, P) + (L - P)_+ x ramp, P being what surface_water.runoff_ratio_of says ET is met
@@ -184,9 +184,9 @@ evaporation:
                                # rate and its slope into the solver at every trial table, and the line's
                                # corners would be kinks there. (The integrated model follows each cell's
                                # path exactly and needs no slope, so it takes the line always.)
-                               # WHAT IS FADED differs: tapers.depth_extinction fades only the deficit, the
+                               # WHAT IS TAPERED differs: tapers.depth_extinction tapers only the deficit, the
                                # ET beyond precipitation (Andy's rule of July 2026, issue #4, 896ab5cb), as
-                               # model: integrated does since 2026-12-26; et_iterated's ET_eff fades ALL of
+                               # model: integrated does since 2026-12-26; et_iterated's ET_eff tapers ALL of
                                # ET (ET_input * A), unchanged.
   tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
                                # the keys above (et_sigmoid.* for the first, extinction_depth for the
@@ -291,7 +291,7 @@ surface_water:
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   # runoff_ratio_of: surplus   # REQUIRED with a runoff ratio, refused without one (no default; Andy, 2026-12-26):
                                #   surplus        v2.0.1's rule: r of what precipitation leaves after evaporation.
-                               #                  Under et_iterated that evaporation is ET_eff, the FADED one (land ET
+                               #                  Under et_iterated that evaporation is ET_eff, the TAPERED one (land ET
                                #                  times the extinction ramp, open-water ET where water stands); with the
                                #                  tapers off, v2.0.1 exactly: max(0, P - ET), or P - open-water ET. A
                                #                  runoff-ratio raster made for v2.0.1 means the same here. What this
@@ -299,7 +299,7 @@ surface_water:
                                #   precipitation  r P runs off first; ET_eff (or the tapers-off netting) takes from
                                #                  the (1 - r) P left. The split tapers.surface_transition has always
                                #                  used (its own evaporation still meets ET from all of P there).
-                               #   Under evaporation.fade: deficit the part of ET_eff met at any depth is (1 - r) P
+                               #   Under evaporation.taper: deficit the part of ET_eff met at any depth is (1 - r) P
                                #   under precipitation and all of P under surplus.
   infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
                                # path). Belongs to routing: impulse, the one routing it runs with: it is

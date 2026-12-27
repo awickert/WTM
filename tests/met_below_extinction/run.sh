@@ -12,8 +12,8 @@
 #
 # The fixture (make_inputs.py): a flat plateau in an ocean ring, ground that holds its own water (1e-10 m/s), the
 # table 12 m down everywhere, P 0.5, L 0.4 m/yr, runoff ratio 0.5: (1 - r) P = 0.25 m/yr < L. Two runs, 10 yr at 1-yr
-# steps, one rank: model: integrated, and model: separate with evaporation.fade: deficit (the July rule as the separate
-# model's option, 2026-12-26), whose ET_eff the books count the same way. Under fade: all (the separate default) the
+# steps, one rank: model: integrated, and model: separate with evaporation.taper: deficit (the July rule as the separate
+# model's option, 2026-12-26), whose ET_eff the books count the same way. Under taper: all (the separate default) the
 # separate arm evaporates nothing below the extinction depth and fails MET and STILL.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
@@ -27,7 +27,7 @@
 #            1.6 times that.
 #   UNMET  : the land's unmet ET over the run is L - (1 - r) P per unit of land area and time, to 1e-9 of it (2026-12-26).
 #            (1) each cell's unmet ET along its path (EvapPath::unmet: the land rate the ramp turned off, made on the
-#            path's own pieces), booked beside the evaporation; (2) the run log's total_unmet_et, divided as MET's;
+#            path's own pieces), booked beside the evaporation; (2) the run log's excess_et_ignored, divided as MET's;
 #            (3) yes. With the raw P it is 0. ADDS: MET's and UNMET's totals together are L, to 1e-9: met + unmet is the
 #            land rate below ground. L is the raster's float32 value, 0.4000000059604645: read as 0.4, UNMET is off by
 #            4.0e-08 (job 11330549), forty times the tolerance.
@@ -55,11 +55,11 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 echo "=== below the extinction depth, does a cell evaporate the rain that reaches the ground, and no more? ==="
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat|g" config.yaml > "$WORK/flat.yaml"
 "$WTM" "$WORK/flat.yaml" > "$WORK/flat.err" 2>&1 || { echo "RUN FAILED"; tail -3 "$WORK/flat.err"; exit 2; }
-# THE SEPARATE MODEL'S JULY RULE (evaporation.fade: deficit, 2026-12-26): the same file turned over to model: separate
-# (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, et_iterated: true), and the fade asked for.
+# THE SEPARATE MODEL'S JULY RULE (evaporation.taper: deficit, 2026-12-26): the same file turned over to model: separate
+# (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, et_iterated: true), and the taper asked for.
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat_sep|g" config.yaml \
   | "$PY" ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
-      "evaporation.fade=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2
+      "evaporation.taper=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2
 "$WTM" "$WORK/flat_sep.yaml" > "$WORK/flat_sep.err" 2>&1 || { echo "RUN FAILED: flat_sep"; tail -3 "$WORK/flat_sep.err"; exit 2; }
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, sys
@@ -84,7 +84,7 @@ mpd = 6371000.0 * np.pi / 180.0   # the model's cell areas (tests/lake_in_solve_
 latN = t.f - np.arange(ny) * abs(t.e)
 area = np.repeat((mpd * abs(t.e) * mpd * t.a * (np.cos(np.radians(latN)) + np.cos(np.radians(latN - abs(t.e)))) / 2.0)[:, None], nx, axis=1)
 inner = land.copy(); inner[1, :] = inner[-2, :] = inner[:, 1] = inner[:, -2] = False   # not next to the ocean
-for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with evaporation.fade: deficit
+for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with evaporation.taper: deficit
     snaps = sorted(glob.glob(f"{W}/{stem}_0*.tif"))
     with rasterio.open(snaps[-1]) as s:
         w = s.read(1).astype(np.float64)
@@ -97,14 +97,14 @@ for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with ev
     check(f"{stem}: MET (the land evaporates (1 - r) P below the extinction depth)", abs(rate / want - 1.0) < 1e-9,
           f"{rate:.12f} m/yr against (1 - r) P = {want:.12f} (raw P would give {min(FIX.L, FIX.P):.3f}); off by {abs(rate / want - 1.0):.1e} (tol 1e-9)")
     if stem == "flat":   # the unmet ET column is the integrated model's (the separate model's is not built)
-        U = log.last("total_unmet_et")
+        U = log.last("excess_et_ignored")
         L32 = float(np.float32(FIX.L))   # the land rate as the raster holds it (float32: 0.4000000059604645), which the model reads
         unmet_rate, unmet_want = U / (float(area[land].sum()) * TOTAL_YR), L32 - want
         check("UNMET (the land's unmet ET is L - (1 - r) P below the extinction depth)", abs(unmet_rate / unmet_want - 1.0) < 1e-9,
               f"{unmet_rate:.12f} m/yr against L - (1 - r) P = {unmet_want:.12f} (raw P would give {FIX.L - min(FIX.L, FIX.P):.3f}); "
               f"off by {abs(unmet_rate / unmet_want - 1.0):.1e} (tol 1e-9)")
         check("ADDS (met + unmet is the land rate)", abs((E + U) / (float(area[land].sum()) * TOTAL_YR) / L32 - 1.0) < 1e-9,
-              f"total_evap_removed + total_unmet_et = {(E + U) / (float(area[land].sum()) * TOTAL_YR):.12f} m/yr against L = {L32:.12f}")
+              f"total_evap_removed + excess_et_ignored = {(E + U) / (float(area[land].sum()) * TOTAL_YR):.12f} m/yr against L = {L32:.12f}")
     with rasterio.open("inputs/flat_porosity.tif") as s:
         poro = s.read(1).astype(np.float64)
     moved = float(VOL.volume_diff(w, np.full_like(w, FIX.START_WTD), poro, taper=True)[inner].max())

@@ -1294,7 +1294,7 @@ class LakeEvenSheet {
 // state and plan, wherever anything else is to read those cells (a lump handed to the lake, the end of the unit's
 // run) or the lake no longer covers what they lack. It needs the line ramp and one land rate, met part and porosity over the
 // cells with room (one T); where they differ the sharing goes on the old way, and that is counted. Where
-// precipitation meets the whole land rate (D = 0, nothing to fade) every cell below ground moves in a straight line at
+// precipitation meets the whole land rate (D = 0, nothing to taper) every cell below ground moves in a straight line at
 // (Q - M) + s to its surface, as the path does, and the clock carries that too (ramped false): on the Minneopa DEM
 // watershed the precipitation 0.891 m/yr exceeds the land rate 0.641 on every land cell.
 // UNTIL 2026-12-26 (branch clock-july) THE CLOCK CARRIED ITS OWN RULE, the one of 2026-12-19: T = span / land and no
@@ -1316,7 +1316,7 @@ struct LakeSheetClock {
   double                   u = 1.0;     // e^{-(t - t_u)/T}, from a moment t_u the clock chose (rebase)
   double                   T = 0.0, xd = 0.0, surf = 0.0;                      // the ground's one time constant (span / D), extinction depth (as x), surface
   LandRate                 lr{0.0, 0.0};                                       // the ground's one land rate below ground, M and D (wtm::land_rate)
-  // WHERE NOTHING IS FADED (D <= 0: precipitation meets the whole land rate) there is no ramp, and below ground every cell
+  // WHERE NOTHING IS TAPERED (D <= 0: precipitation meets the whole land rate) there is no ramp, and below ground every cell
   // moves in a straight line at (Q - M) + s to its surface, as evaporation_path takes it (its branch for no deficit):
   // ramped false, T unused, no cell on the ramp.
   bool                     ramped = true;
