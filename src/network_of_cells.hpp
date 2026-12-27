@@ -5,7 +5,7 @@
 //
 // What is WTM's, and kept here: the exits by kind (coast, catchment_boundary, outlet), that an ocean cell counts as the
 // coast, and model: separate's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
-// network.
+// network, written into the raster's arrays as any hierarchy of the raster's cells is (write_hierarchy_to_raster).
 #pragma once
 
 #include "network_hierarchy.hpp"

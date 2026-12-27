@@ -734,7 +734,8 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 // model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
 // cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
-//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's.
+//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's,
+//               but where the mask has an outlet, where it takes this same network (build_depressions).
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
 //   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
 // Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
@@ -930,8 +931,8 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
-// the depressions, fill them, spill from one to the next, and leave the model, by FillSpillMerge on the raster's
-// hierarchy. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps only what was negative and not covered by
+// the depressions, fill them, spill from one to the next, and leave the model, by FillSpillMerge on the hierarchy
+// build_depressions wrote into the raster's arrays. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps only what was negative and not covered by
 // standing water, and what leaves is booked by the way it goes. The fullness census (fsm_n_*) is this call's. Where a
 // comment of this file says FillSpillMerge, it is this call.
 //
