@@ -1,11 +1,11 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
 # provenance (#85) -- what produced this reference:
-#   generated : 2026-12-24
-#   commit    : 2e429e0b2c692ee6cc0db077f1675e6205fc7f15 dirty
-#   config    : /tmp/wtm_golden_d325f062_121154_trmR/below_ground_n1.yaml  sha256:40a79aa1f28d665c
-#   reason    : the adaptive estimate's line is drawn in stored water (est_line_volume, results.txt 61): step sequences move where a table crosses the surface
-#   command   : tests/golden/run.sh --generate /home/awickert/models/WTM/.claude/worktrees/agent-aa424a0a982256fb7/build/wtm.x 1
-#   distance  : median 7.842571e-02 largest 8.429505e-02 at row 1 col 3 (truth truth/below_ground.txt sha256:f9af8f04405ae040)
+#   generated : 2026-12-26
+#   commit    : 3f6fd496dd426031ba05fd964ac4bf9053819472 dirty
+#   config    : /tmp/wtm_golden_3f6fd496_233112_DXS0/below_ground_n1.yaml  sha256:5f12e335326ebe12
+#   reason    : ec0fbbe4 (the growth trial passes over a step cut to a report end) moved the adaptive steps; old reference reproduced to 2.579e-09 m with that one condition removed, truth unmoved (1.761e-11 m); distance from truth 8.430e-02 -> 9.690e-02 m accepted by Andy 2026-12-27
+#   command   : tests/golden/run.sh --generate ../../build/wtm.x 1
+#   distance  : median 8.362428e-02 largest 9.689833e-02 at row 1 col 9 (truth truth/below_ground.txt sha256:f9af8f04405ae040)
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-0.0 -30.323303594696597 -16.733238553762064 -15.357982034817027 -16.293481536236 -28.548943268941258 -79.64596088138691 -83.7988874644554 -85.92440246283832 -88.56408309227182 -93.36744721282815 0.0
+0.0 -30.324838265267545 -16.7331259658463 -15.358135439827109 -16.2932110641883 -28.54879002940808 -79.66001658859683 -83.81506626273844 -85.94204768096961 -88.5823953841486 -93.38076466448881 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
