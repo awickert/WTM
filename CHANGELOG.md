@@ -261,7 +261,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the code, its messages and these notes. The config key and the run log column follow:
   ```
   evaporation.fade → evaporation.taper (same values, all | deficit; model: separate)
-  total_unmet_et → excess_et_ignored (run log column 32, and its accumulator)
+  total_unmet_et → excess_et_ignored (run log column 32; its accumulator is total_excess_et_ignored)
   fade_deficit → taper_deficit (the Parameters member)
   ```
   A config that still says `evaporation.fade` is refused by name, with the new key. `evaporation.taper` is not

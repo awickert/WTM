@@ -95,12 +95,8 @@ done
 # SILENT MASS ERROR the design names: the coupling iteration would restore eight of nine and lose
 # water without a word. The C++ round-trip test cannot see this -- it only checks the fields it knows
 # about -- so the two SETS are compared here instead.
-# ONE ACCUMULATOR IS NOT A total_*: excess_et_ignored (run log column 32, named by Andy 2026-12-27; it was
-# total_unmet_et). It is booked and rolled back like the rest, so it is named here, in both patterns below and in
-# the rank-0 filter further down; another accumulator without the prefix must be added to ACC the same way.
-ACC='total_[a-z_]+|excess_et_ignored'
-ap=$(grep -oE "^\s*double\s+($ACC)\b" ../src/ArrayPack.hpp | grep -oE "$ACC" | sort -u)
-cs=$(grep -oE "^\s*double\s+($ACC)\b" ../src/coupling_snapshot.hpp | grep -oE "$ACC" | sort -u)
+ap=$(grep -oE '^\s*double\s+(total_[a-z_]+)' ../src/ArrayPack.hpp | grep -oE 'total_[a-z_]+' | sort -u)
+cs=$(grep -oE '^\s*double\s+(total_[a-z_]+)' ../src/coupling_snapshot.hpp | grep -oE 'total_[a-z_]+' | sort -u)
 nap=$(printf '%s\n' "$ap" | grep -c .)
 # NON-VACUOUS: two EMPTY sets compare equal, so a wrong path would report OK having checked
 # nothing. That is exactly how this check first passed while reading a file that did not exist.
@@ -116,7 +112,7 @@ elif [ "$ap" != "$cs" ]; then
     fail=1
 else
     n=$(printf '%s\n' "$ap" | grep -c .)
-    echo "  OK   #112 ROLLBACK  coupling_snapshot carries all $n ArrayPack accumulators (total_* and excess_et_ignored)"
+    echo "  OK   #112 ROLLBACK  coupling_snapshot carries all $n ArrayPack total_* accumulators"
     k=$(grep -oE 'kAccumulators = [0-9]+' ../src/coupling_snapshot.hpp | grep -oE '[0-9]+')
     if [ "$k" != "$n" ]; then
         echo "  FAIL  #112 kAccumulators says $k but there are $n accumulators" >&2; fail=1
@@ -204,7 +200,7 @@ r0=$( { awk '/^static void build_step_recharge/,/^\/\/ Per-timestep surface-wate
         cat ../src/transient_groundwater.cpp; } \
       | grep -vE '^\s*//' \
       | grep -oE 'arp\.[a-z_]+\([^)]*\) *(=[^=]|\+=|-=)|arp\.[a-z_]+ *(=[^=]|\+=)|arp\.[a-z_]+\.setAll' \
-      | grep -oE 'arp\.[a-z_]+' | sed 's/arp\.//' | grep -vxE "$ACC" | sort -u )
+      | grep -oE 'arp\.[a-z_]+' | sed 's/arp\.//' | grep -v '^total_' | sort -u )
 nr0=$(printf '%s\n' "$r0" | grep -c .)
 if [ "$nr0" -eq 0 ]; then
     echo "  FAIL  #112 rank-0 check found ZERO written arrays -- the awk range or a file path is" >&2

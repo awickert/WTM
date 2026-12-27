@@ -468,7 +468,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // to the sea (ArrayPack::total_loss_over_boundary, total_shed_over_boundary). APPENDED.
               "total_loss_over_boundary "
               // Column 32: the UNMET ET, the potential evaporation the extinction depth turned off below ground
-              // (ArrayPack::excess_et_ignored; model: integrated). Not water and in no balance. APPENDED.
+              // (ArrayPack::total_excess_et_ignored; model: integrated). Not water and in no balance. APPENDED.
+              // The column's name, Andy's (2026-12-27), drops the total_ prefix that the accumulator keeps: every
+              // rollback accumulator is a total_*, which is how tests/lint_norms.sh finds them all.
               "excess_et_ignored "
            << std::endl;
   textfile.close();
