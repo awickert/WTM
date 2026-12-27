@@ -12,7 +12,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @REGION@, @WORK@, @STEM@, @DT@, @REPORT@, @START@.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

@@ -20,7 +20,7 @@
 #
 # `newton` here is PLAIN Newton at fixed dt: it was a bare flag before the config owned it, so the
 # dt-continuation ramp is declined rather than inherited.
-model: separate
+model: sequentially_coupled
 run:
   type: transient
   equilibrium_stop:

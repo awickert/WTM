@@ -27,7 +27,7 @@
 # TWO ARMS run from this file, both on newton, which is what resolves the step mode to ramp:
 #   d_nt    collection.method: implicit, routing impulse
 #   d_ntu   the collector key ABSENT -- asserts that newton resolves it to active_set
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

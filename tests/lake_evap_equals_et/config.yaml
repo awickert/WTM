@@ -15,7 +15,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@, @WTDC@, @WIDTH@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

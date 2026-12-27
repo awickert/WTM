@@ -2,7 +2,7 @@
 # config_eq.yaml: every key the two share has the same value, and compare.py sets a case's keys in both alike.
 # TOKENS compare.py substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
 
-model: integrated
+model: fully_coupled
 run:
   type: bvp
   initial_water_table: saturated

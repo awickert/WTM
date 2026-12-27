@@ -21,7 +21,7 @@
 # whose absence means literal output paths; and the keys a run must state (model, run.type, time.total, io.*,
 # output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt).
 
-model: integrated              # integrated | separate -- REQUIRED in every file
+model: fully_coupled           # fully_coupled | sequentially_coupled -- REQUIRED in every file
 
 run:
   type: equilibrium            # test | equilibrium | transient | bvp

@@ -24,7 +24,7 @@
 # TOKENS substituted by run.sh: @INPUTS@ (the restart arm points this at its own rebuilt dir),
 # @WORK@, @STEM@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   initial_water_table: saturated   # cold start. run.sh overrides to `supplied` for the restart arm,

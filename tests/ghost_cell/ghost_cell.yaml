@@ -1,4 +1,4 @@
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   initial_water_table: saturated

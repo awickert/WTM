@@ -16,7 +16,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@ (ghost_cell's fixture, borrowed), @WORK@, @STEM@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

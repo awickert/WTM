@@ -1,7 +1,7 @@
 # tests/bvp_start -- THE BVP RUN whose answer starts an equilibrium run (run.type: bvp).
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @LAKES@.
 
-model: integrated
+model: fully_coupled
 run:
   type: bvp
   initial_water_table: saturated

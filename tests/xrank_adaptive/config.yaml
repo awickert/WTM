@@ -16,7 +16,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@ (the stem is n<rank>).
 
-model: separate
+model: sequentially_coupled
 run:
   type: transient
   equilibrium_stop:

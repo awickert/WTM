@@ -26,7 +26,7 @@
 # the arm never named backward-euler -- its original form was `-wtm_anderson` with NO integrator
 # flag, i.e. "whatever the default is" -- so choosing one would assert a NEW claim about what this
 # test measures rather than repair an old one.
-model: separate
+model: sequentially_coupled
 run:
   type: transient
   equilibrium_stop:

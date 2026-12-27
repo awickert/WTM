@@ -267,7 +267,7 @@ OWN_KEYS="run.equilibrium_stop.tol solver.time_step.error_tol solver.tolerance s
 defaults_check() { # after the lakes case has run at n=1 in this invocation
     local U="$WORK/user"; mkdir -p "$U"
     cat > "$U/user.yaml" <<YML
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   initial_water_table: supplied

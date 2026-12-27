@@ -15,7 +15,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @METHOD@, @IMPLICIT_SINK@ (a line marker).
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

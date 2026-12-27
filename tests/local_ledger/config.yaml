@@ -19,7 +19,7 @@
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@, @TOTAL@, @REPORT@, @DT@, @RR@,
 # @COLLECTOR@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

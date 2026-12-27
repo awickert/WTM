@@ -31,7 +31,7 @@
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TOTAL@, @ROUTING@,
 # @RR@, @REGION@, @TSTART@, @TEND@, @METHOD@, @RAMP@, @ACTS_ON@, @IMPLICIT_SINK@ (a line marker), @ITER@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: @RUNTYPE@   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:

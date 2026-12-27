@@ -260,7 +260,7 @@ def _convert(text, *args):
     return r.returncode, r.stdout
 _LAKE = """\
     # a header
-    model: integrated
+    model: fully_coupled
     surface_water:
       runoff_ratio: 0.3   # shared, and stays
       coupling:

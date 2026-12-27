@@ -21,7 +21,7 @@
 # ONE ARM runs from this file: `contract_adapt`, the POSITIVE CONTROL for the refusal contract. If the
 # plain-Newton-at-fixed-dt arm fails, this arm is what shows the failure is a statement about FIXED dt
 # rather than about Newton itself.
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

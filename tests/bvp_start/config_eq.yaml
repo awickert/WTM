@@ -5,7 +5,7 @@
 #   (left out as in tests/saturated_start: a config that STATES mode: adaptive must also state dt_min, and the
 #   default equilibrium run states neither)
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   initial_water_table: '@START@'   # PER-ARM, THE SUBJECT: saturated, or the BVP's answer

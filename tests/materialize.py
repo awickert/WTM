@@ -68,7 +68,7 @@ def main():
         for pth, ln in zip(paths, lines):
             if pth == "surface_water.mode":         mode = value_of(ln)
             if pth == "surface_water.fsm_coupling": coup = value_of(ln)
-        out = ["model: separate"]
+        out = ["model: sequentially_coupled"]
         for pth, ln in zip(paths, lines):
             if pth == "surface_water.fsm_coupling":
                 continue

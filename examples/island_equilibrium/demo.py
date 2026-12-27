@@ -466,7 +466,7 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     total_s = reports * report_interval * dt
     if mode == "ramp" and solver != "newton":
         sys.exit(f"--mode ramp is the Newton continuation and is refused on the {solver} path.")
-    return f"""model: separate   # FillSpillMerge between the groundwater solves; see config_separate.yaml
+    return f"""model: sequentially_coupled   # FillSpillMerge between the groundwater solves; see config_separate.yaml
 run:
   type: equilibrium
   initial_water_table: saturated   # was `supplied_wt 0`

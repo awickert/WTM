@@ -25,7 +25,7 @@
 # refused: the time section, run.equilibrium_stop, surface_water.coupling, dev, every solver key but
 # solver.smoothing, and the per-step traces and extra rasters.
 
-model: integrated              # REQUIRED: the BVP run is the integrated model's
+model: fully_coupled           # REQUIRED: the BVP run is the fully coupled model's
 
 run:
   type: bvp                    # REQUIRED

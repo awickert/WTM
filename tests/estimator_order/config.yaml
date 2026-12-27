@@ -25,7 +25,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @INTEG@, @DT@, @DTMIN@, @ROUTING@, @TOTAL@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

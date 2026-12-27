@@ -5,7 +5,7 @@
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
 #   (left out as in tests/bvp_start: a config that STATES mode: adaptive must also state dt_min)
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   initial_water_table: saturated   # every arm starts at the ground

@@ -17,7 +17,7 @@
 # Study C is a DIFFERENT experiment -- an arid drawdown with routing off -- and has its own file,
 # config_arid.yaml. The two were one generator body with an override merge; they are two files now
 # because they differ in eight keys, including whether the FSM runs at all.
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

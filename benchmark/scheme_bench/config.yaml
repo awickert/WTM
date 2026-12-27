@@ -17,7 +17,7 @@
 #
 # SLOTS: @INPUTS@ @OUT@ @STEM@ @TOTAL@ @COLLECTOR@ @ROUTING@ and the four per-arm scheme keys.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

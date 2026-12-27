@@ -18,7 +18,7 @@
 #
 # SLOTS: @INPUTS@ @PRIV@ @TAG@ @DT@ @TOTAL@ @INITIAL@ @COLLECTOR@ @INTEG@ @SMOOTH@
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

@@ -29,7 +29,7 @@
 #   f_and  f_vol   the same pair under CONTINUOUS coupling; the s_/f_ contrast is this file's subject
 #   s_pic          picard x bdf2 x implicit x impulse
 #   c_im   s_tr    anderson with the implicit collector, which is what pins these two to fixed
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:

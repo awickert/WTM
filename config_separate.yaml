@@ -17,7 +17,7 @@
 # output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt,
 # surface_water.routing).
 
-model: separate                # integrated | separate -- REQUIRED in every file
+model: sequentially_coupled    # fully_coupled | sequentially_coupled -- REQUIRED in every file
 
 run:
   type: equilibrium            # test | equilibrium | transient

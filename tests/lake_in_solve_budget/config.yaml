@@ -13,7 +13,7 @@
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@, @RATIO@. Adaptive arms are made
 # from this file by run.sh, as tests/lake_in_solve makes its own.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

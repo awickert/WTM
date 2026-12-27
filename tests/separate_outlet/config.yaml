@@ -12,7 +12,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@, @TYPE@, @END@, @TOTAL@, @DT@, @REPORT@.
 
-model: integrated
+model: fully_coupled
 run:
   type: @TYPE@   # PER-ARM: equilibrium (inputs fixed in time), or transient for the arm whose outlet's ground rises
   equilibrium_stop:

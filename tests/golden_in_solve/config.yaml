@@ -38,7 +38,7 @@
 #   (the key is left out ON PURPOSE: a config that STATES mode: adaptive must also state dt_min (#109), and
 #   then it is no longer the default run. The absent key is what a user gets; DEFAULTS checks it resolved.)
 
-model: integrated
+model: fully_coupled
 run:
   type: @RUNTYPE@   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:

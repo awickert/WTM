@@ -50,7 +50,7 @@
 # the swept axes, that is a sign the marker is being used to quieten a real MISSING, and it should be
 # challenged rather than extended.
 
-model: separate
+model: sequentially_coupled
 run:
   type: @RUNTYPE@   # PER-CELL: equilibrium | transient
   equilibrium_stop:
