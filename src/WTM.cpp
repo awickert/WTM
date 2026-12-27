@@ -863,13 +863,18 @@ static void report_ways_out(const ArrayPack& arp, const std::vector<wtm::ExitKin
                 through_outlet, to_sea, over_boundary, outlet_booked_with);
 }
 
+// THE SURFACE NETWORK OF THE STUDY AREA (src/network_of_study_area.hpp): of the model's cells, a list or a full raster,
+// cut off by the outline the groundwater has, with an exit at each outlet at its own ground and the rest of the outline
+// closed where the mask has one. Rank 0.
+static wtm::SurfaceNetwork network_of_the_study_area(const Parameters& params, const ArrayPack& arp) {
+  if (arp.cells) return wtm::network_of_list(*arp.cells, arp.topo.values());
+  return wtm::network_of_map(arp.frame.columns, arp.frame.rows, arp.topo.data(), arp.cell_area,
+                             [&](const size_t c) { return cover_of(arp, c); }, params.land_edge);
+}
+
 static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
-  const size_t n    = arp.topo.size();
-  const float* topo = arp.topo.data();
-  const auto   net  = arp.cells ? wtm::network_of_list(*arp.cells, arp.topo.values())
-                                : wtm::network_of_map(arp.frame.columns, arp.frame.rows, topo, arp.cell_area,
-                                                      [&](const size_t c) { return cover_of(arp, c); }, params.land_edge);
-  g_drainage.hierarchy = wtm::hierarchy_of_network(net);
+  const size_t n = arp.topo.size();
+  g_drainage.hierarchy = wtm::hierarchy_of_network(network_of_the_study_area(params, arp));
   g_drainage.leaves_by = wtm::cells_leave_by(g_drainage.hierarchy);
   g_lakeset = wtm::ExtendedFsm{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
