@@ -65,11 +65,13 @@ export OMP_NUM_THREADS=1
 # BOTH TAPERS ARE THE SUBJECT and both are supplied per arm. Since #88 removed evap_mode, the taper is
 # the ONLY thing that removes surface water here, so the taper-off arm is a real control rather than
 # a cosmetic change.
-emit() { # $1 stem, $2 both evaporation.tapers (REQUIRED: true|false)
+emit() { # $1 stem, $2 the tapers (REQUIRED: true|false) -> evaporation.method in_solve | netted
   local tp="${2:?emit needs the taper setting: it IS the subject, never inherit it}"
-  local ramp=line; [ "$tp" = true ] && ramp=curve   # the surface_transition taper takes the curve
+  # true: method: in_solve, both tapers (the lines marked @IN_SOLVE@ kept: surface_transition, the curve, acts_on:
+  # deficit). false: method: netted, which takes no extinction or surface_transition section (those lines deleted).
+  local method=netted keep='/@IN_SOLVE@/d'; [ "$tp" = true ] && { method=in_solve; keep='s| @IN_SOLVE@||'; }
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@TAPER@|$tp|g" -e "s|@RAMP@|$ramp|g" config.yaml > "$WORK/$1.yaml"
+      -e "$keep" -e "s|@METHOD@|$method|g" config.yaml > "$WORK/$1.yaml"
 }
 # eq_tol 0: run the full fixed cycle count so the per-cycle change is observed, not auto-stopped.
 emit managed true
