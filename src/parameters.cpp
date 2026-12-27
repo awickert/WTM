@@ -481,14 +481,6 @@ Parameters::Parameters(const std::string& config_file) {
     throw std::runtime_error(
         "config: surface_water.coupling.loose_passes moved to dev.loose_passes (2026-12-24). Same values, same "
         "meaning, in both models.");
-  // evaporation.fade was RENAMED evaporation.taper (Andy, 2026-12-27: "Generally stop calling the ET with depth a
-  // 'fade'; call it a taper as we used to."). By name, because "unknown key" would not say where it went, and its
-  // nearest sibling by spelling would be `tapers`, a different setting.
-  if (root["evaporation"]["fade"])
-    throw std::runtime_error(
-        "config: evaporation.fade was RENAMED evaporation.taper (2026-12-27). Same values (all | deficit), same "
-        "meaning, under model: separate; the integrated model takes neither. It is not evaporation.tapers, the "
-        "switches for the surface_transition model.");
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
   // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
   validate_config_keys(root, model, config_file);
