@@ -100,16 +100,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: in_solve   # both tapers as SHIPPED -- again, the production combination
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. FSM is on here and evaporation shapes which cells
     logistic_width: 0.1   # carry an FSM delta -- and the estimator excludes exactly those cells, so
   extinction_depth: 8   # this shape is part of the combination #56 lived in. Production values.
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # both tapers as SHIPPED -- again, the production combination
-    depth_extinction: true
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit
 io:
   source: '@INPUTS@'
   region: 'transient_test'

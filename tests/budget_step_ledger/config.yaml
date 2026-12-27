@@ -97,16 +97,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: in_solve   # the legacy method, the default until 2026-12-10. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is a TERM IN THE LEDGER being checked,
     logistic_width: 0.1   # so this shape is part of the identity under test -- shipped values, examined
   extinction_depth: 8   # and owned, identical across every sweep cell so the cells stay comparable
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # SHIPPED-ON. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
-    depth_extinction: true   # as above -- shipped taper configuration
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: in_solve,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # in_solve's default
 io:
   source: '@INPUTS@'
   region: '@REGION@'   # PER-ARM: three fixtures
