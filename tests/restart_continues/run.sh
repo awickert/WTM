@@ -53,7 +53,7 @@
 # leveling of the table of record sent over a sill (the water in transit) is counted as stored by the run log; a
 # snapshot carries it since version 2, and the continued run's budget baseline includes it. Before, the continued
 # run's books were short of it for the whole run (6.62e+04 m3 here, on tests/lake_in_solve's shipped fixture split at
-# 12 yr, job 11076200). These arms run that fixture (routing: continuous, et_iterated), 16 yr against 12 + 4, where
+# 12 yr, job 11076200). These arms run that fixture (routing: continuous, method: iterated), 16 yr against 12 + 4, where
 # water is in transit at the split, at fixed and adaptive steps, from 1 rank to 4 and from the equal cut to the land
 # cut; and with surface_water.remove_after_step: true at fixed and adaptive steps. tests/restart_books.py states the
 # three questions of each check.

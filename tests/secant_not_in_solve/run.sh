@@ -68,7 +68,14 @@ run_arm() { # $1 stem, $2 ranks, $3 model
       -e "$ADAPT" -e "s|^    error_tol: .*|    error_tol: 0.002   # LOAD-BEARING: where rounding parted the rank counts before the repair|" \
       -e "s|^    tolerance_share: .*|    tolerance_share: 5e-4   # x error_tol (0.002 m) = 1e-6 m of water, as the fixture asks for|" \
       "$CH/config.yaml" > "$WORK/$1.integrated"
-  local own=(); [ "$3" = separate ] && own=("${SEPARATE_FOR_LAKES[@]}" "surface_water.routing=continuous" "solver.time_step.grow_if_niter_leq=8   # baseline (tests/CONFIG_BASELINE.md)" "evaporation.et_iterated=false   # as measured when this suite was written")
+  # The separate arm: SEPARATE_FOR_LAKES but its evaporation, which is method: netted here (et_iterated: false, as
+  # measured when this suite was written), and netted takes no extinction section.
+  local own=() kv
+  if [ "$3" = separate ]; then
+    for kv in "${SEPARATE_FOR_LAKES[@]}"; do [[ $kv == evaporation.* ]] || own+=("$kv"); done
+    own+=("surface_water.routing=continuous" "solver.time_step.grow_if_niter_leq=8   # baseline (tests/CONFIG_BASELINE.md)"
+          "evaporation.method=netted   # as measured when this suite was written (et_iterated: false)")
+  fi
   python3 ../to_model.py "$3" "${own[@]}" < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
   grep -q "^    mode: adaptive" "$WORK/$1.yaml" && grep -q "^    error_tol: 0.002" "$WORK/$1.yaml" \
     && grep -q "^model: $3\$" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }

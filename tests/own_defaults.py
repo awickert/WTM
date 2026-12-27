@@ -46,11 +46,14 @@ def own(path):
                                   " part of what is measured") if routed else None,
       "logistic_width: 0.1":     "as above -- shipped ET sigmoid shape" if routed else None,
       "extinction_depth: 8":     "shipped extinction depth" if routed else None,
-      "surface_transition: true":("both tapers SHIPPED-ON; the result is obtained under the default"
-                                  " taper configuration") if routed else
-                                 ("SHIPPED-ON. With routing: off the taper is what removes surface"
-                                  " water at all (evap_mode is gone, #88), so it is load-bearing here"),
-      "depth_extinction: true":  "as above -- shipped taper configuration",
+      # evaporation.method: in_solve and its extinction.acts_on (the old tapers.surface_transition: true and
+      # tapers.depth_extinction: true, 2026-12-27). The legacy method, not the shipped one since 2026-12-10.
+      "method: in_solve":        ("the legacy method, the default until 2026-12-10, with its default"
+                                  " extinction: the result is obtained under it") if routed else
+                                 ("the legacy method, the default until 2026-12-10. With routing: off the"
+                                  " taper is what removes surface water at all (evap_mode is gone, #88),"
+                                  " so it is load-bearing here"),
+      "acts_on: deficit":        "in_solve's default",
     }
     out, owned, left = [], 0, []
     for l in lines:

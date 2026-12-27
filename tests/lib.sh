@@ -279,7 +279,7 @@ _wtm_work_cleanup() {
 # (surface_water.runoff_ratio_of, 2026-12-26: required wherever a runoff ratio acts, refused where none does). Where
 # the ratio the template is given acts (anything but 0), the line is uncommented and given the mode; where it is 0 the
 # line stays a comment. The mode is the one that reproduces the suite's results: `precipitation` under model:
-# integrated and under the separate model's surface_transition taper (r P, its split since it was written);
+# integrated and under the separate model's evaporation.method: in_solve (r P, its split since it was written);
 # `surplus` (v2.0.1's r of P - ET) under the separate model otherwise.
 ratio_of_sed() {
     case "$1" in
@@ -323,12 +323,9 @@ SEPARATE_FOR_LAKES=(
     'surface_water.infiltration_during_flow=false'
     'surface_water.collection.method=active_set'
     'surface_water.coupling.tolerance=1e-6   # NOT the default (0.01 m): what the integrated arms ask for'
-    'evaporation.et_iterated=true'
-    'evaporation.depth_ramp=line   # the shape the integrated model follows'
-    'evaporation.et_sigmoid.wtd_center=0.05   # shipped ET sigmoid'
-    'evaporation.et_sigmoid.logistic_width=0.1   # as above'
-    'evaporation.tapers.surface_transition=false'
-    'evaporation.tapers.depth_extinction=true   # shipped'
+    'evaporation.method=iterated   # the shipped ET model'
+    'evaporation.extinction.shape=line   # the shape the integrated model follows'
+    'evaporation.extinction.acts_on=all   # the default under method: iterated'
     'solver.method=anderson'
     'solver.time_integration=tr-bdf2   # what `anderson` resolves to'
     'dev.storage_form=volume   # exact dV rather than the secant approximation'
