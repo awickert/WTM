@@ -61,21 +61,21 @@ LEVELS = {
 # ground; raster:atground = every settled cell at or above it, to within AT_GROUND, held at max(table, ground)); set: dotted keys set in BOTH configs; ranks.
 CASES = [
     # GROUNDWATER ONLY
-    dict(name="deep",              region="plane_deep_table",          lakes=False, bvp_lakes="ground"),
-    dict(name="seep",              region="plane_seepage_face",        lakes=False, bvp_lakes="ground"),
-    dict(name="et_runoff",         region="plane_land_et",             lakes=False, bvp_lakes="ground",
+    dict(name="deep",                          region="plane_deep_table", lakes=False, bvp_lakes="ground"),
+    dict(name="seep",                          region="plane_seepage_face", lakes=False, bvp_lakes="ground"),
+    dict(name="et_runoff",                     region="plane_land_et", lakes=False, bvp_lakes="ground",
          set={"surface_water.runoff_ratio": 0.3, "surface_water.runoff_ratio_of": "precipitation"}),
-    dict(name="hetero",            region="plane_ksat_step",           lakes=False, bvp_lakes="ground"),
-    dict(name="latlon",            region="plane_unequal_cells",       lakes=False, bvp_lakes="ground"),
-    dict(name="seep_lakes",        region="plane_seepage_face",        lakes=True,  bvp_lakes="ground"),
-    dict(name="outlet",            region="plane_outlet",              lakes=True,  bvp_lakes="ground"),
-    dict(name="seep_edge",         region="plane_seepage_face",        lakes=False, bvp_lakes="ground",
+    dict(name="hetero",                        region="plane_ksat_step", lakes=False, bvp_lakes="ground"),
+    dict(name="latlon",                        region="plane_unequal_cells", lakes=False, bvp_lakes="ground"),
+    dict(name="seep_lakes",                    region="plane_seepage_face", lakes=True,  bvp_lakes="ground"),
+    dict(name="outlet",                        region="plane_outlet", lakes=True,  bvp_lakes="ground"),
+    dict(name="seep_edge",                     region="plane_seepage_face", lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_edge_r4",      region="plane_seepage_face",        lakes=False, bvp_lakes="ground", ranks=4,
+    dict(name="seep_edge_r4",                  region="plane_seepage_face", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_cells",        region="plane_seepage_face",        lakes=False, bvp_lakes="ground",
+    dict(name="seep_cells",                    region="plane_seepage_face", lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions"}),
-    dict(name="seep_cells_r4",     region="plane_seepage_face",        lakes=False, bvp_lakes="ground", ranks=4,
+    dict(name="seep_cells_r4",                 region="plane_seepage_face", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions",
               "parallel.owner_map": "@INPUTS@/plane_seepage_face_owner4.tif"}),
     # LAKES. raster:wet only where no cell of a lake has its ground at the lake's level: such a cell settles within
@@ -83,20 +83,20 @@ CASES = [
     # the spilling bowl on the tilted plane given its wet cells agreed to 2.3e-06 and 3.7e-10 m at the loose and mid
     # levels and differed by 2.195 m at the tight one; bowl_shelf likewise (1.029 m). Those two cases were taken out;
     # raster:atground and full hold those cells.
-    dict(name="bowl_wet",          region="bowl_below_sill",           lakes=True, bvp_lakes="raster:wet"),
-    dict(name="bowl_atground",     region="bowl_below_sill",           lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_below_sill_wet",           region="bowl_below_sill", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_below_sill_atground",      region="bowl_below_sill", lakes=True, bvp_lakes="raster:atground"),
     # bowl_land_et (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe
     # a level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
-    dict(name="spill_wet",         region="bowl_land_et",              lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_land_et_wet",              region="bowl_land_et", lakes=True, bvp_lakes="raster:wet"),
     # THE OPEN QUESTION (make_inputs.py, bowl_spilling_flat_sill): the spilling lake, its rim column at its level
-    dict(name="spill_noet_spill",  region="bowl_spilling_flat_sill",   lakes=True, bvp_lakes="spill"),
-    dict(name="spill_noet_full",   region="bowl_spilling_flat_sill",   lakes=True, bvp_lakes="full"),
-    dict(name="spilltilt_atground",region="bowl_spilling_tilted",      lakes=True, bvp_lakes="raster:atground"),
-    dict(name="spilltilt_spill",   region="bowl_spilling_tilted",      lakes=True, bvp_lakes="spill"),
-    dict(name="flat_atground",     region="bowl_shelf",                lakes=True, bvp_lakes="raster:atground"),
-    dict(name="flat_full",         region="bowl_shelf",                lakes=True, bvp_lakes="full"),
-    dict(name="two_wet",           region="two_bowls",                 lakes=True, bvp_lakes="raster:wet"),
-    dict(name="latlon_lake_wet",   region="bowl_unequal_cells",        lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_spilling_flat_sill_spill", region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="spill"),
+    dict(name="bowl_spilling_flat_sill_full",  region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="full"),
+    dict(name="bowl_spilling_tilted_atground", region="bowl_spilling_tilted", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_spilling_tilted_spill",    region="bowl_spilling_tilted", lakes=True, bvp_lakes="spill"),
+    dict(name="bowl_shelf_atground",           region="bowl_shelf", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="bowl_shelf_full",               region="bowl_shelf", lakes=True, bvp_lakes="full"),
+    dict(name="two_bowls_wet",                 region="two_bowls", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_unequal_cells_wet",        region="bowl_unequal_cells", lakes=True, bvp_lakes="raster:wet"),
 ]
 
 
