@@ -29,7 +29,7 @@ constexpr double RECHARGE_SECONDS_IN_A_YEAR = 31536000.;   // WTM.cpp's seconds_
 // was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
 // or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
 // MET (2026-12-26): the depth of precipitation that meets the land rate below ground, taken at any depth, the ramp
-// fading only the rest (land_rate). 0 under evaporation.taper: all, the separate model's default, where ET_eff fades
+// tapering only the rest (land_rate). 0 under evaporation.taper: all, the separate model's default, where ET_eff tapers
 // all of ET as it always has (0 + L A is L A to the bit); split_rain's met share under taper: deficit (the July rule,
 // the integrated model's).
 inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
@@ -60,7 +60,7 @@ struct BuiltCell {
 //   integrated      P bare (ET is the solve's); the split of P against the land rate L (surplus: r max(0, P - L) on
 //                   every land cell, wet or dry: option a1, confirmed by Andy 2026-12-26; precipitation: r P).
 //   et_iterated     surplus: r (P - ET_eff) where positive; precipitation: r P first, ET_eff taken from the rest.
-//                   ET_eff below ground fades ALL of the land rate with evaporation.taper: all (the default, as before),
+//                   ET_eff below ground tapers ALL of the land rate with evaporation.taper: all (the default, as before),
 //                   or only the deficit beyond the precipitation split_rain says it is met from, with taper: deficit
 //                   (Andy's July rule, the integrated model's; Andy, 2026-12-26: "The separate model can have the July
 //                   rule as an option.").

@@ -99,7 +99,7 @@ E = \min(L, P_{\text{met}}) + (L - P_{\text{met}})_+ \, A(\text{depth}),
 with L the land rate, P_met the precipitation that reaches the ground (`wtm::split_rain`'s `met`: `(1 - r) P` under
 `runoff_ratio_of: precipitation`) and A the depth ramp, 1 at the surface and 0 at the extinction depth
 (`wtm::land_rate`, `src/evaporation_path.hpp`). The **unmet ET** is the rest of the land rate, the potential
-evaporation the fade turns off:
+evaporation the taper turns off:
 
 ```math
 U = (L - P_{\text{met}})_+ \, (1 - A(\text{depth})), \qquad E + U = L \quad \text{(below ground, cell by cell)}.

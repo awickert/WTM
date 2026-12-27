@@ -225,8 +225,8 @@ evaporation:
   # (Straight in stored water, which is straight in depth except in the last centimeter under the surface.)
   # A humid cell (P >= L) therefore evaporates L at any depth, and an arid cell stops drawing its table down
   # once it is deeper than roots can reach: below extinction_depth it evaporates exactly the rain that reaches it.
-  # (1) The fade acts on NET evaporation only: the part of land ET beyond the precipitation that reaches the ground
-  #     (Andy's rule of July 2026, issue #4, 896ab5cb; restored here 2026-12-26 after the integrated model had faded
+  # (1) The taper acts on NET evaporation only: the part of land ET beyond the precipitation that reaches the ground
+  #     (Andy's rule of July 2026, issue #4, 896ab5cb; restored here 2026-12-26 after the integrated model had tapered
   #     all of it since 2026-12-19; July's rule met ET from all of P, before the runoff ratio's share).
   # (2) Its shape here is a straight line in stored water (the default since 2026-12-21, 0ac19f4b, Andy's decision).
   #     With it each cell's path through a stage is solved exactly, its corners at the surface and at extinction_depth

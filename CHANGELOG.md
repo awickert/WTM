@@ -271,7 +271,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   same `wtm::land_rate`, P_met being `wtm::split_rain`'s met share ((1 - r) P under `runoff_ratio_of: precipitation`,
   all of P under `surplus`, all of P without a ratio), and the line ramp. Standing water keeps the separate model's
   open-water ET. `taper: all`, the default, is ET_eff = L x A as before: every separate-model run is unchanged. `deficit`
-  needs `et_iterated: true` and `depth_ramp: line`; the integrated model refuses the key (it always fades the deficit).
+  needs `et_iterated: true` and `depth_ramp: line`; the integrated model refuses the key (it always tapers the deficit).
   One change of behavior beside it: until now et_iterated with `runoff_ratio_of: precipitation` took the July rule
   implicitly (no existing config did); the met share is now chosen by `taper` alone.
 
@@ -290,13 +290,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   water at every cell, shoreline included, lake volumes within 2.5e-04 m3, although the water routed as runoff
   differed by about a quarter (split 2.732e10 against 1.942e10 m3). A ratio of 0 counts as no ratio, so
   `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the separate
-  model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the faded ET; v2.0.1
-  exactly with the tapers off), and `precipitation` splits r P first and takes ET_eff from the rest (how ET_eff fades,
+  model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the tapered ET; v2.0.1
+  exactly with the tapers off), and `precipitation` splits r P first and takes ET_eff from the rest (how ET_eff tapers,
   evaporation.taper says, since 2026-12-26: see that entry); `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
   suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the integrated
   model and the surface_transition taper, `surplus` for the separate model otherwise.
 
-- **Below ground, the extinction depth fades only the evaporation that precipitation cannot meet** (2026-12-26, branch
+- **Below ground, the extinction depth tapers only the evaporation that precipitation cannot meet** (2026-12-26, branch
   deficit-ramp). This restores the July rule (896ab5cb, issue #4) with the December line shape. Andy: "my extinction
   was just to make sure that we didn't have evaporation or like net evaporation drawing the water table all the way
   down, but rather that it be capped at some reasonable maximum possible rooting depth." Below ground a land cell
@@ -322,7 +322,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   P; with a runoff ratio that left a cell below the extinction depth losing r min(L, P) at any depth, so the extinction
   depth no longer capped its drawdown (golden_in_solve arid, r = 0.3, 300 yr: (12,17) at -40.528 m with all of P,
   -35.920 m with (1 - r) P, -35.655 m at r = 0; Agate jobs 11275334, 11275726). The separate model is not changed: its
-  `tapers.depth_extinction` has always faded only the deficit, and its default `et_iterated` fades all of ET
+  `tapers.depth_extinction` has always tapered only the deficit, and its default `et_iterated` tapers all of ET
   (ET_eff = ET_input x A). MEASURED on the Minneopa DEM watershed (inputs_3600_dem_outlet_1m, 411856 land cells,
   uniform P 0.891 and L 0.6407 m/yr, so every cell is humid and the ramp now does nothing there), to equilibrium from a
   saturated start at make_config.sh's settings, 8 ranks pinned, Agate job 11272094 (one shared node, load about 55):

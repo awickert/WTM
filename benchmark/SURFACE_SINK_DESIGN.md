@@ -490,7 +490,7 @@ feedback, and single-valued → deterministic).
 - `wtd_c` = half-rate depth — where a pond becomes wind-exposed (a small POSITIVE value, ~cm–decimeter
   of standing water); the wetland↔open-water pivot.
 - `s` = transition width — sets both the small→large-pond sharpness above AND the below-surface reach
-  (effective extinction depth `d_ext ≈ wtd_c − 3s`, where `E` fades to ~0).
+  (effective extinction depth `d_ext ≈ wtd_c − 3s`, where `E` tapers to ~0).
 
 ```
  E

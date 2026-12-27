@@ -60,10 +60,10 @@ TEST_CASE("runoff_ratio_of: separate model under et_iterated, one cell with r > 
   }
   const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, BY_RAIN, false);
   const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, SURPLUS, false);
-  // surplus, as before 2026-12-26: ET_eff fades all of L, and r takes (P - ET_eff)
+  // surplus, as before 2026-12-26: ET_eff tapers all of L, and r takes (P - ET_eff)
   CHECK(surp.et_eff == doctest::Approx(0.25 * A).epsilon(1e-15));
   CHECK(surp.ie == doctest::Approx(0.25 * (0.5 - 0.25 * A)).epsilon(1e-15));
-  // precipitation: r P first; ET_eff (evaporation.taper: all, the default) fades all of L, as under surplus
+  // precipitation: r P first; ET_eff (evaporation.taper: all, the default) tapers all of L, as under surplus
   CHECK(rain.ie == doctest::Approx(0.125).epsilon(1e-15));
   CHECK(rain.et_eff == doctest::Approx(0.25 * A).epsilon(1e-15));
   CHECK(A < 0.9);   // guard: the cell is on the ramp, where the two ET_eff differ
@@ -98,12 +98,12 @@ TEST_CASE("evaporation.taper: deficit (the July rule), separate model under et_i
   CHECK(wtm::depthRamp(deep, DEXT, POR) == 0.0);    // guard: -12 m is below the extinction depth
   CHECK(A > 0.05);
   CHECK(A < 0.95);                                    // guard: -2 m is on the ramp
-  // precipitation: below the extinction depth the met part, P_met = 0.25; on the ramp the deficit 0.125 fades by A
+  // precipitation: below the extinction depth the met part, P_met = 0.25; on the ramp the deficit 0.125 tapers by A
   const wtm::BuiltCell d = wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, BY_RAIN, true);
   const wtm::BuiltCell m = wtm::build_cell(Pj, Lj, OWE, Rj, mid, true, true, true, DEXT, DT, POR, false, BY_RAIN, true);
   CHECK(d.et_eff == doctest::Approx(0.25).epsilon(1e-15));
   CHECK(m.et_eff == doctest::Approx(0.25 + 0.125 * A).epsilon(1e-15));
-  CHECK(d.ie == doctest::Approx(0.25).epsilon(1e-15));                                  // r P, untouched by the fade
+  CHECK(d.ie == doctest::Approx(0.25).epsilon(1e-15));                                  // r P, untouched by the taper
   CHECK(d.ie + d.rech + d.et_eff == doctest::Approx(0.5).epsilon(1e-15));               // IDENTITY
   // surplus: P_met is all of P = 0.5 > L, so the cell evaporates L at every depth
   const wtm::BuiltCell s = wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, SURPLUS, true);

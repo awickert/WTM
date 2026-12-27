@@ -56,7 +56,7 @@ echo "=== below the extinction depth, does a cell evaporate the rain that reache
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat|g" config.yaml > "$WORK/flat.yaml"
 "$WTM" "$WORK/flat.yaml" > "$WORK/flat.err" 2>&1 || { echo "RUN FAILED"; tail -3 "$WORK/flat.err"; exit 2; }
 # THE SEPARATE MODEL'S JULY RULE (evaporation.taper: deficit, 2026-12-26): the same file turned over to model: separate
-# (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, et_iterated: true), and the fade asked for.
+# (tests/to_model.py) with SEPARATE_FOR_LAKES (tests/lib.sh, et_iterated: true), and the taper asked for.
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat_sep|g" config.yaml \
   | "$PY" ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
       "evaporation.taper=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2

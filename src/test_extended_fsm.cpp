@@ -1292,7 +1292,7 @@ TEST_CASE("lake network: a lake giving to a flat on the line ramp: the shared fl
   CHECK(b.n.near_calls > near0);                           // (1): the calls were held, to the tolerance
 }
 
-TEST_CASE("lake network: the shared flat clock evaporates by the July rule: precipitation met at any depth, the deficit faded") {
+TEST_CASE("lake network: the shared flat clock evaporates by the July rule: precipitation met at any depth, the deficit tapered") {
   // THE CLOCK WITH PRECIPITATION (2026-12-26, branch clock-july). The flat of the case above, every cell given the
   // precipitation 0.04 a unit of time against the land rate 0.1, so that below ground a cell evaporates
   // min(L, P) + (L - P)_+ A (wtm::land_rate): 0.04 at and below the extinction depth, rising to 0.1 at the surface.
@@ -1306,7 +1306,7 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
   //   FROZEN  (1) every cell's evaporation and stored water; (2) the identity check against the frozen extended FSM,
   //           which plans every cell with evaporation_path; (3) yes: no call differs (strict: a difference throws).
   //   guard   the clock carried the ground in every call (sheet starts), and with the precipitation on.
-  //   And with precipitation 0.15, above the land rate: nothing to fade, every cell below ground on a straight line at
+  //   And with precipitation 0.15, above the land rate: nothing to taper, every cell below ground on a straight line at
   //   (Q - L) + s to its surface (evaporation_path's branch for no deficit), and the deep cells evaporating L.
   Sharp sharp;
   wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
