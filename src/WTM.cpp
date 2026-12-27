@@ -5249,29 +5249,29 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  additive_background_transmissivity: " << params.t_bedrock << "\n";
 
   f << "\nevaporation:\n";
-  if (own("evaporation.et_sigmoid.wtd_center")) {
-    f << "  et_sigmoid:\n";
-    f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
-    f << "    logistic_width: " << params.evap_taper_s << "\n";
-  }
   f << "  extinction_depth: " << params.extinction_depth << "\n";
-  if (own("evaporation.depth_ramp")) f << "  depth_ramp: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
-  if (own("evaporation.tapers.surface_transition")) {
-    // READ BACK from Parameters. surface_transition defaults OFF and depth_extinction ON since 2026-12-10
-    // (#137), in src/parameters.hpp, plainly. This used to read the options database because the config bridged into a -wtm_
-    // option and a CLI flag could still WIN, so params.taper_* might report the config's value for a run
-    // that used the flag's. With the round-trip gone there is one source and no divergence to guard.
-    f << "  tapers:\n";
-    f << "    surface_transition: " << params.taper_surface_transition << "\n";
-    f << "    depth_extinction: " << params.taper_depth_extinction << "\n";
+  // THE SEPARATE MODEL'S EVAPORATION (2026-12-27), READ BACK from Parameters through the two functions that invert
+  // its parse (parameters.cpp), so the names live in one place. Written are the keys the run's method READS, and only
+  // those, because the parse refuses the others under that method and this file must load as it is:
+  //   method      every run of the separate model: a reader must be able to see which ET mechanism ran
+  //   extinction  under iterated and in_solve: its shape, and what it acts on, whose default depends on the method,
+  //               so the value it resolved to is recorded rather than left to be worked out
+  //   surface_transition  under in_solve only, the one method that blends at the surface
+  // Under netted nothing tapers and nothing blends, and only the method is written.
+  if (own("evaporation.method")) {
+    const std::string method = params.evaporation_method();
+    f << "  method: " << method << "\n";
+    if (method != "netted") {
+      f << "  extinction:\n";
+      f << "    shape: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
+      f << "    acts_on: " << params.extinction_acts_on() << "\n";
+    }
+    if (method == "in_solve") {
+      f << "  surface_transition:\n";
+      f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
+      f << "    logistic_width: " << params.evap_taper_s << "\n";
+    }
   }
-  // et_iterated (#137): ET as a fourth ITERATED term in the recharge grid rather than a residual sink.
-  // Reported on every run of the separate model -- a reader must be able to see which ET mechanism ran, and
-  // `false` is as load-bearing a fact as `true` given the two are mutually exclusive by refusal.
-  if (own("evaporation.et_iterated")) f << "  et_iterated: " << params.et_iterated << "\n";
-  // evaporation.taper: recorded where it is not the default (deficit), so that a config which leaves it to its default
-  // need not state it (A PROPOSAL, like runoff_ratio_of, recorded only where a ratio acts).
-  if (own("evaporation.taper") && params.taper_deficit) f << "  taper: deficit\n";
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because
@@ -5299,8 +5299,8 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // surface-water modes: routing off + this on is Fan-Reinfelder/Miguez-Macho, routing on + this off
   // is full FSM with lakes, and routing on + this on is iterate-then-remove. A reader cannot tell
   // which of the three a finished run was without this line. Echoed from the parsed value rather than
-  // resolved_or_die(): the key's only policy is the plain default, false, or a refusal where the config
-  // writes surface_transition: false (parameters.cpp), so there is no second implementation to drift from.
+  // resolved_or_die(): the key's only policy is the plain default, false (parameters.cpp), so there is no second
+  // implementation to drift from.
   if (own("surface_water.remove_after_step")) f << "  remove_after_step: " << (params.remove_after_step ? "true" : "false") << "\n";
   // THE RESOLVED COLLECTOR, not the requested one. Defaults are solver-dependent: with the key
   // absent, Picard's default is `explicit` (the active_set pin is absent from the Picard operator and
