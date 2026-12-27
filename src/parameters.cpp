@@ -723,7 +723,7 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
   if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); }
-  if (auto n = root["evaporation"]["taper"]) fade_deficit = (require_enum(n.as<std::string>(), "evaporation.taper", {"all", "deficit"}) == "deficit");
+  if (auto n = root["evaporation"]["taper"]) taper_deficit = (require_enum(n.as<std::string>(), "evaporation.taper", {"all", "deficit"}) == "deficit");
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
@@ -921,10 +921,10 @@ Parameters::Parameters(const std::string& config_file) {
   // evaporation.taper: deficit is ET_eff's (et_iterated) and is built on the line, as the integrated model's rule is.
   // Under the surface_transition taper depth_extinction already fades only the deficit (its own July rule, on the
   // curve); with both off ET is netted from P where the recharge is built and nothing fades.
-  if (fade_deficit && !et_iterated)
+  if (taper_deficit && !et_iterated)
     throw std::runtime_error("config: evaporation.taper: deficit acts on ET_eff and needs evaporation.et_iterated: true. "
                              "(The surface_transition taper's depth_extinction already fades only the deficit.)");
-  if (fade_deficit && !depth_ramp_line)
+  if (taper_deficit && !depth_ramp_line)
     throw std::runtime_error("config: evaporation.taper: deficit is the integrated model's rule, on the straight line: "
                              "state evaporation.depth_ramp: line, or taper: all.");
   if (depth_ramp_line && taper_surface_transition)

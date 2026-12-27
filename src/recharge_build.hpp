@@ -70,7 +70,7 @@ struct BuiltCell {
 inline BuiltCell build_cell(const float precip_f, const float evap_f, const float owe_f, const float rratio_f,
                                    const double wtd, const bool land, const bool et_applied_elsewhere,
                                    const bool et_iter, const double d_ext, const double dt, const double porosity,
-                                   const bool integrated, const RunoffOf mode, const bool fade_deficit) {
+                                   const bool integrated, const RunoffOf mode, const bool taper_deficit) {
   BuiltCell c{0.0, 0.0, 0.0};
   const bool by_rain = (mode == RunoffOf::precipitation);
   if (et_applied_elsewhere) {
@@ -81,7 +81,7 @@ inline BuiltCell build_cell(const float precip_f, const float evap_f, const floa
       // ET_eff, subtracted BEFORE the split under surplus (as it always was), AFTER it under precipitation. Its met
       // share (taper: deficit) is split_rain's: (1 - r) P under precipitation, all of P under surplus.
       const RunoffSplit first = split_rain(P, 0.0, rratio_f, mode);   // its met share does not read E
-      c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity, fade_deficit ? first.met : 0.0);
+      c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity, taper_deficit ? first.met : 0.0);
       const RunoffSplit sp = split_rain(P, c.et_eff, rratio_f, mode);
       c.ie   = sp.runoff;
       c.rech = by_rain ? sp.ground - c.et_eff : (P - c.et_eff) - c.ie;
