@@ -11,6 +11,7 @@
 #include "across.hpp"
 #include "parameters.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -54,3 +55,10 @@ inline double cover_of(const ArrayPack& arp, const std::size_t k) {
 // Whether cell k of the raster is an outlet. Rank 0; a run on a list of cells holds its outlets in the list's edges
 // instead, and this is false everywhere once the list is made.
 inline bool is_outlet_cell(const ArrayPack& arp, const std::size_t k) { return wtm::is_outlet(cover_of(arp, k)); }
+
+// Whether the mask has an outlet anywhere, which closes the rest of the outline. Rank 0, on the raster: false once a list
+// of cells is made (as is_outlet_cell).
+inline bool has_outlet(const ArrayPack& arp) {
+  return std::any_of(arp.outside_study_area.begin(), arp.outside_study_area.end(),
+                     [](const unsigned char mark) { return mark == OUTLET_MARK; });
+}

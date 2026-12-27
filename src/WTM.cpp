@@ -295,8 +295,7 @@ static void list_the_cells(const Parameters& params, ArrayPack& arp) {
   const wtm::RowGeometry by_row(arp);
   const auto list = [&] {
     const auto cover = [&](const std::int64_t k) { return cover_of(arp, static_cast<std::size_t>(k)); };
-    if (std::none_of(arp.outside_study_area.begin(), arp.outside_study_area.end(),
-                     [](const unsigned char mark) { return mark == OUTLET_MARK; }))
+    if (!has_outlet(arp))
       return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge);
     const std::string             path = params.run_type == "test" ? params.get_path("topography")
                                                                    : params.get_path(params.time_start, "topography");
