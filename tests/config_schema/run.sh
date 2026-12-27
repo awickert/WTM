@@ -26,6 +26,9 @@
 #   MULTI      all offending keys are reported at once, not one abort per run.
 #   INTERVAL   under fixed steps, a report interval in time that the step does not divide aborts by name. Until
 #              2026-12-24 it was rounded to whole steps, and the run ended short of its total time.
+#   EVAPORATION  the separate model's evaporation.method, .extinction and .surface_transition: each method's
+#              refusals by name, the combinations each takes read through, and the five old keys (et_iterated,
+#              depth_ramp, taper, tapers, et_sigmoid) refused with the translation (2026-12-27).
 #   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
 #
 # WHICH KEYS BELONG TO WHICH MODEL is held by tests/lake_in_solve_settings, key by key.
@@ -531,6 +534,50 @@ done <<'EOF'
 fixed|604800|refused
 fixed|31536000|accepted
 adaptive|604800|accepted
+EOF
+
+# ---- EVAPORATION: the separate model's three keys, each method's refusals, and the old keys -------------------
+# (2026-12-27.) evaporation.method (iterated | in_solve | netted), .extinction (shape, acts_on) and
+# .surface_transition replaced et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*. Each arm below is
+# config_separate.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
+# key), and the arm passes on the refusal it names, or, with no refusal named, when the file is read through
+# with no `config: ` message at all. The accepted arms are what keeps the refusals SPECIFIC: a check that refused
+# every method but iterated would pass every refused arm.
+while IFS='|' read -r f evap sw want; do
+python3 - "$REF_SEP" "$WORK/evap_$f.yaml" "$evap" "$sw" <<'EVAPPY'
+import json, sys, yaml
+ref, out, evap, sw = sys.argv[1:5]
+cfg = yaml.safe_load(open(ref))
+cfg["evaporation"] = {"extinction_depth": 8, **json.loads(evap)}
+cfg["surface_water"].update(json.loads(sw or "{}"))
+yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
+EVAPPY
+    OUT=$(msg "$WORK/evap_$f.yaml"); got=$(echo "$OUT" | grep "config: ")
+    if [ -z "$want" ] && [ -z "$got" ] && echo "$OUT" | grep -q "Reading configuration file"; then
+        echo "  PASS  EVAPORATION $f is read through"
+    elif [ -n "$want" ] && echo "$OUT" | grep -qF "$want"; then echo "  PASS  EVAPORATION $f refused: $want"
+    else echo "  FAIL  EVAPORATION $f: expected '${want:-no refusal}', got: ${got:-no refusal}"; fail=1; fi
+done <<'EOF'
+iterated_default|{}||
+iterated_deficit|{"method": "iterated", "extinction": {"shape": "line", "acts_on": "deficit"}}||
+in_solve|{"method": "in_solve", "extinction": {"shape": "curve"}}||
+in_solve_none|{"method": "in_solve", "extinction": {"shape": "curve", "acts_on": "none"}, "surface_transition": {"wtd_center": 0.05, "logistic_width": 0.1}}||
+netted|{"method": "netted"}||
+method_bogus|{"method": "taper"}||evaporation.method must be iterated | in_solve | netted
+netted_extinction|{"method": "netted", "extinction": {"shape": "line"}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
+netted_transition|{"method": "netted", "surface_transition": {"wtd_center": 0.05}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
+iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 0.05}}||evaporation.surface_transition belongs to method: in_solve
+iterated_none|{"method": "iterated", "extinction": {"acts_on": "none"}}||evaporation.extinction.acts_on: none is not built for method: iterated
+iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the integrated model's rule
+in_solve_all|{"method": "in_solve", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: in_solve
+in_solve_line|{"method": "in_solve"}||evaporation.method: in_solve is not built for evaporation.extinction.shape: line
+in_solve_remove|{"method": "in_solve", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: in_solve
+in_solve_surplus|{"method": "in_solve", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: in_solve
+old_et_iterated|{"et_iterated": true}||the separate model's evaporation keys were REGROUPED (2026-12-27)
+old_depth_ramp|{"depth_ramp": "line"}||the separate model's evaporation keys were REGROUPED (2026-12-27)
+old_taper|{"taper": "all"}||the separate model's evaporation keys were REGROUPED (2026-12-27)
+old_tapers|{"tapers": {"surface_transition": false, "depth_extinction": true}}||the separate model's evaporation keys were REGROUPED (2026-12-27)
+old_et_sigmoid|{"et_sigmoid": {"wtd_center": 0.05, "logistic_width": 0.1}}||the separate model's evaporation keys were REGROUPED (2026-12-27)
 EOF
 
 # ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------
