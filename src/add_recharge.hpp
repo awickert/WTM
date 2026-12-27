@@ -38,7 +38,8 @@ extern bool g_extended_soil;  // [WIP] aquifer continues above surface; see upda
 //
 // NOT BOUNDED BY DEPTH. Nothing here stops an arid cell drawing the table down indefinitely; the
 // depth-limited form is evapRemoval()'s accessTaper on the taper-ON path
-// (evaporation.tapers.depth_extinction), which is a different mechanism in a different place. See #137.
+// (evaporation.method: in_solve with extinction.acts_on: deficit), which is a different mechanism in a different
+// place; ET_eff (method: iterated) is another. See #137.
 inline double add_recharge(const double my_rech, const double my_wtd, const double my_porosity) {
   (void)my_porosity;  // partition is now dynamic (storedVolume in the residual); no /porosity here.
   (void)my_wtd;       // no longer consulted: the sign of my_rech is the whole story.

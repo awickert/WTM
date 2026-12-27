@@ -410,7 +410,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_surface_taper = params.evaporation_path;
-  // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
+  // evaporation.extinction.shape: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
   // NOT for a run continued from a snapshot: its baseline includes the water in transit, which is read with the
@@ -516,11 +516,11 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // ★ WHERE IS ET APPLIED? ONE PREDICATE, and gating on taper 2 alone would be a mass error (#137).
   // The build either nets ET into the forcing itself, or hands over bare precipitation because ET is
   // applied somewhere else. "Somewhere else" now has TWO forms:
-  //    tapers.surface_transition   ET is an implicit sink inside the solve's residual
-  //    et_iterated (#137)          ET_eff = ET_input * A(wtd) is a term in the coupling's recharge
+  //    method: in_solve            ET is an implicit sink inside the solve's residual
+  //    method: iterated (#137)     ET_eff = ET_input * A(wtd) is a term in the coupling's recharge
   //                                grid, updated once per pass alongside the skim and FSM
   // Gating on the first alone would let the build net ET while the iterated term removed it again --
-  // the same water evaporated twice. The two are mutually exclusive BY REFUSAL (parameters.cpp), so
+  // the same water evaporated twice. The two are values of one key, evaporation.method (parameters.cpp), so
   // this is an OR over alternatives that cannot both be true, not a precedence.
   const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated || params.evaporation_path;
   // ET_eff's two constants, hoisted so the loop body reads as arithmetic rather than lookups.
@@ -528,7 +528,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   const double d_ext   = params.extinction_depth;
   const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
   const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
-  const bool          taper_deficit = params.taper_deficit;   // evaporation.taper: deficit (the July rule)
+  const bool          taper_deficit = params.taper_deficit;   // extinction.acts_on: deficit (the July rule)
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
@@ -1000,7 +1000,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
       // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
-      // (Its met share as et_eff_depth takes it: none under evaporation.taper: all, split_rain's under taper: deficit.)
+      // (Its met share as et_eff_depth takes it: none under extinction.acts_on: all, split_rain's under acts_on: deficit.)
       const double met = params.taper_deficit
                              ? wtm::split_rain(static_cast<double>(arp.precip(k)) / seconds_in_a_year * dt_step, 0.0,
                                                static_cast<float>(arp.runoff_ratio(k)), params.runoff_of).met
@@ -1134,7 +1134,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const auto porosity        = layout.read_own(user_context.porosity_vec);
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   const wtm::RunoffOf runoff_of = params.runoff_of;   // surface_water.runoff_ratio_of (wtm::split_rain)
-  const bool          taper_deficit = params.taper_deficit;   // evaporation.taper: deficit (the July rule)
+  const bool          taper_deficit = params.taper_deficit;   // extinction.acts_on: deficit (the July rule)
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
@@ -1730,7 +1730,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
     const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
     const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
-    const bool          taper_deficit = params.taper_deficit;   // evaporation.taper: deficit (the July rule)
+    const bool          taper_deficit = params.taper_deficit;   // extinction.acts_on: deficit (the July rule)
     if (et_iter) et_r0.assign(arp.topo.size(), 0.0);
     double* const et_level = et_r0.data();          // nullptr unless et_iterated; written only then
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
@@ -2343,7 +2343,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   //                        step uses the same ratio but its own recharge, which is as fine-grained as
   //                        the forcing allows. The two readings only differ for a transient run; under
   //                        a static forcing, which every fixture here uses, they coincide.
-  //                        EXCEPT UNDER evaporation.et_iterated AT MORE THAN ONE PASS (#137): the split
+  //                        EXCEPT UNDER evaporation.method: iterated AT MORE THAN ONE PASS (#137): the split
   //                        acts on P - ET_eff, and ET_eff is re-evaluated at the end of every pass, so
   //                        the split is re-taken there too (update_et_eff_for_next_pass) and the grid
   //                        debited by its CHANGE. It is still removed before the next solve runs, which
@@ -2692,10 +2692,11 @@ static double recharge_grid_residual(AppCtx& user_context,
 // flux at a steep saturated cell, held for the stage, takes out more water than the cell can lose (results.txt,
 // 30: with that stage taken at its end, no such cell). The scheme stays as it is; this says when it happened.
 // Counted wherever evaporation in the run as resolved stops at that depth (FanDarcyGroundwater::depth_ramp_applied),
-// which is not what evaporation.tapers.depth_extinction says: under model: integrated and under et_iterated
-// the key changes nothing, and until 2026-12-24 stating it false there only silenced this count. Not counted
-// with the surface_transition taper alone, where evaporation reaches any depth, nor where evaporation is
-// taken out of precipitation and does not draw on the table at all (the depth then means nothing).
+// which is not what evaporation.extinction.acts_on says alone: under model: integrated and under method: iterated
+// the depth always tapers (until 2026-12-24 stating the old tapers.depth_extinction: false there only silenced this
+// count). Not counted under method: in_solve with acts_on: none, where evaporation reaches any depth, nor under
+// method: netted, where evaporation is taken out of precipitation and does not draw on the table at all (the depth
+// then means nothing).
 // Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
 static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, double* worst) {
   *worst = 0.0;
@@ -4853,7 +4854,7 @@ static void set_opt_if_unset(const char* flag, const char* val) {
 // omp_set_num_threads call -- so the existing -wtm_*/-snes_* parsing (CreateSNES / transient_groundwater)
 // picks them up unchanged. MUST run AFTER PetscInitialize (the options DB must exist) and before the SNES is
 // built. Lives here (not parameters.cpp) so the PETSc-free dephier.x stays PETSc-free. TODO (Phase 2b cont.):
-// evaporation et_sigmoid/extinction_depth, surface_water.collection.sink; output.verbosity/if_exists are NEW
+// evaporation (now read into Parameters), surface_water.collection.sink; output.verbosity/if_exists are NEW
 // behavior (no existing flag).
 // REJECT a -wtm_ flag that nothing consumed. PETSc's options database accepts ANY string, so a
 // misspelled flag, a flag retired by a migration, and a flag whose parse site sits on a code path this
@@ -4914,8 +4915,8 @@ void apply_config_petsc_options(const std::string& config_file) {
 
 
 
-  // evaporation.et_sigmoid (the always-on soil<->open-water ET transition) + extinction_depth. The taper
-  // on/off toggles (-wtm_evap_taper / -wtm_extinction) stay default-on; only the parameters are exposed.
+  // evaporation (extinction_depth; under the separate model method, extinction, surface_transition) is read into
+  // Parameters directly (parameters.cpp); the -wtm_evap_taper / -wtm_extinction toggles are gone.
 
   // solver
   // solver.method is fully config-owned (Parameters::solver_method); no flag bridge remains. The
@@ -4977,12 +4978,10 @@ void apply_config_petsc_options(const std::string& config_file) {
   // for `continuous` would leave `fsm_coupling: impulse` silently doing nothing -- a config key that reads
   // as a choice and is not one, which is the exact defect this migration exists to remove.
   // (parsed into Parameters directly; see parameters.cpp.)
-  // evaporation.tapers -> the two -wtm_ switches the solve reads (transient_groundwater.cpp). Bridged
-  // rather than read directly because both are consulted deep inside the residual, where Parameters is
-  // not in scope. BOTH VALUES are bridged, not just `false`: the C++ default is ON, so bridging only the
-  // off-case would leave `true` silently doing nothing -- a key that reads as a choice and is not one,
-  // which is the defect this migration exists to remove (fsm_coupling carries the same reasoning).
-  // (both parsed into Parameters directly; see parameters.cpp. No options-database round-trip.)
+  // evaporation.method and evaporation.extinction.acts_on set the two switches the solve reads deep inside the
+  // residual (transient_groundwater.cpp, read_evap_taper_options), from Parameters. They were once bridged through
+  // -wtm_ options, where bridging only one value of a key would have left the other silently doing nothing.
+  // (parsed into Parameters directly; see parameters.cpp. No options-database round-trip.)
   // dev.under_relaxation: damps the COMMITTED step, w <- a*w_solve + (1-a)*w_prev, over the whole grid.
   // dev, not solver, because it voids a TRANSIENT trajectory: you step a damped surrogate rather than the
   // problem stated. The equilibrium fixed point is unchanged (damping vanishes there).
