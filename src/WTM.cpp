@@ -747,10 +747,10 @@ static SurfaceDrainage  g_drainage;
 static wtm::ExtendedFsm g_lakeset;
 
 // WHERE THE MASK HAS AN OUTLET (study_area.hpp): the outlets beside the land, each with its level, and the water that will
-// stand against the closed outline, from the hierarchy just made. The depressions that hold a cell touching the closed
-// outline, when they are full, are those whose water stands against it before it spills on towards an outlet or the
-// coast; of nested ones the outermost is counted. Rank 0. Says nothing where there is no outlet.
-static void report_outlets_and_ponding(const Parameters& params, const ArrayPack& arp) {
+// stand against the closed outline, from the hierarchy `h` just made of the model's cells. The depressions that hold a
+// cell touching the closed outline, when they are full, are those whose water stands against it before it spills on
+// towards an outlet or the coast; of nested ones the outermost is counted. Rank 0. Says nothing where there is no outlet.
+static void report_outlets_and_ponding(const Parameters& params, const ArrayPack& arp, const wtm::NetworkHierarchy& h) {
   namespace dh = richdem::dephier;
   std::map<std::pair<int, int>, double> outlets;   // by column and row: the level (m)
   std::vector<std::size_t>              touching;  // the land cells beside the closed outline
@@ -787,8 +787,7 @@ static void report_outlets_and_ponding(const Parameters& params, const ArrayPack
   PetscPrintf(PETSC_COMM_WORLD, "outlets: %zu outlet cells beside the land, at levels %.3f to %.3f m (their own ground)\n",
               outlets.size(), lowest, highest);
 
-  const auto& h    = g_drainage.hierarchy;
-  const auto  name = [&](const std::size_t c) {
+  const auto name = [&](const std::size_t c) {
     if (arp.cells) return arp.cells->name(static_cast<std::int64_t>(c));
     return wtm::at_row_and_column(static_cast<std::int64_t>(c / static_cast<std::size_t>(arp.frame.columns)),
                                   static_cast<std::int64_t>(c % static_cast<std::size_t>(arp.frame.columns)));
@@ -843,6 +842,27 @@ static void report_outlets_and_ponding(const Parameters& params, const ArrayPack
                 "%.6g m3 and %.3f m deep at its pit; at the outline it stands up to %.3f m deep, %s, when they are full\n",
                 outermost.size(), volume, largest, depth_of_largest, deepest, name(deepest_at).c_str());
 }
+
+// HOW MANY LAND CELLS DRAIN WHICH WAY, from each cell's way out (wtm::cells_leave_by), and with what the water that leaves
+// through an outlet is booked: `outlet_booked_with` finishes the sentence "what leaves through an outlet is booked ...".
+// Rank 0.
+static void report_ways_out(const ArrayPack& arp, const std::vector<wtm::ExitKind>& leaves_by, const char* outlet_booked_with) {
+  size_t to_sea = 0, over_boundary = 0, through_outlet = 0;
+  for (size_t k = 0; k < leaves_by.size(); k++) {
+    if (arp.land_mask.data()[k] == 0) continue;
+    const wtm::ExitKind by = leaves_by[k];
+    (by == wtm::ExitKind::OUTLET ? through_outlet : wtm::booked_over_boundary(by) ? over_boundary : to_sea)++;
+  }
+  if (through_outlet == 0)
+    PetscPrintf(PETSC_COMM_WORLD, "surface water: %zu land cells drain to the sea and %zu over a catchment boundary\n", to_sea,
+                over_boundary);
+  else
+    PetscPrintf(PETSC_COMM_WORLD,
+                "surface water: %zu land cells drain through an outlet, %zu to the sea and %zu over a catchment boundary; what "
+                "leaves through an outlet is booked %s\n",
+                through_outlet, to_sea, over_boundary, outlet_booked_with);
+}
+
 static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
   const size_t n    = arp.topo.size();
   const float* topo = arp.topo.data();
@@ -871,21 +891,8 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
   user_context.leaves_by = &g_drainage.leaves_by;
   user_context.lakes_version++;
   PetscPrintf(PETSC_COMM_WORLD, "%s\n", made.said().c_str());
-  size_t to_sea = 0, over_boundary = 0, through_outlet = 0;
-  for (size_t k = 0; k < n; k++) {
-    if (arp.land_mask.data()[k] == 0) continue;
-    const wtm::ExitKind by = g_drainage.leaves_by[k];
-    (by == wtm::ExitKind::OUTLET ? through_outlet : wtm::booked_over_boundary(by) ? over_boundary : to_sea)++;
-  }
-  if (through_outlet == 0)
-    PetscPrintf(PETSC_COMM_WORLD, "surface water: %zu land cells drain to the sea and %zu over a catchment boundary\n", to_sea,
-                over_boundary);
-  else
-    PetscPrintf(PETSC_COMM_WORLD,
-                "surface water: %zu land cells drain through an outlet, %zu to the sea and %zu over a catchment boundary; what "
-                "leaves through an outlet is booked with what leaves over a catchment boundary\n",
-                through_outlet, to_sea, over_boundary);
-  report_outlets_and_ponding(params, arp);
+  report_ways_out(arp, g_drainage.leaves_by, "with what leaves over a catchment boundary");
+  report_outlets_and_ponding(params, arp, g_drainage.hierarchy);
 }
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
