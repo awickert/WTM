@@ -256,6 +256,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A negative land evapotranspiration raster is refused at the input** (2026-12-27, branch refuse-negative-et; Andy: a
+  negative value "would be an error in the input, I think, unless it somehow represents condensation"). Both models,
+  every run type; a transient run checks its start and end rasters. The message names the file, the number of
+  negative land cells and the first one (row, column, value); off the land a raster may hold anything. The likeliest
+  source is a sign convention (a product storing evaporation as a negative, upward flux). Until now such a raster ran
+  without a word, and `wtm::land_rate` (and the BVP) and the line ramp disagreed about it. No input in use is
+  affected: Minneopa's land ET is 0.6407 m/yr, Australia's 0.1277 to 1.5291 m/yr, and no fixture has a negative
+  cell. Test `tests/negative_et`, which fails with the check removed (Agate jobs 11361889, 11361890).
+
 - **The separate model can take Andy's July evaporation rule: `evaporation.fade: deficit`** (2026-12-26, branch
   separate-july; Andy: "The separate model can have the July rule as an option."; the key's name is a proposal). Under
   et_iterated, ET_eff below ground is then the integrated model's rate, min(L, P_met) + (L - P_met)_+ x A, through the
