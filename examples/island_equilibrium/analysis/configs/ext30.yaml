@@ -33,14 +33,13 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: false   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
-  et_sigmoid:
+  method: in_solve   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
+  surface_transition:
     wtd_center: 0.05
     logistic_width: 0.1
   extinction_depth: 30
-  tapers:
-    surface_transition: true
-    depth_extinction: true
+  extinction:
+    acts_on: deficit
 surface_water:
   routing: continuous    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes
