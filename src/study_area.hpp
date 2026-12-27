@@ -4,7 +4,9 @@
 // AN OUTLET is outside the study area, just beyond the watershed, and its own ground is a fixed water level for the
 // groundwater and the surface water of the land beside it (Across::OUTLET, ExitKind::OUTLET), like the sea at another
 // level. Where the mask has an outlet, the rest of the outline is closed to surface water as it is to groundwater, and
-// water stands against it until it spills towards an outlet or the coast. model: integrated alone takes outlets.
+// water stands against it until it spills towards an outlet or the coast. Both models take outlets (model: separate
+// since 2026-12-27, on the integrated model's network of the study area); neither takes one with surface_water.routing:
+// off, which routes no surface water to them.
 #pragma once
 
 #include "ArrayPack.hpp"
