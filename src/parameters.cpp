@@ -213,41 +213,41 @@ void validate_config_keys(const YAML::Node& root, const std::string& model, cons
 const std::map<std::string, ModelKey>& model_keys() {
   static const std::map<std::string, ModelKey> keys = {
       {"surface_water.coupling.tolerance_share",
-       {"integrated", "Under model: separate state surface_water.coupling.tolerance, in meters of water."}},
+       {"fully_coupled", "Under model: separate state surface_water.coupling.tolerance, in meters of water."}},
       {"dev.scaled_residual",
-       {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
-      {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
-      {"dev.lake_clocks_from", {"integrated", "Remove it: the separate model has no extended FSM inside the solve."}},
+       {"fully_coupled", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
+      {"dev.lake_owners", {"fully_coupled", "Remove it: the separate model has no lakes inside the solve to share out."}},
+      {"dev.lake_clocks_from", {"fully_coupled", "Remove it: the separate model has no extended FSM inside the solve."}},
       {"surface_water.remove_after_step",
-       {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
-      {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
-      {"surface_water.collection.method", {"separate", "Remove it: the integrated model always uses active_set."}},
+       {"sequentially_coupled", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
+      {"surface_water.infiltration_during_flow", {"sequentially_coupled", "Remove it: it is not built for the integrated model."}},
+      {"surface_water.collection.method", {"sequentially_coupled", "Remove it: the integrated model always uses active_set."}},
       {"surface_water.coupling.tolerance",
-       {"separate", "Under model: integrated state surface_water.coupling.tolerance_share, a share of the accuracy the "
-                    "run asks for, or omit it for the default share."}},
+       {"sequentially_coupled", "Under model: integrated state surface_water.coupling.tolerance_share, a share of the accuracy the "
+                               "run asks for, or omit it for the default share."}},
       {"evaporation.method",
-       {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
-      {"evaporation.extinction.shape", {"separate", "Remove it: the integrated model always uses the straight line."}},
+       {"sequentially_coupled", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
+      {"evaporation.extinction.shape", {"sequentially_coupled", "Remove it: the integrated model always uses the straight line."}},
       {"evaporation.extinction.acts_on",
-       {"separate", "Remove it: in the integrated model the part of evaporation that precipitation does not meet always "
-                    "falls to zero at evaporation.extinction_depth (the July rule)."}},
+       {"sequentially_coupled", "Remove it: in the integrated model the part of evaporation that precipitation does not meet always "
+                               "falls to zero at evaporation.extinction_depth (the July rule)."}},
       {"evaporation.surface_transition.wtd_center",
-       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
+       {"sequentially_coupled", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
       {"evaporation.surface_transition.logistic_width",
-       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
-      {"solver.method", {"separate", "Remove it: the integrated model always uses anderson."}},
-      {"solver.time_integration", {"separate", "Remove it: the integrated model always uses tr-bdf2."}},
+       {"sequentially_coupled", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
+      {"solver.method", {"sequentially_coupled", "Remove it: the integrated model always uses anderson."}},
+      {"solver.time_integration", {"sequentially_coupled", "Remove it: the integrated model always uses tr-bdf2."}},
       {"solver.time_step.grow_if_niter_leq",
-       {"separate", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
-      {"solver.newton.dt0", {"separate", "Remove it: the integrated model does not use the Newton solver."}},
-      {"dev.storage_form", {"separate", "Remove it: the integrated model always uses the volume form."}},
+       {"sequentially_coupled", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
+      {"solver.newton.dt0", {"sequentially_coupled", "Remove it: the integrated model does not use the Newton solver."}},
+      {"dev.storage_form", {"sequentially_coupled", "Remove it: the integrated model always uses the volume form."}},
       {"bvp",
-       {"integrated", "run.type: bvp belongs to model: integrated: its evaporation is the integrated model's, taken "
-                      "where the stored water stands still. Remove the section, or state model: integrated."}},
-      {"bvp.lakes", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.solver", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.tolerance_share", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.max_iterations", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
+       {"fully_coupled", "run.type: bvp belongs to model: integrated: its evaporation is the integrated model's, taken "
+                         "where the stored water stands still. Remove the section, or state model: integrated."}},
+      {"bvp.lakes", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.solver", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.tolerance_share", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
+      {"bvp.max_iterations", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
   };
   return keys;
 }
@@ -332,7 +332,7 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
                                ". Remove the section, or state run.type: bvp.");
     return;
   }
-  if (p.model != "integrated")
+  if (p.model != "fully_coupled")
     throw std::runtime_error("config: run.type: bvp belongs to model: integrated (its evaporation is the integrated model's, "
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
@@ -532,7 +532,18 @@ Parameters::Parameters(const std::string& config_file) {
         "    surface_water.routing: in_solve, or no routing stated  ->  model: integrated, and remove routing\n"
         "    surface_water.routing: continuous | impulse | off      ->  model: separate, and keep routing\n"
         "Each model takes its own settings: config_integrated.yaml and config_separate.yaml list them.");
-  model = require_enum(root["model"].as<std::string>(), "model", {"integrated", "separate"});
+  // The two values were RENAMED by how each model solves (Andy, 2026-12-27). Refused by name: "unknown value"
+  // would not say which new value is the same run.
+  {
+    const std::string m = root["model"].as<std::string>();
+    if (m == "integrated" || m == "separate")
+      throw std::runtime_error(
+          "config: model: " + m + " was RENAMED (2026-12-27), by how each model solves. Translate:\n"
+          "    model: integrated  ->  model: fully_coupled         (lakes and groundwater in one simultaneous solve)\n"
+          "    model: separate    ->  model: sequentially_coupled  (groundwater, then surface water by FillSpillMerge, in turn)\n"
+          "Nothing else in the file changes, and the run is the same.");
+  }
+  model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled"});
   // dev.evaporation_path and dev.lake_path became the integrated model (2026-12-21, 2026-12-24). Refused
   // by name: "unknown key" would not say where the method went.
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
@@ -660,7 +671,7 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["solver"]["time_step"]["mode"]) {
     refuse_auto(n, "solver.time_step.mode");
-    if (model == "integrated" && n.as<std::string>() == "ramp")
+    if (model == "fully_coupled" && n.as<std::string>() == "ramp")
       throw std::runtime_error(
           "config: solver.time_step.mode: ramp belongs to model: separate, and this file says model: integrated. It is the "
           "Newton solver's, which the integrated model does not use. State fixed or adaptive, or omit it (adaptive).");
@@ -756,7 +767,7 @@ Parameters::Parameters(const std::string& config_file) {
   // it; `model` is what makes the difference (resolve_defaults.cpp). The one value it takes is `off`: GROUNDWATER
   // ONLY (2026-12-25), no lakes and no FillSpillMerge, with the same solver and the same evaporation. What reaches
   // the surface then leaves the model, booked as run off to the ocean (shed_unrouted_surface_water, WTM.cpp).
-  if (model == "integrated") {
+  if (model == "fully_coupled") {
     bool lakes = true;
     if (auto n = root["surface_water"]["routing"]) {
       const std::string r = n.as<std::string>();

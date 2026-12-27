@@ -5315,7 +5315,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   //
   // Under model: integrated the line is written for a run without lakes and only for it: `off` is the one value that
   // model takes, and an absent key is a run with lakes.
-  if (params.model == "separate" || !params.fsm_on)
+  if (params.model == "sequentially_coupled" || !params.fsm_on)
     f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) f << "  runoff_ratio: raster\n";
   else if (params.runoff_ratio_uniform >= 0.0) f << "  runoff_ratio: " << params.runoff_ratio_uniform << "\n";

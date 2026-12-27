@@ -350,7 +350,7 @@ struct Parameters {
   bool regions() const { return layout_kind == kRegions; }
   // Does the run hold the mask's land cells as a list, and no others (cell_list.hpp)? Otherwise its cells are the whole
   // raster's. The separate model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
-  bool cells_in_a_list() const { return model == "integrated" && regions(); }
+  bool cells_in_a_list() const { return model == "fully_coupled" && regions(); }
 
   // evaporation.surface_transition (method: implicit_sink only): the soil<->open-water ET sigmoid across the ground
   // surface. Config-owned -- these were reached only through -wtm_evap_taper_wtdc / -wtm_evap_taper_s, which the

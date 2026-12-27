@@ -44,7 +44,7 @@ void resolve_defaults(Parameters& params) {
   // refused at parse, because they are the separate model's to choose (model_keys, parameters.cpp). It
   // evaporates from ground by the LINE, because its cell paths are then exact (evaporation_path.hpp), and it
   // finds evaporation inside the solve, which is the job et_iterated does between coupling passes.
-  if (params.model == "integrated") {
+  if (params.model == "fully_coupled") {
     params.evaporation_path = true;
     params.lake_path        = params.fsm_on != 0;
     params.depth_ramp_line  = true;
@@ -121,10 +121,10 @@ void resolve_defaults(Parameters& params) {
                 "NOTE: surface_water.coupling.iterations defaults to 1 under surface_water.routing: %s "
                 "(%s).\n",
                 !params.fsm_on ? "off" : "impulse",
-                params.model == "integrated" ? "there is no exchange with the surface to iterate"
-                                             : "the coupling is only LAGGED, and so only worth iterating, under `continuous`");
+                params.model == "fully_coupled" ? "there is no exchange with the surface to iterate"
+                                                : "the coupling is only LAGGED, and so only worth iterating, under `continuous`");
   }
-  if (params.model == "integrated" && params.coupling_iterations > 1 && !params.fsm_on)
+  if (params.model == "fully_coupled" && params.coupling_iterations > 1 && !params.fsm_on)
     throw std::runtime_error(
         "config: surface_water.coupling.iterations > 1 has nothing to iterate under surface_water.routing: off: with no "
         "lakes and no FillSpillMerge there is no exchange between the surface and the ground, and extra passes would "
@@ -145,7 +145,7 @@ void resolve_defaults(Parameters& params) {
   // never recorded, so the writer cannot fall back on a second implementation of this policy.
   resolved_config::record("surface_water.collection.method", params.runoff_collector);
   // Under model: integrated only `off` is a value of the key; with the lakes on it is absent.
-  if (params.model == "separate" || !params.fsm_on)
+  if (params.model == "sequentially_coupled" || !params.fsm_on)
     resolved_config::record("surface_water.routing",
                             !params.fsm_on ? "off" : params.fsm_coupling_continuous ? "continuous" : "impulse");
   resolved_config::record("surface_water.coupling.iterations",
