@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixtures for tests/separate_outlet: a study area inside an outline of cells without data, with ONE outlet in the
+"""Fixtures for tests/sequential_outlet: a study area inside an outline of cells without data, with ONE outlet in the
 outline, run by both models.
 
 Every fixture is a small lat-lon grid (EPSG:4326, tests/wtm_testgrid.py): cells of 1/1000 degree from 45 N (about 79 m

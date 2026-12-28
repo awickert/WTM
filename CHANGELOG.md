@@ -1944,7 +1944,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   sill of its depression and lies below the sill, and `FillDepressions` skipped it as if it were a rim cell, leaving it
   dry under a filling pond (with a one-cell pond, its flood would have come back to it without end). It is now skipped
   only where its ground is at the sill, as every sill of the raster's own hierarchy is, so a run without an outlet is
-  unchanged. New suite `tests/separate_outlet`: the ways out, water standing against the closed outline, a pond at
+  unchanged. New suite `tests/sequential_outlet` (named `separate_outlet` until 2026-12-28): the ways out, water standing against the closed outline, a pond at
   an outlet above its land filling level, the outlet holding its starting level in a transient run, the books, where
   each model books outlet water, and the two models held to each other on a valley with no closed depression and on
   one with three. (Compiled on no machine yet and not run: written offline.)

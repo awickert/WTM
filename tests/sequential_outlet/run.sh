@@ -68,14 +68,14 @@
 #                              OCEAN cell (`arp.total_loss_to_ocean += ...`, both branches): the outlet's surface water
 #                              goes unbooked.
 #
-# Usage:  tests/separate_outlet/run.sh [path/to/wtm.x]
+# Usage:  tests/sequential_outlet/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
 [[ -f inputs/sopond_t1_topography.tif ]] || python3 make_inputs.py >/dev/null
-make_work sepoutlet
+make_work seqoutlet
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 YR=31536000
 
@@ -205,5 +205,5 @@ print("PASS: an outlet under model: sequentially_coupled" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?
-[ "$asserts" -eq 0 ] && { echo "SEPARATE OUTLET TESTS PASSED"; exit 0; }
-echo "SEPARATE OUTLET TESTS FAILED"; exit 1
+[ "$asserts" -eq 0 ] && { echo "SEQUENTIAL OUTLET TESTS PASSED"; exit 0; }
+echo "SEQUENTIAL OUTLET TESTS FAILED"; exit 1

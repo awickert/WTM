@@ -1,4 +1,4 @@
-# tests/separate_outlet -- THE CONFIG THIS SUITE RUNS.
+# tests/sequential_outlet -- THE CONFIG THIS SUITE RUNS.
 #
 # A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
 #
