@@ -3,99 +3,100 @@ suite	areas	seconds	model_runs	model
 # measured 2026-12-18, one suite at a time, with the arguments tests/check.sh passes (16-core laptop).
 # The areas are a judgment made from each suite's header; move a suite when the judgment is wrong.
 # model (added 2026-12-24): WHICH MODEL the suite tests, exactly one of four, read from the routing its runs state:
-#   in-solve      its assertions are on runs with model: fully_coupled
-#   old-coupling  at least one run with the FillSpillMerge coupling (model: sequentially_coupled, routing: continuous or impulse)
-#   subsurface    every model run states routing: off (groundwater only); these belong to both models
-#   tools         no model run (unit binary, helpers, lints, config parsing); these belong to both models
+#   fully_coupled         its assertions are on runs with model: fully_coupled
+#   sequentially_coupled  at least one run with the FillSpillMerge coupling (model: sequentially_coupled, routing: continuous or impulse)
+#   subsurface            every model run states routing: off (groundwater only); these belong to both models
+#   tools                 no model run (unit binary, helpers, lints, config parsing); these belong to both models
 # A suite whose arms span two of these is filed where its assertions bite.
-# tests/check.sh --model new = in-solve + subsurface + tools; --model old = old-coupling + subsurface + tools.
-# The in-solve rows from lake_in_solve_evaporation on (2026-12-24) were measured on Agate, one suite at a time, on a shared msismall node.
+# tests/check.sh --model fully_coupled = fully_coupled + subsurface + tools; --model sequentially_coupled =
+# sequentially_coupled + subsurface + tools. (The first two values were in-solve and old-coupling until 2026-12-28.)
+# The fully_coupled rows from lake_in_solve_evaporation on (2026-12-24) were measured on Agate, one suite at a time, on a shared msismall node.
 # saturated_start, solve_stops and trial_cut_step (2026-12-26): their seconds are NOT YET MEASURED (Agate unreachable); 2 is the ghost_cell runs' size, a placeholder.
 boundary_analytic	boundary	4.3	3	subsurface
 boundary_consistency	boundary	17.9	4	subsurface
 ghost_boundary	boundary	17.3	7	subsurface
 ghost_cell	boundary,mpi	2.0	2	subsurface
-budget_closure	budget	23.8	18	old-coupling
+budget_closure	budget	23.8	18	sequentially_coupled
 local_ledger	budget	6.5	8	subsurface
-active_set	collector	4.7	6	old-coupling
+active_set	collector	4.7	6	sequentially_coupled
 direct_to_runoff	collector	4.2	2	subsurface
-route_equality	collector,config	5.9	8	old-coupling
+route_equality	collector,config	5.9	8	sequentially_coupled
 runoff_collector	collector	20.4	10	subsurface
-taper_off	collector,et	3.1	3	old-coupling
-combination_sweep	config,solver	114.1	106	old-coupling
+taper_off	collector,et	3.1	3	sequentially_coupled
+combination_sweep	config,solver	114.1	106	sequentially_coupled
 config_schema	config	16.1	0	tools
-budget_step_ledger	coupling,budget	44.6	63	old-coupling
-coupling_convergence	coupling	14.2	18	old-coupling
-coupling_iteration	coupling	9.5	8	old-coupling
-lake_fill	coupling,fsm,budget	4.0	5	old-coupling
-lake_in_solve	et,fsm,coupling,mpi,timestep,config	25	23	in-solve
-marginal_lake	et,fsm,coupling	8.2	3	old-coupling
-multilake	coupling,fsm	15.4	8	old-coupling
-postfsm_metric	coupling	2.9	2	old-coupling
-serial_recharge	coupling,mpi	9	9	old-coupling
-et_eff	et,mpi	18.3	10	old-coupling
+budget_step_ledger	coupling,budget	44.6	63	sequentially_coupled
+coupling_convergence	coupling	14.2	18	sequentially_coupled
+coupling_iteration	coupling	9.5	8	sequentially_coupled
+lake_fill	coupling,fsm,budget	4.0	5	sequentially_coupled
+lake_in_solve	et,fsm,coupling,mpi,timestep,config	25	23	fully_coupled
+marginal_lake	et,fsm,coupling	8.2	3	sequentially_coupled
+multilake	coupling,fsm	15.4	8	sequentially_coupled
+postfsm_metric	coupling	2.9	2	sequentially_coupled
+serial_recharge	coupling,mpi	9	9	sequentially_coupled
+et_eff	et,mpi	18.3	10	sequentially_coupled
 flicker_evap	et	3.8	2	subsurface
-lake_evap_equals_et	et	3.6	4	old-coupling
-runoff_split	et,budget	3.9	3	old-coupling
-taper	et	13.4	17	old-coupling
-fsm_cascade	fsm	3.0	2	old-coupling
-fsm_conservation	fsm,budget	2.2	2	old-coupling
-fsm_consistency	fsm,mpi	2.6	2	old-coupling
-fsm_exit_path	fsm,coupling	31.0	12	old-coupling
-fsm_fullness	fsm	4.0	3	old-coupling
-golden	golden	22.5	22	old-coupling
-mass_balance	inputs,mpi	1.2	2	old-coupling
-row_geometry	inputs	1.7	1	old-coupling
-transient_fixed_inputs	inputs,budget	2.9	3	old-coupling
-mpi_consistency	mpi	5.8	6	old-coupling
-dt_invariance	solver,timestep,budget	6.1	6	old-coupling
+lake_evap_equals_et	et	3.6	4	sequentially_coupled
+runoff_split	et,budget	3.9	3	sequentially_coupled
+taper	et	13.4	17	sequentially_coupled
+fsm_cascade	fsm	3.0	2	sequentially_coupled
+fsm_conservation	fsm,budget	2.2	2	sequentially_coupled
+fsm_consistency	fsm,mpi	2.6	2	sequentially_coupled
+fsm_exit_path	fsm,coupling	31.0	12	sequentially_coupled
+fsm_fullness	fsm	4.0	3	sequentially_coupled
+golden	golden	22.5	22	sequentially_coupled
+mass_balance	inputs,mpi	1.2	2	sequentially_coupled
+row_geometry	inputs	1.7	1	sequentially_coupled
+transient_fixed_inputs	inputs,budget	2.9	3	sequentially_coupled
+mpi_consistency	mpi	5.8	6	sequentially_coupled
+dt_invariance	solver,timestep,budget	6.1	6	sequentially_coupled
 dt_sensitivity	solver,collector	4.8	4	subsurface
 limit_cycle	solver	4.6	4	subsurface
-newton_solver	solver	10.5	8	old-coupling
+newton_solver	solver	10.5	8	sequentially_coupled
 recharge_consistency	solver	5.0	6	subsurface
 solver_consistency	solver	5.1	5	subsurface
 storage_equivalence	solver	2.5	2	subsurface
 tolerance_independence	solver	10.7	14	subsurface
 variable_porosity	solver	2.2	2	subsurface
 adaptive_water	timestep	3.0	3	subsurface
-estimator_order	timestep	20.7	23	old-coupling
-report_boundary_dt	timestep	2.8	2	old-coupling
+estimator_order	timestep	20.7	23	sequentially_coupled
+report_boundary_dt	timestep	2.8	2	sequentially_coupled
 snapshot_restart	timestep	3.2	3	subsurface
-xrank_adaptive	timestep,mpi	2.4	2	old-coupling
-xrank_growth	timestep,mpi	3.1	4	old-coupling
+xrank_adaptive	timestep,mpi	2.4	2	sequentially_coupled
+xrank_growth	timestep,mpi	3.1	4	sequentially_coupled
 assertion_tools	unit	0.3	0	tools
 lint_norms	unit	0.4	0	tools
 log_schema	unit,config	1.0	1	subsurface
 unit_tests	unit	3.9	0	tools
 verify_wtm_volume	unit	0.6	0	tools
-coupling_tolerance	coupling,config	2.5	4	old-coupling
-restart_continues	coupling,timestep,fsm,mpi	15.4	30	old-coupling
-skim_return	coupling,fsm	3.0	2	old-coupling
-skim_stage	coupling,fsm,timestep	3.0	3	old-coupling
-lake_in_solve_evaporation	et,fsm,coupling,budget,timestep	7.1	8	in-solve
-lake_in_solve_ranks	mpi,coupling,fsm,budget	19.3	9	in-solve
-regions	mpi,coupling,fsm,budget	83	39	in-solve
-lake_in_solve_budget	budget,coupling,timestep,mpi	6.9	7	in-solve
-lake_in_solve_restart	timestep,coupling,mpi	14.3	25	in-solve
-lake_in_solve_settings	config,coupling,et	7.3	19	in-solve
-lake_in_solve_sills	fsm,coupling,mpi	18	4	in-solve
-lake_in_solve_adaptive	timestep,mpi,coupling	21.0	7	in-solve
-lake_in_solve_transient	inputs,budget,mpi,coupling	12.0	6	in-solve
-secant_not_in_solve	coupling,mpi	4.0	3	in-solve
-golden_in_solve	golden	27	29	in-solve
-saturated_start	timestep	2	1	in-solve
-solve_stops	timestep	2	1	in-solve
-trial_cut_step	timestep	2	1	in-solve
-neighbor_crossing	timestep,mpi	5.5	3	in-solve
-config_defaults	config	3.5	7	in-solve
+coupling_tolerance	coupling,config	2.5	4	sequentially_coupled
+restart_continues	coupling,timestep,fsm,mpi	15.4	30	sequentially_coupled
+skim_return	coupling,fsm	3.0	2	sequentially_coupled
+skim_stage	coupling,fsm,timestep	3.0	3	sequentially_coupled
+lake_in_solve_evaporation	et,fsm,coupling,budget,timestep	7.1	8	fully_coupled
+lake_in_solve_ranks	mpi,coupling,fsm,budget	19.3	9	fully_coupled
+regions	mpi,coupling,fsm,budget	83	39	fully_coupled
+lake_in_solve_budget	budget,coupling,timestep,mpi	6.9	7	fully_coupled
+lake_in_solve_restart	timestep,coupling,mpi	14.3	25	fully_coupled
+lake_in_solve_settings	config,coupling,et	7.3	19	fully_coupled
+lake_in_solve_sills	fsm,coupling,mpi	18	4	fully_coupled
+lake_in_solve_adaptive	timestep,mpi,coupling	21.0	7	fully_coupled
+lake_in_solve_transient	inputs,budget,mpi,coupling	12.0	6	fully_coupled
+secant_not_in_solve	coupling,mpi	4.0	3	fully_coupled
+golden_in_solve	golden	27	29	fully_coupled
+saturated_start	timestep	2	1	fully_coupled
+solve_stops	timestep	2	1	fully_coupled
+trial_cut_step	timestep	2	1	fully_coupled
+neighbor_crossing	timestep,mpi	5.5	3	fully_coupled
+config_defaults	config	3.5	7	fully_coupled
 # bvp_analytic and bvp_start (filed 2026-12-26 on branch steady-vs-time; at 68cdbce1 they had no row and check.sh stopped): seconds NOT YET MEASURED, placeholders.
-bvp_analytic	solver,boundary	5	9	in-solve
-bvp_start	solver,coupling	20	5	in-solve
+bvp_analytic	solver,boundary	5	9	fully_coupled
+bvp_start	solver,coupling	20	5	fully_coupled
 # bvp_equals_equilibrium (2026-12-26): measured on Agate, job 11267750, run.sh at the tight level on a shared msismall node (load 30): 41 s, 22 cases each run both ways.
-bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	in-solve
+bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	fully_coupled
 # met_below_extinction (2026-12-26, branch deficit-ramp): seconds NOT YET MEASURED, a placeholder.
-met_below_extinction	et,budget	5	1	in-solve
+met_below_extinction	et,budget	5	1	fully_coupled
 # negative_et (2026-12-27, branch refuse-negative-et): seconds NOT YET MEASURED, a placeholder; two of its three runs stop at the input.
 negative_et	et,config	3	3	subsurface
 # sequential_outlet (2026-12-27, branch separate-outlet; named separate_outlet until 2026-12-28): seconds NOT YET MEASURED (Agate unreachable), a placeholder; six runs on a 11 x 24 grid.
-sequential_outlet	boundary,fsm,coupling,budget	10	6	old-coupling
+sequential_outlet	boundary,fsm,coupling,budget	10	6	sequentially_coupled
