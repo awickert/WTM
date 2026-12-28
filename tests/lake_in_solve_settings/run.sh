@@ -24,6 +24,8 @@
 #               (removed 2026-12-26; refused at either value). As REFUSED. And in a file of EITHER model, each of the
 #               separate model's evaporation keys regrouped on 2026-12-27 (et_iterated, depth_ramp, taper,
 #               tapers.*, et_sigmoid.*), refused by name, with the translation.
+#   OLD NAMES : a file that states the old name of either model (integrated, separate; renamed 2026-12-27) stops the
+#               run, and the message names the new value. (1) the throw; (2) the exit status and the message; (3) yes.
 #   STARTUP   : the base run records `model: integrated`, says that the lake network's leaf of every land cell is the
 #               depression hierarchy's label (0 cells differ) and what damping the scaled residual took.
 #   CONTROLS  : neither base file is refused and neither prints any of the messages above, so a check that passed on
@@ -136,6 +138,20 @@ bad = [kv for kv, (rc, out) in got.items() if rc == 0 or MORE[kv] not in out]
 check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the three retired keys, the old evaporation keys)", not bad,
       f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
 
+# THE OLD NAMES OF THE TWO MODELS (renamed 2026-12-27): each base file with its model line set to the old name stops
+# the run, naming the old value and the new one.
+OLD_NAMES = {"integrated": "fully_coupled", "separate": "sequentially_coupled"}
+said_renamed = {old: f"model: {old} -> model: {new}" for old, new in OLD_NAMES.items()}
+got = {}
+for old, new in OLD_NAMES.items():
+    p = f"{W}/refused/old_name_{old}.yaml"
+    open(p, "w").write(re.sub(r"(?m)^model: \S+", f"model: {old}", open(f"{W}/{new}.yaml").read()))
+    got[old] = run(p)
+bad = [old for old, (rc, out) in got.items()
+       if rc == 0 or f"model: {old} was RENAMED (2026-12-27)" not in out or said_renamed[old] not in out]
+check("OLD NAMES (model: integrated and model: separate refused by name, with the new value)", not bad,
+      f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
+
 b = open(f"{W}/fully_coupled.yaml.out").read()
 m = re.search(r"land cells whose leaf differs from the hierarchy's label array: (\d+)", b)
 damp = re.search(r"dev.scaled_residual: damping 1 / \(1 \+ rho\) from (\S+) to (\S+) over the solves", b)
@@ -145,7 +161,7 @@ check("STARTUP (the network's leaves are the hierarchy's labels; the run says wh
       f"cells whose leaf differs: {m[1] if m else 'NOT PRINTED'}; damping line: {damp[0] if damp else 'NOT PRINTED'}; "
       f"model recorded: {rec[1] if rec else None}")
 
-said = {k: [t for t in ["belongs to model:", *MORE.values()] if t in out] for k, (rc, out) in base.items()}
+said = {k: [t for t in ["belongs to model:", "was RENAMED", *MORE.values()] if t in out] for k, (rc, out) in base.items()}
 check("CONTROLS (neither base file is refused, nor prints any of these messages)",
       all(rc == 0 for rc, _ in base.values()) and not any(said.values()),
       ", ".join(f"{k}: exit {rc}, printed {said[k] or 'none'}" for k, (rc, _) in base.items()))
