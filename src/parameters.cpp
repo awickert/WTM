@@ -539,8 +539,8 @@ Parameters::Parameters(const std::string& config_file) {
     if (m == "integrated" || m == "separate")
       throw std::runtime_error(
           "config: model: " + m + " was RENAMED (2026-12-27), by how each model solves. Translate:\n"
-          "    model: fully_coupled  ->  model: fully_coupled         (lakes and groundwater in one simultaneous solve)\n"
-          "    model: sequentially_coupled    ->  model: sequentially_coupled  (groundwater, then surface water by FillSpillMerge, in turn)\n"
+          "    model: integrated  ->  model: fully_coupled         (lakes and groundwater in one simultaneous solve)\n"
+          "    model: separate    ->  model: sequentially_coupled  (groundwater, then surface water by FillSpillMerge, in turn)\n"
           "Nothing else in the file changes, and the run is the same.");
   }
   model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled"});
