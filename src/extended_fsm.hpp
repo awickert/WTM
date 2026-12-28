@@ -1715,7 +1715,8 @@ inline bool lake_ledger_trace_on() {
 // (GIVELAKE: regime, level, R as partition counts it, what that ground's losing cells lack, its room, the even
 // sheet s = (R - lack) / room) and each cell of that ground (GIVECELL: inflow, lack, give, stored water against its
 // surface, land rate, and the stage's start and end water). Read only, at the end of the stage; on one rank (each rank
-// would write the same path). It changes no number.
+// would write the same path). It changes no number. With WTM_TRACE_GIVE_APPEND also set, every call is APPENDED, so
+// that a stage can be followed through a run: the last call before tau changes is a solve's last evaluation.
 inline const char* lake_give_trace_path() {
   static const char* p = std::getenv("WTM_TRACE_GIVE");
   return p;
@@ -4337,7 +4338,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   if (const char* gp = lake_give_trace_path()) {             // WTM_TRACE_GIVE (lake_give_trace_path): read only
     static long give_call = 0;
     give_call++;
-    if (std::FILE* f = std::fopen(gp, "w")) {
+    if (std::FILE* f = std::fopen(gp, std::getenv("WTM_TRACE_GIVE_APPEND") ? "a" : "w")) {
       std::fprintf(f, "GIVECALL call=%ld tau=%.17g\n", give_call, tau);
       for (int k = 0; k < nn; k++) {
         if (!run[k].active) continue;
