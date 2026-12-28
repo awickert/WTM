@@ -37,8 +37,8 @@ In v2.0.1, Fill-Spill-Merge moved water across the land surface between groundwa
 
 The first line of every configuration file chooses between two models:
 
-* `model: integrated` follows the lakes of that same hierarchy inside the groundwater solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
-* `model: separate` runs Fill-Spill-Merge between groundwater solves, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
+* `model: fully_coupled` solves the lakes of that same hierarchy and the groundwater together, in one simultaneous solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
+* `model: sequentially_coupled` solves the groundwater, then moves the surface water by Fill-Spill-Merge, in turn, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
 
 Each model has its own reference file, [`config_fully_coupled.yaml`](config_fully_coupled.yaml) and [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
 
@@ -144,7 +144,7 @@ tests/check.sh unit
 tests/check.sh <area>
 ```
 
-The suites are also sorted by the model they test. To run those for the integrated model, or those for the separate model, use:
+The suites are also sorted by the model they test. To run those for the fully coupled model, or those for the sequentially coupled model, use:
 ```sh
 tests/check.sh --model new
 tests/check.sh --model old
