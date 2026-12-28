@@ -1849,14 +1849,28 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   models' surface losses compare as columns 10 + 31. `surface_water.routing: off` still refuses a mask with an outlet,
   in either model, by name. A mask without an outlet runs as before: its hierarchy is the raster's, as it was
   (`hierarchy_of_raster`, the cells outside the study area with the sea).
-  FillSpillMerge needed one change for it: where an outlet stands above the land beside it, that land cell is the
-  sill of its depression and lies below the sill, and `FillDepressions` skipped it as if it were a rim cell, leaving it
-  dry under a filling pond (with a one-cell pond, its flood would have come back to it without end). It is now skipped
-  only where its ground is at the sill, as every sill of the raster's own hierarchy is, so a run without an outlet is
-  unchanged. New suite `tests/separate_outlet`: the ways out, water standing against the closed outline, a pond at
-  an outlet above its land filling level, the outlet holding its starting level in a transient run, the books, where
-  each model books outlet water, and the two models held to each other on a valley with no closed depression and on
-  one with three. (Compiled on no machine yet and not run: written offline.)
+  FillSpillMerge needed one change for it, in `FillDepressions`. Where an outlet stands above the land beside it,
+  that land cell is the sill of its depression and lies below the sill. The flood skipped it as a rim cell, and when
+  the depression's cells were used up it fell back to it at its own ground, not at the sill: on a nearly full pond the
+  volume fell back (seen on `tests/separate_outlet`'s outlet pond: 52565.6 m3 counted to 10.591 m against 55229.9 m3
+  of water, then -50030.7 m3 at the sill cell's 10.102 m) and the loop went on until the memory ran out (Agate jobs
+  11425341, 11426249, 11427059). Now each entry of the flood is visited at the level it was queued at, the sill at
+  max(its ground, the sill's level), the sill cell is counted as a cell of the depression when visited below the
+  sill, and the sill is queued again only after a cell has been counted, so the flood ends, or stops with an error
+  that says what it could not place. At every sill of the raster's own hierarchy the two levels are one, and every
+  run without an outlet is unchanged: budget_closure, golden (1 and 4 ranks), fsm_cascade, fsm_fullness,
+  fsm_conservation, fsm_exit_path, multilake and lake_fill against fork-master cbfd6b49, every raster value and every
+  run-log number identical (Agate jobs 11427281, 11427282). A unit case (`src/test_fsm_water_ledger.cpp`) fills such
+  a pond nearly full and over its sill; with the change reverted it ran out of 4 GB in 46 s (job 11427283), and
+  `tests/run_unit_tests.sh` now fails a rank count that does not return in `UNIT_TIMEOUT` (300 s).
+  New suite `tests/separate_outlet` (19 s, job 11427879): the ways out, water standing against the closed outline, a
+  pond at an outlet above its land filling level, the outlet holding its starting level in a transient run, the
+  books, where each model books outlet water, and the two models held to each other: on a valley with no closed
+  depression they agree to 8.74e-11 m of stored water. On the valley with three depressions they do NOT agree, and the
+  suite carries it as a measured expected failure: 5.371e-03 m at a bowl's sill cell, which the integrated model holds
+  at its ground and the separate one 7.46e-03 m below it, and the full outlet pond 7.7e-06 m below the outlet's level
+  in the separate model, with 1.19 m3/yr of groundwater coming in through the outlet. Whether the sill difference
+  appears without an outlet is not measured.
 
 - **Unmet ET, reported beside the evaporation: run log column 32, `total_et_not_applied_in_local_water_deficit`** (2026-12-26, branch unmet-et;
   Andy: "yes record it"; the column named by Andy on 2026-12-27). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
