@@ -98,5 +98,5 @@ bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	fully_coupled
 met_below_extinction	et,budget	5	1	fully_coupled
 # negative_et (2026-12-27, branch refuse-negative-et): seconds NOT YET MEASURED, a placeholder; two of its three runs stop at the input.
 negative_et	et,config	3	3	subsurface
-# sequential_outlet (2026-12-27, branch separate-outlet; named separate_outlet until 2026-12-28): seconds NOT YET MEASURED (Agate unreachable), a placeholder; six runs on a 11 x 24 grid.
-sequential_outlet	boundary,fsm,coupling,budget	10	6	sequentially_coupled
+# sequential_outlet (2026-12-27, branch separate-outlet; named separate_outlet until 2026-12-28): measured on Agate, job 11427879, one suite alone on msismall: 19 s, six runs on a 11 x 24 grid.
+sequential_outlet	boundary,fsm,coupling,budget	19	6	sequentially_coupled

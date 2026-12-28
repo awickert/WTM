@@ -30,9 +30,13 @@
 #include "ArrayPack.hpp"
 #include "raster_arrays.hpp"
 #include "fill_spill_merge.hpp"
-#include "network_of_cells.hpp"   // wtm::hierarchy_of_raster
+#include "network_of_cells.hpp"   // wtm::hierarchy_of_raster, wtm::write_hierarchy_to_raster
+#include "network_of_study_area.hpp"   // wtm::network_of_map: the study area with an outlet
 #include "parameters.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace rd = richdem;
@@ -315,4 +319,69 @@ TEST_CASE("FSM ledger, infiltration on: a full lake's overflow into the lake tha
       CHECK(f.sum_runoff() == doctest::Approx(0.0));
       CHECK(f.arp.wtd(4, 2) > 0.0);  // the two lakes have merged over the sill
     }
+}
+
+// AN EXIT WHOSE LEVEL STANDS ABOVE THE LAND BESIDE IT (2026-12-27; tests/separate_outlet, sep_pond, hung on Agate jobs
+// 11425341 and 11426249). model: sequentially_coupled with an outlet runs FillSpillMerge on the study area's network
+// (network_of_study_area.hpp). Here one row of land, x = 1 to 4, between an outlet at x = 0 (ground 2.5 m, its level)
+// and cells without data all round. The land beside the outlet (x = 1, 1.0 m) and x = 2 (2.0 m) lie below the outlet's
+// level: a depression whose sill is the exit, and whose sill cell is x = 1 itself, below the sill (dephier/sill.hpp,
+// SillAtExit). It holds (2.5 - 1) + (2.5 - 2) = 2 m x AREA.
+// (1) The quantity the code touches: FillDepressions' flood of that depression, which must count x = 1 and reach the
+//     sill's level. (2) The quantity read: the water table of x = 1 and x = 2, and total_loss_to_ocean. (3) The same.
+// NEARLY FULL is the case that hung: the depression's cells are used up below the water's level, so the flood must go
+// on to the sill. Before the fix, the fallback that does so pushed x = 1 again at its own ground, which added nothing,
+// and the loop never ended: run tests/run_unit_tests.sh, whose timeout reports such a hang as a failure.
+TEST_CASE("FSM ledger: a pond below an exit that stands above the land beside it fills level, and spills through it") {
+  constexpr int    w = 6, h = 3;
+  constexpr double area = 1.0e6;
+  const float      ground[w] = {2.5f, 1.0f, 2.0f, 3.0f, 4.0f, 0.0f};   // row 1; x = 0 the outlet's ground
+  const auto cover = [&](const std::size_t c) {
+    const int x = static_cast<int>(c % w), y = static_cast<int>(c / w);
+    if (y != 1 || x == w - 1) return wtm::OUTSIDE;
+    return x == 0 ? wtm::OUTLET_COVER : wtm::LAND;
+  };
+  for (const double supplied : {1.999, 2.0 - 1.0e-9, 2.5}) {   // nearly full twice, and over the sill
+    CAPTURE(supplied);
+    ArrayPack p;
+    p.frame.columns       = w;
+    p.frame.rows          = h;
+    p.topo                = rd::Array2D<float>(w, h, 0.0f);
+    p.porosity            = rd::Array2D<float>(w, h, 0.25f);
+    p.wtd                 = rd::Array2D<double>(w, h, 0.0);
+    p.runoff              = rd::Array2D<double>(w, h, 0.0);
+    p.infiltration_array  = rd::Array2D<double>(w, h, 0.0);
+    p.vert_ksat           = rd::Array2D<float>(w, h, 0.0f);
+    p.slope               = rd::Array2D<float>(w, h, 0.01f);
+    p.label               = rd::Array2D<dh::dh_label_t>(w, h, dh::NO_DEP);
+    p.final_label         = rd::Array2D<dh::dh_label_t>(w, h, dh::NO_DEP);
+    p.flowdirs            = rd::Array2D<rd::flowdir_t>(w, h, rd::NO_FLOW);
+    p.cell_area           = std::vector<double>(h, area);
+    p.cellsize_e_w_metres = std::vector<double>(h, 1000.0);
+    wtm::RasterArrays arp{p};
+    for (int x = 0; x < w; x++) arp.topo(x, 1) = ground[x];
+    Parameters params;
+    params.infiltration_on     = false;
+    params.cellsize_n_s_metres = 1000.0;
+
+    wtm::NetworkHierarchy hy = wtm::hierarchy_of_network(
+        wtm::network_of_map(w, h, arp.topo.data(), p.cell_area, cover, wtm::Across::CATCHMENT_BOUNDARY));
+    wtm::write_hierarchy_to_raster(hy, arp.topo, arp.label, arp.final_label, arp.flowdirs);
+    wtm::DepressionHierarchy deps = std::move(hy.deps);
+    // GUARD: the fixture is the case it is for: x = 1 is the depression's sill cell, below its sill at 2.5 m.
+    const auto& dep = deps.at(arp.label(1, 1));
+    REQUIRE(dep.out_cell == static_cast<decltype(dep.out_cell)>(arp.topo.xyToI(1, 1)));
+    REQUIRE(dep.out_elev == doctest::Approx(2.5));
+    REQUIRE(arp.label(2, 1) == arp.label(1, 1));
+
+    arp.runoff(3, 1) = supplied;   // on the slope above the pond: it runs into it
+    dh::FillSpillMerge(params, deps, arp);
+
+    const double held  = std::min(supplied, 2.0);
+    const double level = (held + 1.0 + 2.0) / 2.0;   // two cells of equal area: (V + sum of grounds) / 2
+    CHECK(arp.wtd(1, 1) == doctest::Approx(level - 1.0).epsilon(1e-9));
+    CHECK(arp.wtd(2, 1) == doctest::Approx(level - 2.0).epsilon(1e-9));
+    CHECK(arp.wtd(3, 1) <= 0.0);
+    CHECK(arp.total_loss_to_ocean == doctest::Approx((supplied - held) * area).epsilon(1e-9));
+  }
 }

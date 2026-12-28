@@ -309,7 +309,12 @@ SHPY
     python3 - "$WORK/$1.yaml" <<'DFPY'
 import sys
 p = sys.argv[1]; lines = open(p).read().splitlines(True)
-drop = [l for l in lines if l.startswith(("  method:", "    acts_on:", "  remove_after_step:"))]
+# Each line is dropped only in its own section: solver.method has the same indent as evaporation.method.
+want = {"evaporation": ("  method:", "    acts_on:"), "surface_water": ("  remove_after_step:",)}
+drop, section = [], None
+for l in lines:
+    if l[:1] not in (" ", "#", "\n", ""): section = l.split(":")[0]
+    if l.startswith(want.get(section, ())): drop.append(l)
 assert len(drop) == 3, drop
 out = ["# OPTIONAL: evaporation.method -- resolved automatically when not declared; the default is the\n",
        "# subject of this arm. Expect: iterated\n",
