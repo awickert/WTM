@@ -2456,7 +2456,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
 
 TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part ends where one call over the step puts it") {
   // WHERE THE SPLIT FAULT ACTED (2026-12-24; found by tests/lake_in_solve_evaporation). In the
-  // integrated model a step is two calls of the extended FSM: stage 1 through gamma dt, and stage 2 through
+  // fully coupled model a step is two calls of the extended FSM: stage 1 through gamma dt, and stage 2 through
   // (1 - gamma) dt from where stage 1 left each cell, with each cell's inflow to it made of what stage 2 carries
   // over from stage 1 (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one call through the
   // whole step is the exact line (the extended FSM is exact between events, and the events are its own), and so is the

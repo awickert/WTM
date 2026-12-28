@@ -2,7 +2,7 @@
 """Surface-transition taper tests (the SURFACE_SINK_DESIGN sec 14d experiment sequence).
 
 These exercise the smooth surface-water transition -- the sub-surface sink (-wtm_surface_sink,
-taper 1) plus the demand-identity evaporation taper (evaporation.tapers.surface_transition) -- on the matrix-free
+taper 1) plus the demand-identity evaporation taper (evaporation.method: implicit_sink) -- on the matrix-free
 Anderson solver (forced with solver.method: anderson; the default is now Picard). This validates the tapers on
 the matrix-free path specifically (the Picard-path tapers are exercised by the golden suite). It is
 the path whose hard wtd=0 switch used to make FillSpillMerge lake formation flip with the MPI rank
@@ -117,7 +117,7 @@ def write_fixture(d, owe, topo):
 # snes_stol has moved into the CONFIG (see _cfg): a test config must state every setting its run
 # resolves to (#79), and a tolerance on the command line makes the config say one thing while the run
 # uses another. -wtm_evap_taper stays a flag for now -- it has no config key yet (task #30).
-TAPER_FLAGS = []   # both tapers are config keys now (evaporation.tapers); nothing left on the CLI
+TAPER_FLAGS = []   # both tapers are config keys now (evaporation.method, .extinction.acts_on); nothing left on the CLI
 
 
 def _run(wtm, d, tag, n):
@@ -245,11 +245,11 @@ def _arid_fixture(d, ksat=1e-9):
 #   tol: 0              run the full 60-cycle count -- the clamp depth is read at the end.
 
 
-def _arid_run(wtm, d, tag, flags, taper3, dext):
-    """taper3 and dext are REQUIRED, with no default: they are the two keys the three arms differ
+def _arid_run(wtm, d, tag, flags, acts_on, dext):
+    """acts_on and dext are REQUIRED, with no default: they are the two keys the three arms differ
     in, so a default here would let an arm silently become a copy of another one (#24)."""
     cfg = os.path.join(_out(d), f"{tag}.yaml")   # named for the stem, beside its _prov dir
-    _write_cfg(cfg, CFG_ARID, INPUTS=d, WORK=_out(d), STEM=tag, TAPER3=taper3, DEXT=dext)
+    _write_cfg(cfg, CFG_ARID, INPUTS=d, WORK=_out(d), STEM=tag, ACTS_ON=acts_on, DEXT=dext)
     subprocess.run([wtm, cfg] + flags, cwd=d, env={**os.environ, "OMP_NUM_THREADS": "1"},
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     out = _out(d)
@@ -265,12 +265,12 @@ def _arid_run(wtm, d, tag, flags, taper3, dext):
 # that a depth matches the depth that was configured, so expressing it as a volume would compare the
 # measurement against a parameter in different units, which is the error, not the fix.
 def study_c(wtm):
-    """Taper 3 (evaporation.tapers.depth_extinction) clamps the arid drawdown. This is the
+    """Taper 3 (evaporation.extinction.acts_on: deficit under implicit_sink) clamps the arid drawdown. This is the
     regression that BITES: without taper 3, taper 2 alone has NO equilibrium in an arid cell (E_eff >
     precip) and the table runs away; with it, drawdown halts at ~ -d_ext. The taper-2-alone run below IS
     the pre-taper-3 behavior -- the test asserts it runs away while the extinction runs clamp, so it
     fails if taper 3 stops clamping. Also checks the clamp depth scales with d_ext."""
-    print("Study C -- arid extinction-depth clamp (ET=0.5 > precip=0.2; tapers.depth_extinction)")
+    print("Study C -- arid extinction-depth clamp (ET=0.5 > precip=0.2; extinction.acts_on)")
     # Nothing on the command line: both tapers and the tolerance are config keys, and each arm's
     # config states what it used. snes_stol 1e-8 (not the builder's 1e-10) is this study's own choice
     # for the full 60-cycle clamp run; the shim takes the LAST value for a key, so cfg_extra overrides.
@@ -279,12 +279,13 @@ def study_c(wtm):
     fails = 0
     with tempfile.TemporaryDirectory(prefix="taperC_") as d:
         _arid_fixture(d)
-        # Both tapers are CONFIG keys now (evaporation.tapers). taper 3 is default-on, so "taper 2
+        # Both tapers are CONFIG keys now (evaporation.method, .extinction.acts_on). taper 3 (acts_on: deficit)
+        # is implicit_sink's default, so "taper 2
         # alone" must explicitly disable it -- stated in the config rather than passed as a flag, so
         # each arm's config says which tapers its run used.
-        w2 = float(_arid_run(wtm, d, "C2", E, taper3="false", dext=8)[c])
-        w8 = float(_arid_run(wtm, d, "C8", E, taper3="true", dext=8)[c])
-        w4 = float(_arid_run(wtm, d, "C4", E, taper3="true", dext=4)[c])
+        w2 = float(_arid_run(wtm, d, "C2", E, acts_on="none", dext=8)[c])
+        w8 = float(_arid_run(wtm, d, "C8", E, acts_on="deficit", dext=8)[c])
+        w4 = float(_arid_run(wtm, d, "C4", E, acts_on="deficit", dext=4)[c])
         runaway = w2 < -50.0                                          # no equilibrium without taper 3
         ok8 = -8.0 <= w8 <= -6.5                                      # clamped just inside d_ext = 8
         ok4 = -4.0 <= w4 <= -3.0                                      # clamped just inside d_ext = 4

@@ -29,7 +29,7 @@
 # TOKENS substituted by run.sh: /home/awickert/models/WTM/tests/golden/inputs, /tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/trans17, dt, transient, saturated, 8yr, continuous,
 # 0, transient_test, ta, tb, true, false, 4.
 
-model: separate
+model: sequentially_coupled
 run:
   type: transient   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:
@@ -103,14 +103,10 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: true   # PER-ET-MODEL (#137): false on the legacy cases, true on default_*
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
-    logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
-  extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
-  tapers:
-    surface_transition: false   # PER-ET-MODEL: true on the legacy cases (the default they were captured under), false on default_*. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
-    depth_extinction: true   # as above -- shipped taper configuration
+  method: iterated   # the iterated ET model (#137), as golden's default_* cases (now continuous_eti_*)
+  extinction_depth: 8   # shipped extinction depth: examined and owned, not idly defaulted.
+  extinction:
+    acts_on: all
 io:
   source: '/home/awickert/models/WTM/tests/golden/inputs'
   region: 'transient_test'   # PER-CASE: each case names its fixture

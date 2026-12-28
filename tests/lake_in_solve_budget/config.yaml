@@ -6,14 +6,14 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: the water budget of the lakes followed INSIDE the groundwater solve
-# (model: integrated), read at every step and at every report, and what leaves for the ocean over the
+# (model: fully_coupled), read at every step and at every report, and what leaves for the ocean over the
 # surface: two bowls that fill, merge and spill over a sill to the ocean. See run.sh and make_inputs.py.
 # Most settings are tests/lake_in_solve's, so the suites run the same method.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@, @RATIO@. Adaptive arms are made
 # from this file by run.sh, as tests/lake_in_solve makes its own.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

@@ -13,7 +13,7 @@
 #   (left out ON PURPOSE, as in tests/golden_in_solve: a config that STATES mode: adaptive must also state dt_min,
 #   and then it is no longer the default run.)
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium   # default
   initial_water_table: saturated   # THE SUBJECT: every cell at the surface at the start

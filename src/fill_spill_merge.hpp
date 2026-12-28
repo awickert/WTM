@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <queue>
 #include <stdexcept>
 #include <string>
@@ -136,6 +137,7 @@ double DetermineWaterLevel(
     const double water_vol,
     const int cx,
     const int cy,
+    const double cell_elevation,
     const double current_volume,
     const double current_area,
     const double area_times_elevation_total);
@@ -1518,11 +1520,24 @@ static void FillDepressions(
   double area_times_elevation_total = 0;  // used to compute water level
   double current_volume             = 0;  // volume in the depression based on the cells visited so far
   double current_area               = 0;  // total area of the cells visited so far
+  // THE SILL IS VISITED AT ITS LEVEL (2026-12-27). Each entry of the queue carries the elevation it is visited at: a
+  // cell's own ground, or, for the sill the queue falls back to once the depression's cells are used up (below),
+  // out_elev. The two are one number at every sill of the raster's own hierarchy, where the sill cell is the higher of
+  // two touching cells (dephier/sill.hpp, SillCrossed). They part at an EXIT whose level stands above the ground of
+  // the land cell beside it (SillAtExit: that cell is the sill, at the exit's level): the cell is visited at its ground
+  // as a cell of the depression, and the sill at out_elev, so that the volume up to the sill is counted. Until
+  // 2026-12-27 the fallback pushed the sill cell at its own ground: SEEN on tests/sequential_outlet's sep_pond (Agate job
+  // 11427059), the pond's 24 cells were counted up to 10.591 m, 52565.6 m3 against 55229.9 m3 of water, the queue
+  // emptied, the sill cell came back at its ground, 10.102 m, and the volume fell by 102596 m3 to -50030.7; from then
+  // on each return added nothing (dz = 0), was counted again, and the loop went on until the memory ran out (jobs
+  // 11425341, 11426249). Counted to the sill, 10.6037 m, the pond holds 55230.2 m3, and the water fits.
+  // cells_affected.size() when the fallback below last pushed the sill; none yet
+  std::size_t counted_at_last_sill = std::numeric_limits<std::size_t>::max();
 
   while (!flood_q.empty()) {
     const auto c = flood_q.top();
     flood_q.pop();
-    current_elevation = static_cast<double>(arp.topo(c.x, c.y));
+    current_elevation = static_cast<double>(c.z);   // the level it is visited at: its ground, or the sill's
 
     // We keep track of the current volume of the depression by noting the elevation
     // of the cell we are currently examining, that of the previous cell, and the
@@ -1590,14 +1605,15 @@ static void FillDepressions(
           water_vol,
           c.x,
           c.y,
+          current_elevation,
           current_volume,
           current_area,
           area_times_elevation_total);
 
       // Water level must be higher than (or equal to) the previous cell we looked at, but lower than (or equal to) the
-      // current cell
+      // level the current entry is visited at (its ground, or the sill's)
       assert(cells_affected.size() == 0 || fp_le(arp.topo(cells_affected.back()), water_level));
-      assert(fp_ge(arp.topo(c.x, c.y), water_level));
+      assert(fp_ge(current_elevation, water_level));
 
       BackfillDepression(water_level, arp.topo, arp.wtd, cells_affected);
 
@@ -1609,7 +1625,13 @@ static void FillDepressions(
 
     // The outlet cell never impacts the amount of water the depression can hold
     // and its water table is adjusted in the if-clause above, if appropriate.
-    if (static_cast<int32_t>(arp.topo.xyToI(c.x, c.y)) != out_cell) {
+    // BUT AT AN EXIT (2026-12-27): where a depression leaves over an exit (an outlet of the mask, src/study_area.hpp)
+    // that stands above the ground of the land cell beside it, that cell is the sill and lies below it: it is a cell
+    // of the depression, holds water, and the depression's volume counts it (CalculateNetworkVolumes,
+    // CalculateWtdVol). So the sill cell is skipped only where it is visited AT the sill, which is where every sill
+    // between two cells and to an ocean cell stands (SillCrossed: the higher of the two cells), and those are as
+    // before; visited at its own ground below the sill, it is counted.
+    if (static_cast<int32_t>(arp.topo.xyToI(c.x, c.y)) != out_cell || current_elevation < out_elev) {
       // Add this cell to those affected so that its volume is available for
       // filling.
       cells_affected.emplace_back(arp.topo.xyToI(c.x, c.y));
@@ -1666,23 +1688,33 @@ static void FillDepressions(
     // since it doesn't affect depression volume it's safe to visit it twice.
     // NOTE: if our logic is wrong somewhere adding the cell like this could
     // result in an infinite loop.
+    // It is added AT THE SILL'S LEVEL, max(its ground, out_elev), which is its ground at every sill but an exit's
+    // standing above it (above, THE SILL IS VISITED AT ITS LEVEL). And it is added again only if a cell was counted
+    // since it was last added: with none, its visit adds nothing to the volume (dz = 0), and the loop would go round
+    // for ever, as it did until 2026-12-27, holding the run until the memory ran out. Every call that ended then ends
+    // the same way now; one that did not, stops below and says so.
     if (flood_q.empty()) {
+      if (cells_affected.size() == counted_at_last_sill)
+        break;
+      counted_at_last_sill = cells_affected.size();
       int x, y;
       arp.topo.iToxy(out_cell, x, y);
-      flood_q.emplace(x, y, arp.topo(out_cell));
+      flood_q.emplace(x, y, std::max(arp.topo(out_cell), static_cast<float>(out_elev)));
       visited.emplace(out_cell);
     }
 
-    previous_elevation = static_cast<double>(arp.topo(c.x, c.y));
+    previous_elevation = current_elevation;
   }
 
   // Since we're in this function we are supposed to be guaranteed to be able to
   // fill our depression, since we only enter this function once that is true.
   // Therefore, if we've reached this point, something has gone horribly wrong
   // somewhere. :-(
-
-  assert(!flood_q.empty());
-  throw std::runtime_error("PQ loop exited without filling a depression!");
+  // (The assert that stood here, that the queue is not empty, could only fail: the loop above ends with it empty.)
+  throw std::runtime_error("FillDepressions: the flood reached the sill (cell " + std::to_string(out_cell) + ", level " +
+                           std::to_string(out_elev) + " m) without room for the water (" + std::to_string(water_vol) +
+                           " m3 to place, " + std::to_string(current_volume) + " m3 below the sill over " +
+                           std::to_string(cells_affected.size()) + " cells)");
 }
 
 /// Once a set of cells sufficient to hold the water in a depression has been
@@ -1733,13 +1765,14 @@ void BackfillDepression(
 ///@return The elevation of the water level
 template <class elev_t, class wtd_t>
 double DetermineWaterLevel(
-    const Array2D<elev_t>& topo,
+    const Array2D<elev_t>& /*topo*/,   // the visit's elevation is cell_elevation (2026-12-27)
     const Array2D<float>& porosity,
     const std::vector<double>& cell_area,
     Array2D<wtd_t>& wtd,
     double water_vol,
     const int cx,
     const int cy,
+    const double cell_elevation,   // the level the current entry is visited at: its ground, or the sill's (FillDepressions)
     const double current_volume,
     const double current_area,
     const double area_times_elevation_total) {
@@ -1760,12 +1793,12 @@ double DetermineWaterLevel(
 
     wtd(cx, cy) += fill_amount / cell_area[cy] / porosity(cx, cy);
 
-    water_level = topo(cx, cy);
+    water_level = cell_elevation;
 
   } else if (current_volume == water_vol) {
     // The volume of water is exactly equal to the above ground volume
     // so we set the water level equal to this cell's elevation
-    water_level = topo(cx, cy);
+    water_level = cell_elevation;
   } else {  // The water volume is less than this cell's elevation,
     // so we calculate what the water level should be.
     // Volume of water = sum(current_area*(water_level -

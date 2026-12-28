@@ -1,9 +1,9 @@
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   initial_water_table: '/home/awickert/models/WTM/examples/island_equilibrium/_work_corsica/anderson_fixed_dt31536000_eq_n1_000002000_20000yr.tif'
   equilibrium_stop:
-    tol: 0        # config_separate.yaml's shipped default, in metres of WATER
+    tol: 0        # config_sequentially_coupled.yaml's shipped default, in metres of WATER
     metric: frac
     frac: 0.001       # stop once fewer than this fraction of cells still move
 
@@ -33,14 +33,13 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: false   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
-  et_sigmoid:
+  method: implicit_sink   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
+  surface_transition:
     wtd_center: 0.05
     logistic_width: 0.1
   extinction_depth: 8
-  tapers:
-    surface_transition: true
-    depth_extinction: true
+  extinction:
+    acts_on: deficit
 surface_water:
   routing: off    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes

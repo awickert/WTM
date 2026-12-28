@@ -3,7 +3,7 @@
 // THE ET ACCESSIBILITY RAMP A(wtd), in ONE place.
 //
 // A(wtd) is 1 at and above the land surface, falls as a C2 quintic smootherstep, and reaches exactly 0
-// at the extinction depth wtd = -d_ext. It expresses the physical statement in config_separate.yaml's own words:
+// at the extinction depth wtd = -d_ext. It expresses the physical statement in config_sequentially_coupled.yaml's own words:
 // "roots and capillarity cannot reach the table there, so an arid cell stops drawing down instead of
 // running away."
 //
@@ -22,10 +22,10 @@
 // ET_eff can respond to a moving table and is why its feedback is the gentlest of the coupling's
 // state-dependent terms.
 
-// TWO SHAPES SINCE 2026-12-21 (evaporation.depth_ramp), and still ONE place. The paragraphs above
+// TWO SHAPES SINCE 2026-12-21 (evaporation.extinction.shape), and still ONE place. The paragraphs above
 // describe the CURVE, the only shape until then. The LINE, the default since, is straight in STORED WATER from 0 at the
 // extinction depth to 1 at the surface: with it a cell's stored water below ground obeys a linear
-// equation, which the lake method (model: integrated) solves exactly, with no time steps
+// equation, which the lake method (model: fully_coupled) solves exactly, with no time steps
 // (wtm::LineRamp in evaporation_path.hpp, which is this same line: a unit case holds the two
 // together). The line keeps what the paragraph on smoothness asks for: it spans the whole
 // extinction depth, so a cell that over-draws finds less evaporation and not none. It gives up the
@@ -39,11 +39,11 @@
 namespace wtm {
 
 enum class DepthRamp { curve, line };
-// Set once at startup from evaporation.depth_ramp (WTM.cpp), before anything evaporates.
+// Set once at startup from evaporation.extinction.shape (WTM.cpp), before anything evaporates.
 inline DepthRamp g_depth_ramp = DepthRamp::curve;
 
 // THE CURVE. A(wtd): 1 at/above the surface, 0 at or below -d_ext, C2 quintic in between. d_ext > 0.
-// Called by name only by the legacy surface_transition taper, which is built on its smoothness and
+// Called by name only by the legacy method: implicit_sink, which is built on its smoothness and
 // which the line is refused with (parameters.cpp); everything else calls depthRamp below.
 inline double etAccessRampCurve(const double wtd, const double d_ext) {
   if (wtd >= 0.0) return 1.0;      // at/above the surface: fully accessible

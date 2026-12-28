@@ -5,7 +5,7 @@
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
 #   (left out as in tests/bvp_start: a config that STATES mode: adaptive must also state dt_min)
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   initial_water_table: saturated   # every arm starts at the ground
@@ -47,7 +47,7 @@ solver:
     ksat_soilbottom: 0   # default
     storativity_surface: 0.01   # default
   time_step:
-    dt: 5184000   # 60 days with grow 2: the recommended equilibrium path (config_integrated.yaml, solver.time_step)
+    dt: 5184000   # 60 days with grow 2: the recommended equilibrium path (config_fully_coupled.yaml, solver.time_step)
     error_tol: 0.5   # default on an equilibrium run
     grow: 2
     shrink: 0.25   # default

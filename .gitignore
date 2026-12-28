@@ -62,7 +62,7 @@ __pycache__/
 
 # Model run outputs. Any run whose config sets output.directory writes results/<run>/ beside the
 # config; tests/config_schema makes them routinely because it runs the two REFERENCE files
-# (config_integrated.yaml, config_separate.yaml) unmodified, which is the point of that arm: validating
+# (config_fully_coupled.yaml, config_sequentially_coupled.yaml) unmodified, which is the point of that arm: validating
 # the configs as shipped.
 #
 # SCOPED ON PURPOSE, not a blanket `results/`. benchmark/adaptive_dt/results/ holds TRACKED csv

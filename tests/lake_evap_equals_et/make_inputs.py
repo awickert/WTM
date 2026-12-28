@@ -12,7 +12,7 @@ initial water table -- is byte-for-byte the same, written from the same arrays.
 
 WHY THE PAIR EXISTS. WTM does not model soil ET and open-water (lake) evaporation as
 separate processes with a switch between them; it BLENDS them as a logistic in water-table
-depth (`evaporation.et_sigmoid`), so a cell evaporates at the ET rate when deep, at the
+depth (`evaporation.surface_transition`), so a cell evaporates at the ET rate when deep, at the
 open-water rate when ponded, and somewhere between across the transition:
 
     E_eff(wtd) = ET + (owe - ET) * sigma((wtd - wtd_center) / logistic_width)

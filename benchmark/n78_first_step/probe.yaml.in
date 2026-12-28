@@ -50,9 +50,10 @@ solver:
 dev: {storage_form: volume, under_relaxation: 1}
 parallel: {threads_per_rank: 1}
 evaporation:
-  et_sigmoid: {wtd_center: 0.05, logistic_width: 0.1}
+  method: implicit_sink   # (written as tapers.surface_transition: true, before the default became et_iterated, #137)
+  surface_transition: {wtd_center: 0.05, logistic_width: 0.1}
   extinction_depth: 8
-  tapers: {surface_transition: true, depth_extinction: true}
+  extinction: {acts_on: deficit}
 io:
   source: '@INPUTS@'
   region: 'varphi'

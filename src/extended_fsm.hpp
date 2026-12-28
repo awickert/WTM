@@ -1,7 +1,7 @@
 #ifndef WTM_EXTENDED_FSM_HPP
 #define WTM_EXTENDED_FSM_HPP
 
-// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: integrated; built 2026-12-20;
+// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: fully_coupled; built 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md).
 //
 // src/extended_fsm_one_lake.hpp follows ONE depression. A landscape's lakes are not independent: a lake that
@@ -1666,6 +1666,17 @@ inline bool lake_split_trace_on() {
 inline bool lake_ledger_trace_on() {
   static const bool on = std::getenv("WTM_TRACE_EFSM_LEDGER") != nullptr;
   return on;
+}
+
+// AN INSTRUMENT, NOT A BEHAVIOR (2026-12-27, branch svspill-diagnose): with WTM_TRACE_GIVE=<path> set, every call
+// OVERWRITES <path> (so the file holds the last call's state) with each active lake's give to the ground at its level
+// (GIVELAKE: regime, level, R as partition counts it, what that ground's losing cells lack, its room, the even
+// sheet s = (R - lack) / room) and each cell of that ground (GIVECELL: inflow, lack, give, stored water against its
+// surface, land rate, and the stage's start and end water). Read only, at the end of the stage; on one rank (each rank
+// would write the same path). It changes no number.
+inline const char* lake_give_trace_path() {
+  static const char* p = std::getenv("WTM_TRACE_GIVE");
+  return p;
 }
 
 // HOW THE EXTENDED FSM RUNS A UNIT (2026-12-26, branch efsm-clocks; the clocks themselves from the branch lake-clocks,
@@ -4264,6 +4275,42 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // WHAT THE CELLS A LAKE REACHED EVAPORATED AND SHED IS LEFT TO THE FINISH (2026-12-26; LakeEndPending): the end keeps
   // each standing lake's times under water and its share of what it sent to the ocean, and lake_end_finish adds them
   // to the cells, when the answer is read.
+  if (const char* gp = lake_give_trace_path()) {             // WTM_TRACE_GIVE (lake_give_trace_path): read only
+    static long give_call = 0;
+    give_call++;
+    if (std::FILE* f = std::fopen(gp, "w")) {
+      std::fprintf(f, "GIVECALL call=%ld tau=%.17g\n", give_call, tau);
+      for (int k = 0; k < nn; k++) {
+        if (!run[k].active) continue;
+        const Run& r = run[k];
+        if (r.ng == 0 || r.mg + 1 >= r.ng) continue;          // (no ground above the water)
+        double R = shed.made() ? lake_without_ground(k) : NaN, lack = 0.0, gas = 0.0, room = 0.0;
+        group(k, r.mg, [&](const std::size_t c) {
+          const LakeCellState* cs = cells.made(c);
+          lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
+          if (cs && LakeEvenSheet::has_room(cs->S, cs->surf)) room += net.area[c];
+          else if (cs && inflow[c] >= net.land[c]) gas += net.area[c] * (inflow[c] - net.land[c]);
+        });
+        const double Rg = R + gas;
+        std::fprintf(f, "GIVELAKE k=%d regime=%d mg=%zu gs=%zu ng=%zu ground_z=%.17g sill=%.17g level=%.17g W=%.17g cap=%.17g "
+                     "R_wo_ground=%.17g gas=%.17g R=%.17g lack=%.17g room_area=%.17g s=%.17g giving=%.17g R_at=%.17g in=%.17g to_ocean=%.17g\n",
+                     k, static_cast<int>(r.regime), r.mg, r.gs, r.ng, zg(k, r.mg), net.nodes[k].sill,
+                     r.mg > 0 ? level_at(k, std::max(0.0, std::min(r.W, cap_of(k))), r.mg) : NaN, r.W, cap_of(k), R, gas, Rg, lack, room,
+                     room > 0.0 ? (Rg - lack) / room : NaN, r.giving, r.R_at, r.in, r.to_ocean);
+        group(k, r.mg, [&](const std::size_t c) {
+          const LakeCellState* cs = cells.made(c);
+          const LandRate       lr = land_rate(net.land[c], net.precip[c]);
+          const double end_S = !cs ? NaN : cs->held ? cs->S : lake_cell_dry_answer(cs->plan_S, cs->E, cs->plan_E, cs->U, cs->plan_U).stored_end;
+          std::fprintf(f, "GIVECELL k=%d c=%zu z=%.17g area=%.17g made=%d inflow=%.17g lack=%.17g give=%.17g S=%.17g surf=%.17g "
+                       "S_minus_surf=%.17g pin=%d held=%d wet=%d land=%.17g precip=%.17g met=%.17g deficit=%.17g stored0=%.17g stored_end=%.17g\n",
+                       k, c, net.z[c], net.area[c], cs ? 1 : 0, inflow[c], lake_cell_lacks(net, c, inflow[c]), cs ? cs->give : NaN,
+                       cs ? cs->S : NaN, cs ? cs->surf : NaN, cs ? cs->S - cs->surf : NaN, cs ? cs->pin : -1, cs ? cs->held : -1,
+                       cs ? cs->wet : -1, net.land[c], net.precip[c], lr.met, lr.deficit, stored0[c], end_S);
+        });
+      }
+      std::fclose(f);
+    }
+  }
   LakeEndPending& end = sp.end;                            // (begun with the call)
   long wet_in_prefix = 0, dry_in_prefix = 0;
   for (int k = 0; k < nn; k++) {

@@ -3,7 +3,7 @@
 # Every setting the run resolves to is stated. TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@ (the
 # fixture), @LAKES@ (bvp.lakes) and @SOLVER@ (bvp.solver).
 
-model: integrated
+model: fully_coupled
 run:
   type: bvp
   initial_water_table: saturated   # every arm starts with the table at the ground

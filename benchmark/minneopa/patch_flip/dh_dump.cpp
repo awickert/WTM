@@ -9,7 +9,7 @@
 //            has 2)
 //   outlet   <topography.tif> <outlet row> <outlet column> <outdir>: every cell with ground, one OUTLET, the border a
 //            COAST, as watershed_of_outlet.x lists them
-//   map      <topography.tif> <mask.tif> <border> <outdir>: the full raster, as the integrated model on rectangles makes
+//   map      <topography.tif> <mask.tif> <border> <outdir>: the full raster, as the fully coupled model on rectangles makes
 //            it (wtm::network_of_map; the ground as src/irf.cpp reads it, the ocean at 0 m); <border> is the map's own
 //            edge, boundaries.land: catchment_boundary, or anything else for no exit there
 //

@@ -7,7 +7,7 @@
 # TOKENS substituted by run.sh:
 #   @INPUTS@ @WORK@ @STEM@   paths
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -69,15 +69,11 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: true   # as et_eff's e1; the evaporation rasters are ZERO, so no ET is booked
-  et_sigmoid:
-    wtd_center: 0.05   # the shipped ET sigmoid; inert with taper 2 off
-    logistic_width: 0.1   # as above
+  method: iterated   # as et_eff's e1; the evaporation rasters are ZERO, so no ET is booked
   extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
-  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
-  tapers:
-    surface_transition: false   # off wherever et_iterated is on (the two are refused together)
-    depth_extinction: true   # as et_eff's e1
+  extinction:
+    shape: line   # the shipped shape of the extinction taper (straight in stored water); this suite does not vary it
+    acts_on: all
 io:
   source: '@INPUTS@'
   region: 'rowgeom'

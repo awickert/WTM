@@ -7,14 +7,16 @@
 #   check.sh --changed [base]   areas chosen from the files changed against <base> (default HEAD)
 #   check.sh required           the suites tests/required.sh runs (cross-configuration checks)
 #   check.sh all                every suite
-#   check.sh --model new        every suite for the new model: lakes in the solve (in-solve), the
-#                               groundwater-only suites (subsurface) and the ones that run no model (tools)
-#   check.sh --model old        every suite for the old behavior: old-coupling + subsurface + tools
+#   check.sh --model fully_coupled         every suite for model: fully_coupled: its own suites, the
+#                                          groundwater-only suites (subsurface) and the ones that run no model (tools)
+#   check.sh --model sequentially_coupled  every suite for model: sequentially_coupled: its own + subsurface + tools
 #   options:  --list   show what would run and its measured time; run nothing
 #             -j N     run N suites at once (default 4; 1 = one at a time)
-#             --model M   keep only the suites that test model M: new, old, or one name from the
-#                         table's model column. With areas it narrows them (check.sh --model new
-#                         coupling fsm); alone it means `all` for that model. The unit level always runs.
+#             --model M   keep only the suites that test model M: fully_coupled or sequentially_coupled
+#                         (each with subsurface and tools), or subsurface or tools alone. With areas it
+#                         narrows them (check.sh --model fully_coupled coupling fsm); alone it means `all`
+#                         for that model. The unit level always runs. (--model new | old and the column
+#                         values in-solve | old-coupling were renamed 2026-12-28 and are refused by name.)
 #
 # WHY IT EXISTS (2026-12-18). Every change was being checked against the whole required set, four to
 # five minutes each time, several times per change. Most of that time tested things the change could
@@ -25,8 +27,8 @@
 # that is not in the table makes this script stop, so a new suite cannot be left out without anyone
 # noticing.
 #
-# TWO MODELS (2026-12-24), chosen by the first line of every config. model: integrated follows the lakes
-# inside the groundwater solve. model: separate is the FillSpillMerge coupling (routing: continuous,
+# TWO MODELS (2026-12-24), chosen by the first line of every config. model: fully_coupled follows the lakes
+# inside the groundwater solve. model: sequentially_coupled is the FillSpillMerge coupling (routing: continuous,
 # impulse, off), and its suites stay. The table's last column says which of the two a suite tests, so a
 # change to one model need not run the other's suites. Without --model every command means what it
 # meant before: `all` is every suite of both.
@@ -74,13 +76,13 @@ in_area()   { rows | awk -F'\t' -v a="$1" '{ n = split($2, t, ","); for (i = 1; 
 secs_of()   { rows | awk -F'\t' -v s="$1" '$1 == s { print $3 }'; }
 model_of()  { rows | awk -F'\t' -v s="$1" '$1 == s { print $5 }'; }
 in_model()  { rows | awk -F'\t' -v m="$1" '$5 == m { print $1 }'; }
-# The four values of the table's model column, and the two selections built from them. subsurface and
+# The four values of the table's model column, and the two selections named for the models. subsurface and
 # tools belong to both models: the groundwater solve and the helpers are the same code under either.
-MODELS="in-solve old-coupling subsurface tools"
-models_for() { # $1 = new | old | one of $MODELS  ->  the model values it keeps ("" = not a model)
+MODELS="fully_coupled sequentially_coupled subsurface tools"
+models_for() { # $1 = fully_coupled | sequentially_coupled | subsurface | tools  ->  the model values it keeps ("" = not a model)
     case "$1" in
-        new) echo "in-solve subsurface tools" ;;
-        old) echo "old-coupling subsurface tools" ;;
+        fully_coupled)        echo "fully_coupled subsurface tools" ;;
+        sequentially_coupled) echo "sequentially_coupled subsurface tools" ;;
         *)   case " $MODELS " in *" $1 "*) echo "$1" ;; *) echo "" ;; esac ;;
     esac
 }
@@ -95,7 +97,7 @@ while read -r s; do
     set -- $(cmd_for "$s"); [ -e "$1" ] || { echo "ERROR: tests/$TABLE names '$s' but $1 does not exist" >&2; missing=1; }
 done < <(rows | cut -f1)
 # ... and every row must say which model the suite tests, in one of the four words. A suite with no
-# model would be left out of BOTH --model new and --model old without a word, so it stops here.
+# model would be left out of BOTH --model fully_coupled and --model sequentially_coupled without a word, so it stops here.
 while IFS='|' read -r s m; do
     echo "ERROR: suite '$s' has no model in tests/$TABLE (column 5 is '$m') -- give it one of: $MODELS" >&2; missing=1
 done < <(rows | awk -F'\t' -v ms="$MODELS" 'BEGIN { n = split(ms, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 } !($5 in ok) { print $1 "|" $5 }')
@@ -103,8 +105,13 @@ done < <(rows | awk -F'\t' -v ms="$MODELS" 'BEGIN { n = split(ms, a, " "); for (
 
 KEEP=""
 if [ -n "$MODEL" ]; then
+    # The old names (renamed 2026-12-28, as the models were on 2026-12-27) are refused BY NAME, with the new one.
+    case "$MODEL" in
+        new|in-solve)     echo "ERROR: --model $MODEL was RENAMED (2026-12-28): use --model fully_coupled" >&2; exit 2 ;;
+        old|old-coupling) echo "ERROR: --model $MODEL was RENAMED (2026-12-28): use --model sequentially_coupled" >&2; exit 2 ;;
+    esac
     KEEP=$(models_for "$MODEL")
-    [ -n "$KEEP" ] || { echo "ERROR: no model '$MODEL'. Models: new old $MODELS" >&2; exit 2; }
+    [ -n "$KEEP" ] || { echo "ERROR: no model '$MODEL'. Models: $MODELS" >&2; exit 2; }
     [ ${#ARGS[@]} -eq 0 ] && ARGS=(all)     # --model alone: every suite of that model
 fi
 
@@ -118,14 +125,15 @@ if [ ${#ARGS[@]} -eq 0 ]; then
     printf "  %-10s %2d suites  %6.0f s\n" all "$(rows | wc -l)" "$(rows | cut -f3 | paste -sd+ | bc)"
     echo "models (which model a suite tests; each suite has exactly one):"
     for m in $MODELS; do
-        printf "  %-13s %2d suites  %6.0f s\n" "$m" "$(in_model "$m" | wc -l)" "$(for s in $(in_model "$m"); do secs_of "$s"; done | paste -sd+ | bc)"
+        printf "  %-21s %2d suites  %6.0f s\n" "$m" "$(in_model "$m" | wc -l)" "$(for s in $(in_model "$m"); do secs_of "$s"; done | paste -sd+ | bc)"
     done
-    for sel in new old; do
+    for sel in fully_coupled sequentially_coupled; do
         ss=$(for m in $(models_for "$sel"); do in_model "$m"; done)
-        printf "  --model %-5s %2d suites  %6.0f s   = %s\n" "$sel" "$(echo "$ss" | wc -l)" "$(for s in $ss; do secs_of "$s"; done | paste -sd+ | bc)" "$(models_for "$sel" | sed 's/ / + /g')"
+        printf "  --model %-21s %2d suites  %6.0f s   = %s\n" "$sel" "$(echo "$ss" | wc -l)" "$(for s in $ss; do secs_of "$s"; done | paste -sd+ | bc)" "$(models_for "$sel" | sed 's/ / + /g')"
     done
     echo "run:  tests/check.sh <area>...   |   tests/check.sh --changed   |   tests/check.sh --list <area>"
-    echo "      tests/check.sh --model new   |   tests/check.sh --model old   |   tests/check.sh --model new <area>..."
+    echo "      tests/check.sh --model fully_coupled   |   tests/check.sh --model sequentially_coupled"
+    echo "      tests/check.sh --model fully_coupled <area>..."
     exit 0
 fi
 
@@ -192,7 +200,7 @@ fi
 
 total=$(for s in "${SUITES[@]}"; do secs_of "$s"; done | paste -sd+ | bc)
 if [ $LIST -eq 1 ]; then
-    for s in "${SUITES[@]}"; do printf "  %-24s %6.1f s   %-13s %s\n" "$s" "$(secs_of "$s")" "$(model_of "$s")" "$(rows | awk -F'\t' -v s="$s" '$1 == s { print $2 }')"; done
+    for s in "${SUITES[@]}"; do printf "  %-24s %6.1f s   %-21s %s\n" "$s" "$(secs_of "$s")" "$(model_of "$s")" "$(rows | awk -F'\t' -v s="$s" '$1 == s { print $2 }')"; done
     printf "%d suites, %.0f s one at a time\n" "${#SUITES[@]}" "$total"
     exit 0
 fi

@@ -28,7 +28,7 @@ def own(path):
                 return l[len(want):].split("#")[0].strip().strip("'\"")
         return None
     stop_off = val("tol", 2) == "0"                    # run.equilibrium_stop.tol
-    # surface_water.routing (#89). A `model: separate` config states it; only an integrated one has none, and
+    # surface_water.routing (#89). A `model: sequentially_coupled` config states it; only a fully coupled one has none, and
     # there the lakes are in the solve, so the lakes and evaporation are in play too. Treating absent as `off` wrote "with routing: off the taper is what removes surface water" into
     # an FSM-ON config (caught on fsm_consistency): a provenance comment that was simply false, which
     # is the exact failure this whole task exists to prevent.
@@ -46,11 +46,14 @@ def own(path):
                                   " part of what is measured") if routed else None,
       "logistic_width: 0.1":     "as above -- shipped ET sigmoid shape" if routed else None,
       "extinction_depth: 8":     "shipped extinction depth" if routed else None,
-      "surface_transition: true":("both tapers SHIPPED-ON; the result is obtained under the default"
-                                  " taper configuration") if routed else
-                                 ("SHIPPED-ON. With routing: off the taper is what removes surface"
-                                  " water at all (evap_mode is gone, #88), so it is load-bearing here"),
-      "depth_extinction: true":  "as above -- shipped taper configuration",
+      # evaporation.method: implicit_sink and its extinction.acts_on (the old tapers.surface_transition: true and
+      # tapers.depth_extinction: true, 2026-12-27). The legacy method, not the shipped one since 2026-12-10.
+      "method: implicit_sink":        ("the legacy method, the default until 2026-12-10, with its default"
+                                  " extinction: the result is obtained under it") if routed else
+                                 ("the legacy method, the default until 2026-12-10. With routing: off the"
+                                  " taper is what removes surface water at all (evap_mode is gone, #88),"
+                                  " so it is load-bearing here"),
+      "acts_on: deficit":        "implicit_sink's default",
     }
     out, owned, left = [], 0, []
     for l in lines:

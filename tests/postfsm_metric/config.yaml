@@ -27,7 +27,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -66,7 +66,7 @@ surface_water:
   infiltration_during_flow: true   # THE OTHER HALF, and THE SUBJECT. run.sh overrides this one key to
                                    # false for the distributed reference arm.
   runoff_ratio: 0.3
-  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
+  runoff_ratio_of: precipitation   # required with a ratio: under evaporation.method: implicit_sink the split has always been r P (surplus is refused there)
   collection:
     method: active_set   # the shipped enforcement; stated because the run resolves it
 boundaries:
@@ -114,16 +114,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # the legacy method, the default until 2026-12-10, with its default extinction: the result is obtained under it
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # both tapers SHIPPED-ON; the result is obtained under the default taper configuration
-    depth_extinction: true   # as above -- shipped taper configuration
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: 'fsm_test'

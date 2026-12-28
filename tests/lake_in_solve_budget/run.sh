@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, adaptive-dt, conservation, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# THE WATER BUDGET OF THE LAKES IN THE SOLVE, step by step and report by report: with model: integrated,
+# THE WATER BUDGET OF THE LAKES IN THE SOLVE, step by step and report by report: with model: fully_coupled,
 # does every step's ledger close, does every report's budget close, is the input booked once whatever the
 # steps, and does the water the solve sends to the ocean over the surface arrive in the ocean's column?
 #
-# WHY THIS SUITE EXISTS. Under the integrated model the budget has terms the old coupling did not: what the solve takes
+# WHY THIS SUITE EXISTS. Under the fully coupled model the budget has terms the old coupling did not: what the solve takes
 # to the ocean over the surface (ArrayPack::total_shed_to_ocean: a full lake's overflow over its last sill,
 # and what ground in no depression sheds; booked where it is decided, transient_groundwater.cpp, and summed
 # into total_loss_to_ocean, irf.cpp; none of these fixtures has a catchment boundary, whose water has a counter of
 # its own, total_shed_over_boundary), evaporation as the sum of the extended FSM's two stage parts, and the runoff
 # share taken out of precipitation alone. tests/lake_in_solve read only the last cumulative row;
-# tests/budget_closure and tests/budget_step_ledger run no arm of the integrated model.
+# tests/budget_closure and tests/budget_step_ledger run no arm of the fully coupled model.
 #
 # Fixtures. make_inputs.py: the two bowls of tests/lake_in_solve_evaporation with an outlet at 59.2 m, the
 # ground holding its own water, so the ocean's share can be worked out from the inputs. And tests/lake_in_solve's

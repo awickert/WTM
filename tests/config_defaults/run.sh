@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ASSUMES: surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# CONFIG DEFAULTS: are config_integrated.yaml and config_separate.yaml, the annotated configurations every user
-# copies, still what the model does when a key is left out? And is the separate model's table of
+# CONFIG DEFAULTS: are config_fully_coupled.yaml and config_sequentially_coupled.yaml, the annotated configurations every user
+# copies, still what the model does when a key is left out? And is the sequentially coupled model's table of
 # solver-dependent defaults still what the model resolves?
 #
 # WHY THIS SUITE EXISTS. Each file writes a value beside every key and calls the values the defaults
@@ -17,7 +17,7 @@
 #             resolves key by key to what a config stating only those keys resolves to; the one difference
 #             allowed is ALLOWED's. (1) the settings each run used; (2) the full_config.yaml each run writes
 #             from them, at the decision sites (src/resolve_defaults.cpp records the resolved ones); (3) yes.
-#   TABLE   : every cell of config_separate.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
+#   TABLE   : every cell of config_sequentially_coupled.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
 #             the required keys and that column's solver.method resolves to. (1), (2) and (3) as SHIPPED. The
 #             routing is a required key: `continuous`, and `impulse` for picard, whose default collector
 #             cannot take `continuous`.
@@ -30,7 +30,7 @@
 #
 # OWN: the keys a run must state, or that name its files, set the same in every run here: model, run.type,
 # run.initial_water_table, time.total, time.report_interval, io.*, output.outfile_prefix, output.run_log,
-# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt, and under separate
+# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt, and under the sequentially coupled model
 # surface_water.routing.
 # ALLOWED: solver.time_step.dt_min. Each file writes `mode: adaptive`, and a config that writes it must
 # state the floor (src/parameters.cpp); a config that leaves `mode` out resolves to adaptive with no floor.
@@ -40,7 +40,7 @@
 # left out it is '1e-8'`, and TABLE on a table of three rows, with no row for the routing.
 #
 # Usage:  tests/config_defaults/run.sh [path/to/wtm.x]
-#         CONFIG_INTEGRATED=<file> and CONFIG_SEPARATE=<file> hold other files to the same checks.
+#         CONFIG_FULLY_COUPLED=<file> and CONFIG_SEQUENTIALLY_COUPLED=<file> hold other files to the same checks.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
@@ -54,10 +54,10 @@ echo "=== the reference files' values and defaults table against what the model 
 
 # Every run goes in $WORK/runs, not $WORK: their configs leave keys out on purpose, which is the subject, so
 # the suite-wide check that a config states everything its run resolved to (tests/lib.sh) must not read them.
-CONFIG_INTEGRATED="$(readlink -f "${CONFIG_INTEGRATED:-../../config_integrated.yaml}")"
-CONFIG_SEPARATE="$(readlink -f "${CONFIG_SEPARATE:-../../config_separate.yaml}")"
-echo "integrated: $CONFIG_INTEGRATED"; echo "separate:   $CONFIG_SEPARATE"
-WORK="$WORK" FIX="$FIX" WTM="$WTM" CONFIG_INTEGRATED="$CONFIG_INTEGRATED" CONFIG_SEPARATE="$CONFIG_SEPARATE" python3 - <<'PY'
+CONFIG_FULLY_COUPLED="$(readlink -f "${CONFIG_FULLY_COUPLED:-../../config_fully_coupled.yaml}")"
+CONFIG_SEQUENTIALLY_COUPLED="$(readlink -f "${CONFIG_SEQUENTIALLY_COUPLED:-../../config_sequentially_coupled.yaml}")"
+echo "fully_coupled:        $CONFIG_FULLY_COUPLED"; echo "sequentially_coupled: $CONFIG_SEQUENTIALLY_COUPLED"
+WORK="$WORK" FIX="$FIX" WTM="$WTM" CONFIG_FULLY_COUPLED="$CONFIG_FULLY_COUPLED" CONFIG_SEQUENTIALLY_COUPLED="$CONFIG_SEQUENTIALLY_COUPLED" python3 - <<'PY'
 import os, re, subprocess, sys
 import yaml
 sys.path.insert(0, "..")
@@ -65,7 +65,7 @@ from config_identity import flatten, same, _settings_only
 
 W, FIX, WTM = os.environ["WORK"], os.environ["FIX"], os.environ["WTM"]
 R = os.path.join(W, "runs"); os.makedirs(R, exist_ok=True)
-TEXT = {m: open(os.environ["CONFIG_" + m.upper()]).read() for m in ("integrated", "separate")}
+TEXT = {m: open(os.environ["CONFIG_" + m.upper()]).read() for m in ("fully_coupled", "sequentially_coupled")}
 ok = True
 def check(name, cond, detail):
     global ok
@@ -89,7 +89,7 @@ def own(c, stem, model, routing="continuous"):
                  ("transmissivity.fdepth.b", 150), ("transmissivity.fdepth.fmin", 2),
                  ("solver.time_step.dt", 31536000)]:
         setk(c, k, v)
-    if model == "separate": setk(c, "surface_water.routing", routing)
+    if model == "sequentially_coupled": setk(c, "surface_water.routing", routing)
     return c
 OWN = ("model", "surface_water.routing", "run.type", "run.initial_water_table", "time.total", "time.report_interval", "io.", "output.outfile_prefix",
        "output.run_log", "output.directory", "output.if_exists", "transmissivity.fdepth.", "solver.time_step.dt")
@@ -150,9 +150,9 @@ def table_cells(rows):
     """[(key, method, cell)] for every cell."""
     return [(r[0], m, r[j]) for r in rows for j, m in ((1, "anderson"), (2, "picard"), (3, "newton"))]
 
-runs = {"anderson": res_min.get("separate")}
+runs = {"anderson": res_min.get("sequentially_coupled")}
 for m, routing in (("picard", "impulse"), ("newton", "continuous")):
-    c = own({}, m, "separate", routing); setk(c, "solver.method", m)
+    c = own({}, m, "sequentially_coupled", routing); setk(c, "solver.method", m)
     runs[m] = run(m, c)[1]
 
 def judge(cells):
@@ -167,7 +167,7 @@ def judge(cells):
             bad.append(f"{key} under {m}: the table says {word}, the model resolves {res[key]!r}")
     return bad
 
-rows = parse_table(TEXT["separate"])
+rows = parse_table(TEXT["sequentially_coupled"])
 cells = table_cells(rows)
 bad = judge(cells)
 # At least the three rows the table has: a row dropped is a default no longer documented.
@@ -180,7 +180,7 @@ check("TABLE (each cell of the solver-dependent defaults table is what that solv
 # bound, whatever run.equilibrium_stop.tol is; until 2026-12-26 it tracked that tol, 0.001 m by default) and
 # 0.1 m on a transient one (src/CreateSNES.cpp, InitialiseSNES). (1) user_context.dt_tol as resolved; (2) the
 # controller's start-up line ("adaptive dt (tol=...") and full_config.yaml's error_tol, both written from
-# that one value; (3) yes. The equilibrium run is minimal_integrated above (equilibrium, stop on at its
+# that one value; (3) yes. The equilibrium run is minimal_fully_coupled above (equilibrium, stop on at its
 # default tol, mode adaptive by default).
 def resolved_tol(stem):
     out = open(os.path.join(R, stem + ".out")).read()
@@ -188,9 +188,9 @@ def resolved_tol(stem):
     fc = os.path.join(R, stem + "_prov", "full_config.yaml")
     fv = flatten(yaml.safe_load(open(fc))).get("solver.time_step.error_tol") if os.path.exists(fc) else None
     return (float(m.group(1)) if m else None), (float(fv) if fv is not None else None)
-c = own({}, "transient_integrated", "integrated"); setk(c, "run.type", "transient")
-run("transient_integrated", c)
-for stem, want in (("minimal_integrated", 0.5), ("transient_integrated", 0.1)):
+c = own({}, "transient_fully_coupled", "fully_coupled"); setk(c, "run.type", "transient")
+run("transient_fully_coupled", c)
+for stem, want in (("minimal_fully_coupled", 0.5), ("transient_fully_coupled", 0.1)):
     line, fc = resolved_tol(stem)
     check(f"ERROR_TOL ({stem.split('_')[0]} run, solver.time_step.error_tol left out, resolves to {want} m)",
           line == want and fc == want, f"start-up line says {line}, full_config.yaml says {fc}")

@@ -1,4 +1,4 @@
-// MODEL: SEPARATE'S HIERARCHY OF A RASTER, WRITTEN OUT WHOLE, in dh_dump.x's form (2026-12-26), so that WTM's own raster
+// MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER, WRITTEN OUT WHOLE, in dh_dump.x's form (2026-12-26), so that WTM's own raster
 // hierarchy (src/dephier.hpp until 2026-12-26) and the vendored one (wtm::hierarchy_of_raster, src/network_of_cells.hpp)
 // can be held against each other on the same raster. The same file builds against either: which one is chosen by what
 // the tree holds. Outside the model: nothing in src/ is changed.

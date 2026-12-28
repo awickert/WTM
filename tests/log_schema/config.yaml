@@ -16,7 +16,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@ (ghost_cell's fixture, borrowed), @WORK@, @STEM@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -97,16 +97,16 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # both tapers as SHIPPED. This suite does not vary them
+                     # (tests/taper and tests/flicker_evap are where they are the subject)
+  surface_transition:
     wtd_center: 0.05   # the shipped ET sigmoid. fsm off and runoff_ratio 0 here, and no evaporation
     logistic_width: 0.1   # value is asserted -- these shape the run without shaping the claim
   extinction_depth: 8   # shipped extinction depth; see above
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # both tapers as SHIPPED. This suite does not vary them
-    depth_extinction: true   # (tests/taper and tests/flicker_evap are where they are the subject)
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # implicit_sink's default; see the note on method
 io:
   source: '@INPUTS@'
   region: 'ghost_cell_test'

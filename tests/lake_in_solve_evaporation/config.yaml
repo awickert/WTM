@@ -6,13 +6,13 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: lakes whose level is set by evaporation, followed INSIDE the groundwater
-# solve (model: integrated): two bowls in a closed rim that fill, spill and merge (region rise) or fall
+# solve (model: fully_coupled): two bowls in a closed rim that fill, spill and merge (region rise) or fall
 # and split (region fall), each coming to rest where evaporation takes what reaches it. See run.sh and
 # make_inputs.py. Most settings are tests/lake_in_solve's, so the two suites run the same method.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @REGION@, @WORK@, @STEM@, @DT@, @REPORT@, @START@.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

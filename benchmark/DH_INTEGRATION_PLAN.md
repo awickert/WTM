@@ -13,7 +13,7 @@ How each gap below was closed:
 
 | # | Gap | Closed by |
 |---|-----|-----------|
-| 1 | Builder signature | the network entry point. `model: integrated` builds the network of its cells (`src/network_of_study_area.hpp`); `model: separate` builds the network of its raster with each row's area (`wtm::hierarchy_of_raster`, `src/network_of_cells.hpp`), which writes `label`, `final_label` and `flowdirs` back for FillSpillMerge |
+| 1 | Builder signature | the network entry point. `model: fully_coupled` builds the network of its cells (`src/network_of_study_area.hpp`); `model: sequentially_coupled` builds the network of its raster with each row's area (`wtm::hierarchy_of_raster`, `src/network_of_cells.hpp`), which writes `label`, `final_label` and `flowdirs` back for FillSpillMerge |
 | 2 | Label type | WTM took the repository's: `dh_label_t` is `uint32_t`, `NO_VALUE` 4294967295. Every place that held a label in an `int` or compared one with -1 was typed or changed (FillSpillMerge's labels and cells, OverflowInto's "no depression it came from") |
 | 3 | Volumes | area-weighted in the repository's `CalculateNetworkVolumes`, for every network; the raster gets them as a network |
 | 4 | `final_label` | `NetworkHierarchy::final_label` |

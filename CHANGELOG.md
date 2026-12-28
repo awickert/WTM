@@ -7,18 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one solve**
-(`model: integrated`), and **configuration is now
-nested YAML, with one set of settings for each of the two models**. Entries below that were written before
-2026-12-24 say `routing: in_solve` for what is now `model: integrated`, and `config.yaml` for what is now
-`config_integrated.yaml` and `config_separate.yaml`. (This paragraph said until 2026-12-21 that the surface-transition tapers were the
-default evaporation model. They have been off by default since 2026-12-10; see "Changed".)
+Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one simultaneous solve**
+(`model: fully_coupled`), and **configuration is now
+nested YAML, with one set of settings for each of the two models**. The two models were named `integrated` and
+`separate` until 2026-12-27 (see "Changed"); the entries below use the new names, `fully_coupled` and
+`sequentially_coupled`, except where they quote. Entries written before 2026-12-24 say `routing: in_solve` for what is
+now `model: fully_coupled`, and `config.yaml` for the two reference files. (This paragraph said until 2026-12-21 that
+the surface-transition tapers were the default evaporation model. They have been off by default since 2026-12-10; see
+"Changed".)
 
 **The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
 followed inside the groundwater solve, through each stage of a step, event by event, and each
 cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
 moved surface water between solves, is not used by this model; its coupling remains
-as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
+as `model: sequentially_coupled`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
 built for Anderson with TR-BDF2 and the active set, and offers no other solver. With
@@ -26,13 +28,13 @@ built for Anderson with TR-BDF2 and the active set, and offers no other solver. 
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
 not yet run.)
 
-**The serial FillSpillMerge is out of the integrated coupling** (2026-12-25; `dev.fill_spill_merge: false`, now the
+**The serial FillSpillMerge is out of the fully coupled model's coupling** (2026-12-25; `dev.fill_spill_merge: false`, now the
 default). The paragraph above said FillSpillMerge is not used by this model; until 2026-12-25 that was not true of the
 code: the coupling still ran it twice a pass on rank 0 (the step's water, then the leveling of the table of record),
 handed no water, re-leveling lakes the solve had already leveled. On Minneopa at 30 m it cost about 20 s a run at every
 rank count and made 463 coupling passes against 123. Without it the same equilibrium is reached to 1.3e-04 m, in about
 40 % less wall time at 16 ranks (`benchmark/minneopa/results.txt`, sections 84, 86 and 88). How it outlived the plan is
-in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the integrated model altogether, with
+in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the fully coupled model altogether, with
 `dev.fill_spill_merge`, and a supplied starting table is taken up by the extended FSM itself (see "Removed").
 
 **A step rejection for cells that cross their neighbors is now a setting, off** (`solver.time_step.crossing_rule`,
@@ -50,9 +52,9 @@ rectangular cells in a list, so that ocean and land outside the study area need 
 exit, to the coast or over a catchment boundary, and the result says which. (Added 2026-12-25; compiled, and not
 yet run.)
 
-**The integrated model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
+**The fully coupled model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
 full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Between solves its surface water is moved by
-`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the separate model's alone.
+`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the sequentially coupled model's alone.
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
@@ -67,7 +69,7 @@ first, and that depended on the size of the box the ground was cut with. Cells o
 order (`flood_order.hpp`): exits, then cells the flood has reached, those reached from the higher ground first (as the
 old queue did, and as Andy confirmed), then ocean cells, then pits it has not reached, by cell number among what is
 still equal; so no depression is without depth, and land at sea level beside the sea drains to it (confirmed too).
-`model: separate` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
+`model: sequentially_coupled` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
 share one flood and one rule. Depression labels are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as
 UInt32). What changed in answers, all at exact ties:
 - The Minneopa Creek DEM watershed found by `watershed_of_outlet.x` on the twelve boxes of the patch-flip census is the
@@ -90,17 +92,17 @@ UInt32). What changed in answers, all at exact ties:
   regenerated with their fixed-step truths, which moved with them (by up to 6.8 and 6.9 m); the largest distance from
   truth went from 0.919 to 0.821 m and from 1.030e-03 to 6.583e-04 m, and Andy accepted the new truths.
 
-**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
-model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
+**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (fully
+coupled model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
 amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
-that flows to the ocean. The separate model still books all of it as loss to the ocean, and so does the integrated one
+that flows to the ocean. The sequentially coupled model still books all of it as loss to the ocean, and so does the fully coupled one
 with `surface_water.routing: off`, which has no lakes and no directions of flow: column 31 is 0 there. (Added
 2026-12-25; compiled, and not yet run.)
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`
 / `transmissivity` / `evaporation` / `surface_water` / `solver` / `parallel` / `dev` – see the
-annotated `config_integrated.yaml` and `config_separate.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
+annotated `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
 `grid` block is deprecated). Solver and numerics choices are now config keys. Seventeen
 settings that were previously reachable only through a `-wtm_*` flag are now config-owned and the
 flags are **removed**; the flags that remain still override the config when passed. The
@@ -109,10 +111,10 @@ configs built through `tests/emit_config.sh`).
 
 ### Removed
 
-- **The halfway FillSpillMerge, from the integrated model** (2026-12-26; Andy: "the halfway version has no place here
+- **The halfway FillSpillMerge, from the fully coupled model** (2026-12-26; Andy: "the halfway version has no place here
   because it was never meant to be anything"). `src/fsm_on_cells.hpp` (stage 0 of `benchmark/EXTENDED_FSM_DESIGN.md`:
   FillSpillMerge's tree on a list of cells, every vertical term zero) and its unit tests `src/test_fsm_on_cells.cpp`
-  are deleted. The integrated model called it in four places; each was measured on Agate (job 11230192: Minneopa
+  are deleted. The fully coupled model called it in four places; each was measured on Agate (job 11230192: Minneopa
   Creek, `inputs_3600_dem_outlet_1m`, to equilibrium on 8 ranks, and every in-solve suite, with each call logged and
   with it skipped):
   - the coupling's serial FillSpillMerge and the leveling of the table of record, each pass, and the leveling in a
@@ -124,18 +126,18 @@ configs built through `tests/emit_config.sh`).
     it changed no cell, and skipping it left every band of every Minneopa raster bit-identical. From a table with water
     standing on it, it is needed: skipped, `tests/lake_in_solve_transient` (5 m on each of its 196 cells) had its
     first step rejected down to 4.9e+03 s and stopped, the goldens of `tests/golden_in_solve` moved, and Minneopa from
-    0.5 m on every cell took 408 s against 67 s (the same equilibrium within 7.953e-05 m). **The integrated model now
+    0.5 m on every cell took 408 s against 67 s (the same equilibrium within 7.953e-05 m). **The fully coupled model now
     takes a supplied table up with the extended FSM itself**: one stage of no length on the whole landscape before the
     first step, which is the first phase every call of the extended FSM makes (the standing water settled at t = 0:
     each lake gathers its cells' standing water, rises, hands on what is above its sill, and merges with a full
     neighbor). Water on a cell in no depression goes down to the ground and leaves by the cell's way out, as the
-    solve sheds it. `model: separate` still levels with FillSpillMerge. Measured against fork-master (Agate job
+    solve sheds it. `model: sequentially_coupled` still levels with FillSpillMerge. Measured against fork-master (Agate job
     11233029): Minneopa from 0.5 m on every cell takes the same 2754 evaluations and settles within 6.585e-09 m of
     the FillSpillMerge leveling (the take-up sends 82458753.9 m3 over the catchment boundary, and its stored water
     before, less after, less what left is 0.0 m3); from a saturated start and from 2 m below ground every band of
     every raster is bit-identical; `tests/lake_in_solve_transient` passes every assertion, and every in-solve and
     old-coupling suite fails the same checks it fails on fork-master.
-  The report's time line under the integrated model now gives the GW time alone, without an FSM time or a fullness
+  The report's time line under the fully coupled model now gives the GW time alone, without an FSM time or a fullness
   census, since it runs no FillSpillMerge.
 
 ### Known limitations
@@ -156,7 +158,7 @@ configs built through `tests/emit_config.sh`).
   elsewhere), 242 of them arid, where the rule adds the met part times (1 - A); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
   tolerance of 1.0e-06, all on the fixture's rim (P = L = 0.3 m/yr), which now drains to the ocean at the lateral
   rate with nothing to balance it; (3) and so its PROMISE check, which holds each case to the same references. The
-  separate model's `golden` gives the same cases on both trees. `lake_in_solve_evaporation` STILL failed on the same
+  sequentially coupled model's `golden` gives the same cases on both trees. `lake_in_solve_evaporation` STILL failed on the same
   rim (2.5e-07 to 3.5e-07 of the recharge against 1e-07; the rim corners lose 4.3e-06 m of water every 4 yr, steadily
   to 400 yr, the catchments 1e-14 m); its storage measure now reads the catchments only, as its first measure already
   did, and passes (2.8e-15 at most on deficit-ramp, 0 on fork-master; read at report 2, while the lakes fill, it
@@ -256,8 +258,100 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The two models are named by how they solve** (2026-12-27; Andy's decision). The values of the `model:` line and
+  the reference files are renamed:
+  ```
+  model: integrated       -> model: fully_coupled
+  model: separate         -> model: sequentially_coupled
+  config_integrated.yaml  -> config_fully_coupled.yaml
+  config_separate.yaml    -> config_sequentially_coupled.yaml
+  ```
+  Andy: "fully coupled" is the field's term for one simultaneous solve of the lakes and the groundwater, and
+  "iteratively coupled" would be wrong for the other model, which with `routing: impulse` or `off`, or with
+  `surface_water.coupling.iterations: 1`, hands off without iterating; "sequentially coupled" (the groundwater, then the
+  surface water by FillSpillMerge, in turn) covers every mode. A file that states `model: integrated` or
+  `model: separate` stops the run, naming the new value (`tests/lake_in_solve_settings`, OLD NAMES); nothing else in a
+  file changes, and the runs are the same. `tests/to_model.py` takes the new values, and the array of settings in
+  `tests/lib.sh` is `SEQUENTIALLY_COUPLED_FOR_LAKES` (was `SEPARATE_FOR_LAKES`). The test selections follow
+  (2026-12-28): `tests/check.sh --model new | old` is `--model fully_coupled | sequentially_coupled`, the model
+  column of `tests/AREAS.tsv` says `fully_coupled` and `sequentially_coupled` where it said `in-solve` and
+  `old-coupling`, and the old words are refused by name; the suite `tests/separate_outlet` is
+  `tests/sequential_outlet`.
+
+- **The sequentially coupled model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
+  approved by Andy; `implicit_sink` named by Andy, as `in_solve` already names the fully coupled model's evaporation along
+  each cell's path). `evaporation.method` says WHERE phreatic ET is taken (`iterated`, the
+  default, ET_eff in the coupling's recharge grid; `implicit_sink`, the legacy implicit sink; `netted`, ET netted from
+  precipitation where the recharge is built), `evaporation.extinction` HOW it tapers to `extinction_depth` (`shape`:
+  line | curve; `acts_on`: all | deficit | none), and `evaporation.surface_transition` the land-to-open-water blend
+  at the surface (implicit_sink only). The old keys mixed the blend with the taper and are refused by name, with the
+  translation:
+  ```
+  et_iterated: true,  tapers.surface_transition: false → method: iterated
+  et_iterated: false, tapers.surface_transition: true  → method: implicit_sink
+  et_iterated: false, tapers.surface_transition: false → method: netted
+  depth_ramp → extinction.shape
+  taper (under et_iterated) → extinction.acts_on (all | deficit)
+  tapers.depth_extinction (under surface_transition) → extinction.acts_on (true: deficit, false: none)
+  et_sigmoid.wtd_center → surface_transition.wtd_center
+  et_sigmoid.logistic_width → surface_transition.logistic_width
+  ```
+  Every config that ran selects the same code path and the same values: the switches inside the model are
+  unchanged, and `acts_on` defaults to what each old key defaulted to (all under iterated, deficit under implicit_sink).
+  `shape` defaults to the shape each method requires (Andy: "have it default to the required shape"): `line` under
+  iterated, as before, and `curve` under implicit_sink, where the old default, the line, was refused. So an
+  implicit_sink config that leaves the shape out now runs on the curve where it used to be refused: among the
+  repository's files, benchmark/picard/config.yaml, benchmark/scheme_bench/config.yaml and the 17 configs under
+  examples/island_equilibrium/analysis/configs/, all refused since the line became the default on 2026-12-21.
+  The refusals keep their meaning (a stated line under implicit_sink; deficit under iterated needs the line; implicit_sink with
+  `remove_after_step: true` or `runoff_ratio_of: surplus`); et_iterated with surface_transition can no longer be
+  written. New refusals, each a combination never built or a key nothing reads: `acts_on: all` under implicit_sink,
+  `acts_on: none` under iterated, any extinction or surface_transition key under netted, surface_transition under
+  iterated. The #130 rule (a stated `tapers.surface_transition: false` needed an explicit
+  `surface_water.remove_after_step`) now travels in the old key's refusal message: no value of `method` was ever
+  written to mean the deletion. `full_config.yaml` records `method` on every run of the sequentially coupled model, `extinction` under
+  iterated and implicit_sink (`acts_on` always, since its default depends on the method), and `surface_transition` under
+  implicit_sink only.
+
+- **tests/bvp_equals_equilibrium: fixtures and lake cases get plain descriptive names** (2026-12-27, branch
+  plain-fixture-names; Andy: "svspill: rename to plain descriptive names"). The fixtures' "sv" prefix said nothing.
+  Each fixture is its region, so its input files (`<region>_t0_*.tif`) follow it:
+  ```
+  svdeep → plane_deep_table
+  svseep → plane_seepage_face
+  svet → plane_land_et
+  svhet → plane_ksat_step
+  svll → plane_unequal_cells
+  svout → plane_outlet
+  svbowl → bowl_open_water_et
+  svspill → bowl_land_et
+  svspill_noet → bowl_spilling_flat_sill
+  svspilltilt → bowl_spilling_tilted
+  svflat → bowl_shelf
+  svtwo → two_bowls
+  svllake → bowl_unequal_cells
+  svseep_owner4.tif → plane_seepage_face_owner4.tif
+  ```
+  Before 2026-12-26 svspill had no evaporation; that spilling bowl is now bowl_spilling_flat_sill. A lake case is
+  named `<fixture>_<arm>`:
+  ```
+  bowl_wet → bowl_open_water_et_wet
+  bowl_atground → bowl_open_water_et_atground
+  spill_wet → bowl_land_et_wet
+  spill_noet_spill → bowl_spilling_flat_sill_spill
+  spill_noet_full → bowl_spilling_flat_sill_full
+  spilltilt_atground → bowl_spilling_tilted_atground
+  spilltilt_spill → bowl_spilling_tilted_spill
+  flat_atground → bowl_shelf_atground
+  flat_full → bowl_shelf_full
+  two_wet → two_bowls_wet
+  latlon_lake_wet → bowl_unequal_cells_wet
+  ```
+  The groundwater cases keep their names. The Agate jobs cited in the suite and in benchmark/BVP_DESIGN.md ran under
+  the old names. make_inputs.py writes the same 118 rasters, byte for byte, under the new names.
+
 - **Names decided by Andy on 2026-12-27** (branch taper-names). Evaporation's decrease with water-table depth is a
-  taper, as it has always been called, in the code, its messages and these notes; the separate model's setting for it
+  taper, as it has always been called, in the code, its messages and these notes; the sequentially coupled model's setting for it
   is `evaporation.taper` (all | deficit). Run log column 32 is renamed:
   ```
   total_unmet_et → total_et_not_applied_in_local_water_deficit (the column and its accumulator)
@@ -274,13 +368,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   affected: Minneopa's land ET is 0.6407 m/yr, Australia's 0.1277 to 1.5291 m/yr, and no fixture has a negative
   cell. Test `tests/negative_et`, which fails with the check removed (Agate jobs 11361889, 11361890).
 
-- **The separate model can take Andy's July evaporation rule: `evaporation.taper: deficit`** (2026-12-26, branch
+- **The sequentially coupled model can take Andy's July evaporation rule: `evaporation.taper: deficit`** (2026-12-26, branch
   separate-july; Andy: "The separate model can have the July rule as an option."; the key named `taper` by Andy on 2026-12-27). Under
-  et_iterated, ET_eff below ground is then the integrated model's rate, min(L, P_met) + (L - P_met)_+ x A, through the
+  et_iterated, ET_eff below ground is then the fully coupled model's rate, min(L, P_met) + (L - P_met)_+ x A, through the
   same `wtm::land_rate`, P_met being `wtm::split_rain`'s met share ((1 - r) P under `runoff_ratio_of: precipitation`,
-  all of P under `surplus`, all of P without a ratio), and the line ramp. Standing water keeps the separate model's
-  open-water ET. `taper: all`, the default, is ET_eff = L x A as before: every separate-model run is unchanged. `deficit`
-  needs `et_iterated: true` and `depth_ramp: line`; the integrated model refuses the key (it always tapers the deficit).
+  all of P under `surplus`, all of P without a ratio), and the line ramp. Standing water keeps the sequentially coupled model's
+  open-water ET. `taper: all`, the default, is ET_eff = L x A as before: every run of the sequentially coupled model is unchanged. `deficit`
+  needs `et_iterated: true` and `depth_ramp: line`; the fully coupled model refuses the key (it always tapers the deficit).
   One change of behavior beside it: until now et_iterated with `runoff_ratio_of: precipitation` took the July rule
   implicitly (no existing config did); the met share is now chosen by `taper` alone.
 
@@ -292,24 +386,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   met from, for both models:
   `precipitation`: r P runs off first, and evaporation is met from the (1 - r) P that reaches the ground;
   `surplus`: v2.0.1's rule (irf.cpp 361-374 at the tag), r max(0, P - E), and evaporation met from all of P, so a
-  runoff-ratio raster made for v2.0.1 means the same here. In the integrated model E is the land rate L on every land
+  runoff-ratio raster made for v2.0.1 means the same here. In the fully coupled model E is the land rate L on every land
   cell, wet or dry, with no step-start wet/dry decision (option a1, CONFIRMED by Andy 2026-12-26). Measured against
   v2.0.1's alternative, the open-water rate on cells wet at the step's start (a2, a scratch build never merged), on
   golden_in_solve's split and lakes cases at r = 0.3 for 40 yr (Agate job 11318895): the same state to 1.9e-13 m of
   water at every cell, shoreline included, lake volumes within 2.5e-04 m3, although the water routed as runoff
   differed by about a quarter (split 2.732e10 against 1.942e10 m3). A ratio of 0 counts as no ratio, so
-  `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the separate
-  model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the tapered ET; v2.0.1
+  `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the sequentially
+  coupled model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the tapered ET; v2.0.1
   exactly with the tapers off), and `precipitation` splits r P first and takes ET_eff from the rest (how ET_eff tapers,
   evaporation.taper says, since 2026-12-26: see that entry); `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
-  suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the integrated
-  model and the surface_transition taper, `surplus` for the separate model otherwise.
+  suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the fully
+  coupled model and the surface_transition taper, `surplus` for the sequentially coupled model otherwise.
 
 - **Below ground, the extinction depth tapers only the evaporation that precipitation cannot meet** (2026-12-26, branch
   deficit-ramp). This restores the July rule (896ab5cb, issue #4) with the December line shape. Andy: "my extinction
   was just to make sure that we didn't have evaporation or like net evaporation drawing the water table all the way
   down, but rather that it be capped at some reasonable maximum possible rooting depth." Below ground a land cell
-  of the integrated model now evaporates
+  of the fully coupled model now evaporates
   `min(L, P) + (L - P)_+ x A`,
   with L the land rate (the `evaporation` raster, a rate in the precipitation's units), P the precipitation that
   reaches the ground, (1 - r) P after the runoff ratio's share (`wtm::precip_reaching_ground`; Andy, 2026-12-26: "This
@@ -326,11 +420,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   T = span / (L - min(L, P)) and the balance level V_x + span (q - min(L, P)) / (L - min(L, P)), and a straight line at
   q - min(L, P) below the extinction depth and wherever P >= L. A PROPOSAL: the met part is max(0, min(L, P)), so a
   negative P meets nothing and a negative L is all ramped, as before. THE RUNOFF RATIO AND ET: the old model (v2.0.1,
-  and the separate model's netting today) applied the runoff ratio to recharge = P - ET; here the runoff ratio takes
+  and the sequentially coupled model's netting today) applied the runoff ratio to recharge = P - ET; here the runoff ratio takes
   its share r P first, and ET is limited by the infiltrating share (1 - r) P. July's `evapRemoval` met ET from all of
   P; with a runoff ratio that left a cell below the extinction depth losing r min(L, P) at any depth, so the extinction
   depth no longer capped its drawdown (golden_in_solve arid, r = 0.3, 300 yr: (12,17) at -40.528 m with all of P,
-  -35.920 m with (1 - r) P, -35.655 m at r = 0; Agate jobs 11275334, 11275726). The separate model is not changed: its
+  -35.920 m with (1 - r) P, -35.655 m at r = 0; Agate jobs 11275334, 11275726). The sequentially coupled model is not changed: its
   `tapers.depth_extinction` has always tapered only the deficit, and its default `et_iterated` tapers all of ET
   (ET_eff = ET_input x A). MEASURED on the Minneopa DEM watershed (inputs_3600_dem_outlet_1m, 411856 land cells,
   uniform P 0.891 and L 0.6407 m/yr, so every cell is humid and the ramp now does nothing there), to equilibrium from a
@@ -515,7 +609,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   at the top.
 
 - **The lake walk makes a cell only when a lake reaches it (the margin walk, stage one).** Under `model:
-  integrated` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
+  fully_coupled` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
   and went over every cell again on the way out. A cell's state is now one object made in one place, `open()`, the
   first time a lake acts on the cell; the way in (`lake_hand`) takes from every cell only what the lakes need of it
   from the start (what it sheds, and its ground's inflow) and its own answer; the end answers for the cells made
@@ -531,18 +625,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   cell on a run asking for 0.001 m. On Minneopa, against 0.01, this takes 6.5 % fewer residual evaluations over the
   first 10 years and 5.8 % fewer to equilibrium, and the water table moves by at most 1.433e-04 m
   (`benchmark/minneopa/results.txt`, section 74). Entries below that give 0.01 as the default were written before.
-- **Every configuration file states its model: `model: integrated` or `model: separate`.** `integrated` is the lakes
-  and the groundwater in one solve; `separate` is FillSpillMerge between groundwater solves, as in v2.0.1. A file
+- **Every configuration file states its model: `model: fully_coupled` or `model: sequentially_coupled`.** (Named `integrated` and
+  `separate` until 2026-12-27.) `fully_coupled` is the lakes and the groundwater in one solve; `sequentially_coupled`
+  is FillSpillMerge between groundwater solves, as in v2.0.1. A file
   without the line is refused, with the two choices named. Each model accepts only its own settings and the shared
   ones, and refuses a setting of the other by name, so no setting is read and then ignored. Nothing is renamed.
-  - Only `integrated`: `surface_water.coupling.tolerance_share`, `dev.scaled_residual`, `dev.lake_owners`.
-  - Only `separate`: `surface_water.routing`, `remove_after_step`, `infiltration_during_flow`, `collection.method`
+  - Only `fully_coupled`: `surface_water.coupling.tolerance_share`, `dev.scaled_residual`, `dev.lake_owners`.
+  - Only `sequentially_coupled`: `surface_water.routing`, `remove_after_step`, `infiltration_during_flow`, `collection.method`
     and `coupling.tolerance`; `evaporation.et_iterated`, `depth_ramp`, `et_sigmoid` and `tapers`; `solver.method`,
     `solver.time_integration` and `solver.newton.dt0`; `dev.storage_form`; `solver.time_step.mode: ramp`
     and `solver.time_step.grow_if_niter_leq`, which only the ramp reads.
-  - `surface_water.routing` is required under `separate` (`continuous`, `impulse` or `off`) and its value `in_solve`
+  - `surface_water.routing` is required under `sequentially_coupled` (`continuous`, `impulse` or `off`) and its value `in_solve`
     is gone. `surface_water.coupling.loose_passes` is now `dev.loose_passes`.
-  - `config_integrated.yaml` and `config_separate.yaml` replace `config.yaml`, one for each model.
+  - `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml` replace `config.yaml`, one for each model.
   - To carry an old file over: add the line, and remove what the run names. `tests/to_model.py` does it as text.
   A run gives the same answer as before the change.
 - **A step in which a cell crosses its neighbors is refused under adaptive steps, and retried shorter.**
@@ -1016,7 +1111,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 - **The shared flat clock evaporates by the July rule** (2026-12-26, branch clock-july). `LakeSheetClock`
   (`src/extended_fsm.hpp`), which carries the even sheet a lake gives to a flat, kept its own copy of the rule of
   2026-12-19: the land rate L times the depth ramp, and nothing below the extinction depth. Every other path of the
-  integrated model has taken Andy's July rule since 2026-12-26 (`min(L, P_met) + (L - P_met)_+ A`), so wherever the
+  fully coupled model has taken Andy's July rule since 2026-12-26 (`min(L, P_met) + (L - P_met)_+ A`), so wherever the
   clock ran with precipitation it was not the path's. It now takes the met part M and the deficit D from
   `wtm::land_rate` with the network's precipitation (`wtm::split_rain`'s met): below the extinction depth
   `x' = (Q - M) + s`, on the ramp `T = span / D`, and where precipitation meets the whole land rate (D = 0) a straight
@@ -1089,14 +1184,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   of a supplied table or a restart's check. The seconds are now counted inside `move_surface_water`, the one door to
   serial FillSpillMerge, and rank 0 prints the line. `GW time` on it is rank 0's own. No number of the answer changes.
 
-- **A cell no depression holds has no lake** (2026-12-25, `model: integrated`). FillSpillMerge can leave a rounding of
+- **A cell no depression holds has no lake** (2026-12-25, `model: fully_coupled`). FillSpillMerge can leave a rounding of
   its volumes standing on a slope that drains straight to the ocean. The solve took that for a lake and evaporated the
   cell as open water for the step. On `tests/landscapes/chain`, whose one such cell held 9.8e-14 m on 4 ranks and
   nothing on 1, it moved 2.3e-4 of the run's evaporation to and from the ocean (in a later build 7.0e-4, rectangles
   against 1 rank as well), with the same water table. Now only a
   cell of a depression that the solve follows may hold a lake. `tests/regions`, BOOKS, `chain.owner_4`.
 
-- **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: integrated`). A lake that
+- **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: fully_coupled`). A lake that
   stood level on a ground and was handed water by another lake part way through a step was given that ground's inflow
   over the whole rest a second time; one handed too little to rise could lose the ground's inflow instead. On Minneopa
   the first made 18.38 m^3 at one step of one earlier run (`benchmark/minneopa/results.txt`, section 75); the present
@@ -1113,13 +1208,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   without a word, and the report was then written as if the time had been covered. The limit is gone: a step too
   small to advance the clock already ends the run by name, and so do too many rejections in a row.
 
-- **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: separate`). The share
+- **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: sequentially_coupled`). The share
   leaves the model, and was booked once a report as the last step's share times the steps of the report. Where it
   depends on the water table, `ocean_loss` and `runoff_to_surface` were wrong by the difference; the water
   table was right. `tests/runoff_split`, ROUTING OFF, holds it.
 
 - **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
-  (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
+  (2026-12-24, `model: sequentially_coupled`). A snapshot of a run under `routing: continuous` can hold water still owed to the
   next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
   continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. Under `impulse`
   the first step also added the snapshot's whole routed placement, as if the routing were `continuous`: the step
@@ -1128,13 +1223,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/restart_continues`, HAND-OFF, holds it. A run that starts from anything but such a snapshot is unchanged.
 
 - **`infiltration_during_flow: true` no longer loses the water routed inside a report** (2026-12-24,
-  `model: separate`, `routing: impulse`). With more than one step per report, the solve received the table
+  `model: sequentially_coupled`, `routing: impulse`). With more than one step per report, the solve received the table
   FillSpillMerge had routed only at the start of each report, so what was routed at every other step was lost. It
   now receives it at every step, as it does without infiltration during flow. Results at one step per report are
   unchanged. `tests/et_eff`, SAME TABLE at four steps per report, holds it.
 
 - **With `infiltration_during_flow: true`, a full lake's overflow into the lake that contains it is kept, and water
-  that reaches the ocean is counted** (2026-12-24, `model: separate`). FillSpillMerge moved overflow downslope where it
+  that reaches the ocean is counted** (2026-12-24, `model: sequentially_coupled`). FillSpillMerge moved overflow downslope where it
   came over an outlet; where two full lakes merged into the larger one around them and there was dry ground to fill, the
   water was neither moved nor stored, and was lost. In the unit case, 10 of 30 units. Water that flowed into the
   ocean left the land properly and was missing from `total_loss_to_ocean`, so `budget_residual` grew by it.
@@ -1837,6 +1932,41 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`model: sequentially_coupled` takes an outlet in the mask** (2026-12-27, branch separate-outlet; Andy: "If it keeps the old
+  functionality and adds new comparison capacity, it grows in its usefulness"). The groundwater meets an outlet as in
+  the fully coupled model already: the face table reads no model. The surface water now does too: where the mask has an
+  outlet, the sequentially coupled model's depression hierarchy is the fully coupled model's network of the study area (an exit at
+  each outlet at the outlet's own ground, the rest of the outline closed, water standing against it until it spills
+  towards an outlet), written into the raster's arrays FillSpillMerge reads (`write_hierarchy_to_raster`). The run
+  prints at startup, as the fully coupled model does, how each land cell's water leaves and the depressions that hold
+  water against the closed outline. Surface water that leaves through an outlet is booked with the loss to the ocean
+  (run log column 10), where this model books all surface water that leaves; column 31 stays 0 under it, and the two
+  models' surface losses compare as columns 10 + 31. `surface_water.routing: off` still refuses a mask with an outlet,
+  in either model, by name. A mask without an outlet runs as before: its hierarchy is the raster's, as it was
+  (`hierarchy_of_raster`, the cells outside the study area with the sea).
+  FillSpillMerge needed one change for it, in `FillDepressions`. Where an outlet stands above the land beside it,
+  that land cell is the sill of its depression and lies below the sill. The flood skipped it as a rim cell, and when
+  the depression's cells were used up it fell back to it at its own ground, not at the sill: on a nearly full pond the
+  volume fell back (seen on `tests/sequential_outlet`'s outlet pond: 52565.6 m3 counted to 10.591 m against 55229.9 m3
+  of water, then -50030.7 m3 at the sill cell's 10.102 m) and the loop went on until the memory ran out (Agate jobs
+  11425341, 11426249, 11427059). Now each entry of the flood is visited at the level it was queued at, the sill at
+  max(its ground, the sill's level), the sill cell is counted as a cell of the depression when visited below the
+  sill, and the sill is queued again only after a cell has been counted, so the flood ends, or stops with an error
+  that says what it could not place. At every sill of the raster's own hierarchy the two levels are one, and every
+  run without an outlet is unchanged: budget_closure, golden (1 and 4 ranks), fsm_cascade, fsm_fullness,
+  fsm_conservation, fsm_exit_path, multilake and lake_fill against fork-master cbfd6b49, every raster value and every
+  run-log number identical (Agate jobs 11427281, 11427282). A unit case (`src/test_fsm_water_ledger.cpp`) fills such
+  a pond nearly full and over its sill; with the change reverted it ran out of 4 GB in 46 s (job 11427283), and
+  `tests/run_unit_tests.sh` now fails a rank count that does not return in `UNIT_TIMEOUT` (300 s).
+  New suite `tests/sequential_outlet` (named `separate_outlet` until 2026-12-28; 19 s, job 11427879): the ways out, water standing against the closed outline, a
+  pond at an outlet above its land filling level, the outlet holding its starting level in a transient run, the
+  books, where each model books outlet water, and the two models held to each other: on a valley with no closed
+  depression they agree to 8.74e-11 m of stored water. On the valley with three depressions they do NOT agree, and the
+  suite carries it as a measured expected failure: 5.371e-03 m at a bowl's sill cell, which the fully coupled model holds
+  at its ground and the sequentially coupled one 7.46e-03 m below it, and the full outlet pond 7.7e-06 m below the outlet's level
+  in the sequentially coupled model, with 1.19 m3/yr of groundwater coming in through the outlet. Whether the sill difference
+  appears without an outlet is not measured.
+
 - **Unmet ET, reported beside the evaporation: run log column 32, `total_et_not_applied_in_local_water_deficit`** (2026-12-26, branch unmet-et;
   Andy: "yes record it"; the column named by Andy on 2026-12-27). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
   the unmet ET is the rest of its land rate, `(L - P_met)_+ (1 - A)`, the potential evaporation the extinction depth
@@ -1844,7 +1974,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   made, from the same pieces (`wtm::EvapPath::unmet` along each cell's path; each lake cell's `U` beside its `E` in the
   extended FSM), and booked in the same line as `total_evap_removed`, the two TR-BDF2 stages summed the same way, so
   that the two cannot disagree: below ground, cell by cell, met + unmet = L. `run.type: bvp` prints it on its budget
-  line beside the evaporation. The separate model books its evaporation another way, and the column reads 0 there.
+  line beside the evaporation. The sequentially coupled model books its evaporation another way, and the column reads 0 there.
   `benchmark/WATER_BUDGET.md`, section 2a.
 
 - **The groundwater between known lakes, as one boundary-value problem: `run.type: bvp`** (2026-12-26;
@@ -1853,7 +1983,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   solution, and in fact, more likely could be this" (Andy, 2026-12-26). The lake levels are given (`bvp.lakes: raster:<path>`, a raster of
   mapped or lidar water surfaces; or `ground`, `spill`, `full` from the depression hierarchy), and the water table is
   solved once with no storage and no step: precipitation less the runoff ratio's share in, evaporation by the depth
-  ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
+  ramp out (the fully coupled model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
   the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
   cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
   solvers (`bvp.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
@@ -1893,30 +2023,31 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the closed outline, their volume, and how deep the water stands at the outline when they are full. Groundwater that
   leaves through an outlet is booked with the groundwater that leaves to the ocean (`total_ocean_outflow_gw`); surface
   water with the loss over a catchment boundary. In a transient run the outlets keep the levels of the starting
-  topography. `model: integrated` alone takes outlets, on a rectangle and on a list of cells (`parallel.layout:
-  regions`); `model: separate` and `surface_water.routing: off` refuse a mask with one. A mask without an outlet runs as
-  before. A mask cell of 2 was land until now. (Compiled; one short run on Minneopa Creek, 30 m.)
+  topography. `model: fully_coupled` takes outlets on a rectangle and on a list of cells (`parallel.layout: regions`);
+  `model: sequentially_coupled` takes them too since 2026-12-27 (the entry above); `surface_water.routing: off` refuses a mask with
+  one. A mask without an outlet runs as before. A mask cell of 2 was land until now. (Compiled; one short run on
+  Minneopa Creek, 30 m.)
 
 - **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
   value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between
   land and such a cell; surface water that reaches it leaves the model and is counted as loss over a catchment boundary
-  (by `model: separate`, with the loss to the ocean). Before,
+  (by `model: sequentially_coupled`, with the loss to the ocean). Before,
   a cell without data was taken for land. A file that declares 0 or 1 as its no-data value keeps those two meanings.
   Land at the edge of the raster itself follows `boundaries.land`, as before. (Compiled, not yet run.)
 
 - **A list of cells as a supply of the model's grid** (`src/cell_list.hpp`): only the study area's cells, each with its
   column and row, and any number of faces to a cell. (Compiled, not yet run.)
 
-- **A run holds the study area's cells and nothing else, with `model: integrated` and `parallel.layout: regions`.** The
+- **A run holds the study area's cells and nothing else, with `model: fully_coupled` and `parallel.layout: regions`.** The
   box around an irregular study area need not be filled, on rank 0 either: the mask is read, its land cells are listed,
   and each input is read onto the list, one raster in memory at a time. Inputs, outputs and snapshots stay rasters, with
   -9999 where the run has no cell, and a snapshot is read by a run of either layout. On one rank no `parallel.owner_map`
-  is needed. `model: separate` and `layout: rectangles` hold the whole raster, as before. (Compiled, not yet run.)
+  is needed. `model: sequentially_coupled` and `layout: rectangles` hold the whole raster, as before. (Compiled, not yet run.)
 
 - **`boundaries.land: catchment_boundary`: no groundwater crosses land at the raster's own edge.** It is the default, and
   the only value taken, where a run holds a list of cells: every edge of a study area is a coast or a catchment boundary.
-  Another value stated there stops the run. With `model: integrated`, surface water that reaches such an edge leaves the
-  model, as it does at any catchment boundary; `model: separate` keeps it. (The name is not settled. Compiled, not yet run.)
+  Another value stated there stops the run. With `model: fully_coupled`, surface water that reaches such an edge leaves the
+  model, as it does at any catchment boundary; `model: sequentially_coupled` keeps it. (The name is not settled. Compiled, not yet run.)
 
 - **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
   by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
@@ -1977,7 +2108,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/ghost_cell`'s saturated strip is not a case, because the default model cannot take its first adaptive
   step (the error estimate stays near 1.8e-03 m against 1e-03 as the step falls from 7.6e5 to 1.7e5 s, and the
   retries run out). No fixture has a lake that splits. A reference now also records the command that wrote it.
-  `tests/check.sh` runs both golden suites with every area; `--model new` keeps this one.
+  `tests/check.sh` runs both golden suites with every area; `--model fully_coupled` keeps this one.
 
 - **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
   in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each
@@ -1993,9 +2124,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   together at every step (2.1e-16 at worst) and arms with the same links to the same water (4.5e-13), and fails
   on every arm when a tenth of what crosses is lost on the way, including the arms where the water table did not
   show it. On Minneopa it found water lost on the way (see "Known limitations").
-- **`tests/check.sh --model new | old`: the suites are sorted by the model they test.** Each suite has one
-  of `in-solve`, `old-coupling`, `subsurface` and `tools` in `tests/AREAS.tsv`; `new` runs the first, third
-  and fourth, `old` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
+- **`tests/check.sh --model fully_coupled | sequentially_coupled`: the suites are sorted by the model they test.**
+  (`--model new | old`, and the column values `in-solve` and `old-coupling`, until 2026-12-28.) Each suite has one
+  of `fully_coupled`, `sequentially_coupled`, `subsurface` and `tools` in `tests/AREAS.tsv`; `fully_coupled` runs
+  the first, third and fourth, `sequentially_coupled` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
   `default_lakes`, `default_runoff`, `default_transient` and `default_arid`, which pin `routing: continuous`
   with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
   below keep the old names.

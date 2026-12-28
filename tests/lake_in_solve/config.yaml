@@ -6,12 +6,12 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: the lakes of a small landscape followed INSIDE the groundwater solve
-# (model: integrated): two basins that fill, spill, merge and go over a sill, at three step sizes and
+# (model: fully_coupled): two basins that fill, spill, merge and go over a sill, at three step sizes and
 # two rank counts, without and with a runoff split. See run.sh.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

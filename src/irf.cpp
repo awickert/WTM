@@ -51,7 +51,7 @@ double setup_fdepth(const Parameters& params, const double slope, const double t
 // that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
 // continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
 // tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md); a version-2
-// snapshot does not carry the last first pass's change, which under model: integrated decides how the next step's
+// snapshot does not carry the last first pass's change, which under model: fully_coupled decides how the next step's
 // first pass is solved. A snapshot of the current version that lacks an item of the carried-state table is refused
 // by that item's name when its state is read (read_carried, src/carried_state.hpp). Rank 0, at load, like the size
 // check of the table (read_field).
@@ -67,7 +67,7 @@ static void require_current_snapshot(const Parameters& params) {
               "from it would start short of that water; nor first_pass_change. ";
     else if (v == "2")
       lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
-              "first coupling pass's change, from which model: integrated forecasts whether the next step's first "
+              "first coupling pass's change, from which model: fully_coupled forecasts whether the next step's first "
               "pass is solved in full. ";
     throw std::runtime_error(
         "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
@@ -400,7 +400,7 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
   // This field is only the INITIAL one: every step's build (build_step_recharge, WTM.cpp) rebuilds the
   // grid before a solve reads it, under et_iterated too.
   const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
-  std::cout << (evap_taper ? "p initial recharge field: precipitation (the surface_transition taper applies ET)"
+  std::cout << (evap_taper ? "p initial recharge field: precipitation (evaporation.method: implicit_sink applies ET)"
                            : "p initial recharge field: precipitation net of evaporation")
             << std::endl;
 #pragma omp parallel for default(none) shared(arp, params, evap_taper)
@@ -611,7 +611,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   }
 
   // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
-  // + what the solve itself took to the ocean over the surface (model: integrated; owned-partial, reduced).
+  // + what the solve itself took to the ocean over the surface (model: fully_coupled; owned-partial, reduced).
   const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
   // The same two of the water that left over a catchment boundary and not to the sea, booked on their own.
   const double global_loss_over_boundary = arp.total_loss_over_boundary + global_shed_over_boundary;
@@ -759,7 +759,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            // beside column 10, which is what went to the sea. 0 where the study area has no such boundary.
            << global_loss_over_boundary << " "
            // Column 32: the UNMET ET (2026-12-26), the potential evaporation the extinction depth turned off below
-           // ground, beside column 18. NOT WATER: in no balance, so no residual above reads it. 0 in the separate model.
+           // ground, beside column 18. NOT WATER: in no balance, so no residual above reads it. 0 in the sequentially coupled model.
            << global_et_not_applied << " " << std::endl;
 
   textfile.close();

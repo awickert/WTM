@@ -37,8 +37,8 @@ namespace {
 // apply_config_config_petsc_options (the YAML->PetscOptions bridge in WTM.cpp, which owns solver / dev /
 // parallel / boundaries / evaporation / run.equilibrium_stop / surface_water.collection.sink /
 // output.verbosity). Both are covered here, so a key that only the bridge reads still validates.
-// tests/config_schema asserts that this table and the two reference files (config_integrated.yaml,
-// config_separate.yaml) agree in both directions, which is what catches a key added to one and not the other.
+// tests/config_schema asserts that this table and the two reference files (config_fully_coupled.yaml,
+// config_sequentially_coupled.yaml) agree in both directions, which is what catches a key added to one and not the other.
 // Which keys belong to ONE of the two models is the table below it, model_keys().
 const std::map<std::string, std::set<std::string>>& config_schema() {
   static const std::map<std::string, std::set<std::string>> schema = {
@@ -74,9 +74,11 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
        {"routing", "runoff_ratio", "runoff_ratio_of", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share"}},
-      {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated", "taper"}},
-      {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
-      {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
+      // evaporation: extinction_depth is both models'; the other three are the sequentially coupled model's (model_keys).
+      // REPLACED 2026-12-27: et_iterated, depth_ramp, taper, tapers.*, et_sigmoid.* (refused by name below).
+      {"evaporation", {"extinction_depth", "method", "extinction", "surface_transition"}},
+      {"evaporation.extinction", {"shape", "acts_on"}},
+      {"evaporation.surface_transition", {"wtd_center", "logistic_width"}},
       {"boundaries", {"land"}},
       {"solver", {"method", "tolerance", "max_iterations", "time_integration",
                   "t_bar",
@@ -211,44 +213,41 @@ void validate_config_keys(const YAML::Node& root, const std::string& model, cons
 const std::map<std::string, ModelKey>& model_keys() {
   static const std::map<std::string, ModelKey> keys = {
       {"surface_water.coupling.tolerance_share",
-       {"integrated", "Under model: separate state surface_water.coupling.tolerance, in meters of water."}},
+       {"fully_coupled", "Under model: sequentially_coupled state surface_water.coupling.tolerance, in meters of water."}},
       {"dev.scaled_residual",
-       {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
-      {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
-      {"dev.lake_clocks_from", {"integrated", "Remove it: the separate model has no extended FSM inside the solve."}},
+       {"fully_coupled", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
+      {"dev.lake_owners", {"fully_coupled", "Remove it: the sequentially coupled model has no lakes inside the solve to share out."}},
+      {"dev.lake_clocks_from", {"fully_coupled", "Remove it: the sequentially coupled model has no extended FSM inside the solve."}},
       {"surface_water.remove_after_step",
-       {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
-      {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
-      {"surface_water.collection.method", {"separate", "Remove it: the integrated model always uses active_set."}},
+       {"sequentially_coupled", "Remove it: the fully coupled model follows standing water as lakes and never deletes it."}},
+      {"surface_water.infiltration_during_flow", {"sequentially_coupled", "Remove it: it is not built for the fully coupled model."}},
+      {"surface_water.collection.method", {"sequentially_coupled", "Remove it: the fully coupled model always uses active_set."}},
       {"surface_water.coupling.tolerance",
-       {"separate", "Under model: integrated state surface_water.coupling.tolerance_share, a share of the accuracy the "
-                    "run asks for, or omit it for the default share."}},
-      {"evaporation.et_iterated",
-       {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
-      {"evaporation.depth_ramp", {"separate", "Remove it: the integrated model always uses the straight line."}},
-      {"evaporation.taper",
-       {"separate", "Remove it: the integrated model always tapers only the deficit (the July rule)."}},
-      {"evaporation.et_sigmoid.wtd_center",
-       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
-      {"evaporation.et_sigmoid.logistic_width",
-       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
-      {"evaporation.tapers.surface_transition",
-       {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
-      {"evaporation.tapers.depth_extinction",
-       {"separate", "Remove it: in the integrated model the part of evaporation that precipitation does not meet always falls to zero at evaporation.extinction_depth."}},
-      {"solver.method", {"separate", "Remove it: the integrated model always uses anderson."}},
-      {"solver.time_integration", {"separate", "Remove it: the integrated model always uses tr-bdf2."}},
+       {"sequentially_coupled", "Under model: fully_coupled state surface_water.coupling.tolerance_share, a share of the accuracy the "
+                               "run asks for, or omit it for the default share."}},
+      {"evaporation.method",
+       {"sequentially_coupled", "Remove it: the fully coupled model takes evaporation inside the solve, along each cell's path."}},
+      {"evaporation.extinction.shape", {"sequentially_coupled", "Remove it: the fully coupled model always uses the straight line."}},
+      {"evaporation.extinction.acts_on",
+       {"sequentially_coupled", "Remove it: in the fully coupled model the part of evaporation that precipitation does not meet always "
+                               "falls to zero at evaporation.extinction_depth (the July rule)."}},
+      {"evaporation.surface_transition.wtd_center",
+       {"sequentially_coupled", "Remove it: the fully coupled model switches from land to open-water evaporation at the surface."}},
+      {"evaporation.surface_transition.logistic_width",
+       {"sequentially_coupled", "Remove it: the fully coupled model switches from land to open-water evaporation at the surface."}},
+      {"solver.method", {"sequentially_coupled", "Remove it: the fully coupled model always uses anderson."}},
+      {"solver.time_integration", {"sequentially_coupled", "Remove it: the fully coupled model always uses tr-bdf2."}},
       {"solver.time_step.grow_if_niter_leq",
-       {"separate", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
-      {"solver.newton.dt0", {"separate", "Remove it: the integrated model does not use the Newton solver."}},
-      {"dev.storage_form", {"separate", "Remove it: the integrated model always uses the volume form."}},
+       {"sequentially_coupled", "Remove it: only the Newton ramp reads it, and the fully coupled model decides growth by a trial of the longer step."}},
+      {"solver.newton.dt0", {"sequentially_coupled", "Remove it: the fully coupled model does not use the Newton solver."}},
+      {"dev.storage_form", {"sequentially_coupled", "Remove it: the fully coupled model always uses the volume form."}},
       {"bvp",
-       {"integrated", "run.type: bvp belongs to model: integrated: its evaporation is the integrated model's, taken "
-                      "where the stored water stands still. Remove the section, or state model: integrated."}},
-      {"bvp.lakes", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.solver", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.tolerance_share", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.max_iterations", {"integrated", "Remove it: run.type: bvp belongs to model: integrated."}},
+       {"fully_coupled", "run.type: bvp belongs to model: fully_coupled: its evaporation is the fully coupled model's, taken "
+                         "where the stored water stands still. Remove the section, or state model: fully_coupled."}},
+      {"bvp.lakes", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.solver", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.tolerance_share", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.max_iterations", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
   };
   return keys;
 }
@@ -333,8 +332,8 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
                                ". Remove the section, or state run.type: bvp.");
     return;
   }
-  if (p.model != "integrated")
-    throw std::runtime_error("config: run.type: bvp belongs to model: integrated (its evaporation is the integrated model's, "
+  if (p.model != "fully_coupled")
+    throw std::runtime_error("config: run.type: bvp belongs to model: fully_coupled (its evaporation is the fully coupled model's, "
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
   // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
@@ -365,7 +364,7 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
   if (!refused.empty()) {
     std::string msg = "config: run.type: bvp does not read these, so they are refused rather than ignored:\n";
     for (const auto& r : refused) msg += "  " + r + "\n";
-    msg += "See the bvp section of config_integrated.yaml and benchmark/BVP_DESIGN.md.";
+    msg += "See the bvp section of config_fully_coupled.yaml and benchmark/BVP_DESIGN.md.";
     throw std::runtime_error(msg);
   }
   p.bvp_run = true;
@@ -404,6 +403,108 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
   p.save_nreport_interval = 1;
 }
 
+// THE SEQUENTIALLY COUPLED MODEL'S EVAPORATION (2026-12-27): three questions, three keys (parameters.hpp has what each does).
+//   evaporation.method              where phreatic ET is taken      iterated (default) | implicit_sink | netted
+//   evaporation.extinction.shape    the taper's shape with depth    line | curve; default per method
+//   evaporation.extinction.acts_on  what the taper acts on          all | deficit | none; default per method
+//   evaporation.surface_transition  the blend at the surface        wtd_center, logistic_width (implicit_sink only)
+// Under model: fully_coupled none of them is in the file (model_keys refuses them), so this sets the defaults, which
+// resolve_defaults.cpp then replaces with the fully coupled model's own switches, as before.
+//
+// THE NAMES are written in this function and in the two that invert it below, and nowhere else in the code.
+//
+// WHAT EACH METHOD ACCEPTS, and why the rest is refused rather than ignored (a key that reads as a setting and is
+// none is the #27/#35 defect class):
+//   iterated  extinction.shape (line | curve); extinction.acts_on all (its default) | deficit (the July rule, on the
+//             line only). acts_on: none is REFUSED: ET_eff always tapers to extinction_depth; no untapered ET_eff
+//             was built (tapers.depth_extinction: false under et_iterated was accepted and did nothing).
+//             surface_transition.* is REFUSED: the blend is implicit_sink's and nothing else reads it.
+//   implicit_sink  extinction.shape: curve, its default; a STATED line is refused, because its implicit sink is
+//             built on the curve's smooth slope. extinction.acts_on deficit (its default, as
+//             depth_extinction's was) | none (no taper: in arid cells the table falls without bound, and a warning
+//             says so). acts_on: all is REFUSED: implicit_sink never tapered all of ET. surface_transition.* as stated.
+//   netted    nothing tapers and nothing blends: ET is netted out of precipitation where the recharge is built, so
+//             any extinction or surface_transition key is REFUSED.
+// The pairing that was refused before, et_iterated with surface_transition (the same water twice), cannot be written
+// now: one key holds both.
+static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporation) {
+  // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not
+  // (the same guard as read_bvp_section's). Absent is an UNDEFINED node, which tests false.
+  const auto child = [](const YAML::Node& n, const char* k) {
+    return (n && n.IsMap()) ? n[k] : YAML::Node(YAML::NodeType::Undefined);
+  };
+  const YAML::Node m = child(evaporation, "method");
+  const std::string method =
+      m ? require_enum(m.as<std::string>(), "evaporation.method", {"iterated", "implicit_sink", "netted"}) : std::string("iterated");
+  p.et_iterated              = (method == "iterated");
+  p.taper_surface_transition = (method == "implicit_sink");
+
+  const YAML::Node ext = child(evaporation, "extinction");
+  const YAML::Node st  = child(evaporation, "surface_transition");
+  if (method == "netted" && (ext || st))
+    throw std::runtime_error(
+        "config: evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition: ET is "
+        "netted out of precipitation where the recharge is built, so nothing tapers with depth and nothing blends at "
+        "the surface. Remove the section, or state method: iterated (or implicit_sink) for evaporation that tapers with depth.");
+  if (method == "iterated" && st)
+    throw std::runtime_error(
+        "config: evaporation.surface_transition belongs to method: implicit_sink, whose implicit sink blends land to "
+        "open-water evaporation across the surface. Under method: iterated nothing reads it (ET_eff switches to the "
+        "open-water rate where water stands): remove the section.");
+
+  // THE DEFAULTS OF extinction DEPEND ON THE METHOD, and they are one decision, written here together; full_config.yaml
+  // records what each resolved to.
+  //   shape    the shape the method requires (Andy, 2026-12-27: "have it default to the required shape"): `curve` under
+  //            implicit_sink, whose implicit sink is built on the curve's smooth slope; `line` otherwise (the default
+  //            since 2026-12-21). Until 2026-12-27 the default was `line` everywhere, so implicit_sink had to state
+  //            the curve and a file that did not was refused.
+  //   acts_on  the default the old key had: `all` under iterated (evaporation.taper: all), `deficit` under
+  //            implicit_sink (tapers.depth_extinction: true).
+  const bool sink = (method == "implicit_sink");
+  std::string shape   = sink ? "curve" : "line";
+  std::string acts_on = sink ? "deficit" : "all";
+  if (auto n = child(ext, "shape"))
+    shape = require_enum(n.as<std::string>(), "evaporation.extinction.shape", {"line", "curve"});
+  if (auto n = child(ext, "acts_on"))
+    acts_on = require_enum(n.as<std::string>(), "evaporation.extinction.acts_on", {"all", "deficit", "none"});
+  p.depth_ramp_line = (shape == "line");
+
+  if (method == "iterated") {
+    if (acts_on == "none")
+      throw std::runtime_error(
+          "config: evaporation.extinction.acts_on: none is not built for method: iterated: ET_eff = ET * A(water table "
+          "depth) always tapers to zero at evaporation.extinction_depth. State acts_on: all (the default) or deficit.");
+    p.taper_deficit = (acts_on == "deficit");
+    if (p.taper_deficit && !p.depth_ramp_line)
+      throw std::runtime_error(
+          "config: evaporation.extinction.acts_on: deficit under method: iterated is the fully coupled model's rule, on "
+          "the straight line: state extinction.shape: line, or acts_on: all.");
+  } else if (method == "implicit_sink") {
+    if (acts_on == "all")
+      throw std::runtime_error(
+          "config: evaporation.extinction.acts_on: all is not built for method: implicit_sink, whose taper acts only on the "
+          "part of evaporation that precipitation does not meet. State acts_on: deficit (the default) or none.");
+    p.taper_depth_extinction = (acts_on == "deficit");
+    if (p.depth_ramp_line)
+      throw std::runtime_error(
+          "config: evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line: its implicit "
+          "sink uses the curve's smooth slope. State extinction.shape: curve, or leave it out (the curve is "
+          "implicit_sink's default), or use method: iterated with the line.");
+    if (auto n = child(st, "wtd_center"))     p.evap_taper_wtdc = n.as<double>();
+    if (auto n = child(st, "logistic_width")) p.evap_taper_s    = n.as<double>();
+  }
+}
+
+std::string Parameters::evaporation_method() const {
+  return et_iterated ? "iterated" : taper_surface_transition ? "implicit_sink" : "netted";
+}
+
+std::string Parameters::extinction_acts_on() const {
+  if (et_iterated) return taper_deficit ? "deficit" : "all";
+  if (taper_surface_transition) return taper_depth_extinction ? "deficit" : "none";
+  return "none";   // netted: nothing tapers
+}
+
 // Real initializer
 Parameters::Parameters(const std::string& config_file) {
   refuse_duplicate_keys(config_file);
@@ -416,8 +517,8 @@ Parameters::Parameters(const std::string& config_file) {
   if (!root.IsMap()) {
     throw std::runtime_error("config file '" + config_file + "' is not a YAML mapping. The config format is "
                              "nested YAML: a `model:` line and sections (run / time / io / output / "
-                             "transmissivity / surface_water / solver / ...) -- see config_integrated.yaml and "
-                             "config_separate.yaml. (A legacy 'key value' .cfg "
+                             "transmissivity / surface_water / solver / ...) -- see config_fully_coupled.yaml and "
+                             "config_sequentially_coupled.yaml. (A legacy 'key value' .cfg "
                              "will trip this.)");
   }
   // WHICH MODEL, required in every file (Andy, 2026-12-24: "to keep it specific"). It decides which keys the
@@ -425,19 +526,30 @@ Parameters::Parameters(const std::string& config_file) {
   if (!root["model"])
     throw std::runtime_error(
         "config file '" + config_file + "' does not say which model to run. Add ONE of these lines at the top:\n"
-        "    model: integrated    the lakes and the groundwater in one solve\n"
-        "    model: separate      groundwater solves with FillSpillMerge between them (WTM v2.0.1 and its relatives)\n"
+        "    model: fully_coupled           the lakes and the groundwater in one simultaneous solve\n"
+        "    model: sequentially_coupled    groundwater, then surface water by FillSpillMerge, in turn (WTM v2.0.1 and its relatives)\n"
         "A file written before this line existed (2026-12-24) translates so:\n"
-        "    surface_water.routing: in_solve, or no routing stated  ->  model: integrated, and remove routing\n"
-        "    surface_water.routing: continuous | impulse | off      ->  model: separate, and keep routing\n"
-        "Each model takes its own settings: config_integrated.yaml and config_separate.yaml list them.");
-  model = require_enum(root["model"].as<std::string>(), "model", {"integrated", "separate"});
-  // dev.evaporation_path and dev.lake_path became the integrated model (2026-12-21, 2026-12-24). Refused
+        "    surface_water.routing: in_solve, or no routing stated  ->  model: fully_coupled, and remove routing\n"
+        "    surface_water.routing: continuous | impulse | off      ->  model: sequentially_coupled, and keep routing\n"
+        "Each model takes its own settings: config_fully_coupled.yaml and config_sequentially_coupled.yaml list them.");
+  // The two values were RENAMED by how each model solves (Andy, 2026-12-27). Refused by name: "unknown value"
+  // would not say which new value is the same run.
+  {
+    const std::string m = root["model"].as<std::string>();
+    if (m == "integrated" || m == "separate")
+      throw std::runtime_error(
+          "config: model: " + m + " was RENAMED (2026-12-27), by how each model solves. Translate:\n"
+          "    model: integrated  ->  model: fully_coupled         (lakes and groundwater in one simultaneous solve)\n"
+          "    model: separate    ->  model: sequentially_coupled  (groundwater, then surface water by FillSpillMerge, in turn)\n"
+          "Nothing else in the file changes, and the run is the same.");
+  }
+  model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled"});
+  // dev.evaporation_path and dev.lake_path became the fully coupled model (2026-12-21, 2026-12-24). Refused
   // by name: "unknown key" would not say where the method went.
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
     throw std::runtime_error(
         "config: dev.evaporation_path and dev.lake_path were replaced by the `model:` line. Remove both keys and "
-        "state `model: integrated` where they were true, or `model: separate` with surface_water.routing: "
+        "state `model: fully_coupled` where they were true, or `model: sequentially_coupled` with surface_water.routing: "
         "continuous where they were false.");
   // solver.anderson.restart was REMOVED (Andy, 2026-12-26), and the solver.anderson section with it, since
   // the restart was all it held. Refused by name whatever its values: `enabled: false` is what an old
@@ -456,7 +568,7 @@ Parameters::Parameters(const std::string& config_file) {
   // that the run is unchanged.
   if (root["dev"]["fill_spill_merge"])
     throw std::runtime_error(
-        "config: dev.fill_spill_merge was REMOVED (2026-12-26). The integrated model no longer runs a serial "
+        "config: dev.fill_spill_merge was REMOVED (2026-12-26). The fully coupled model no longer runs a serial "
         "FillSpillMerge between its solves: the extended FSM in the solve moves all of its surface water. Delete "
         "the key. Where it said false (the default), the run is unchanged; where it said true, the run is now the "
         "default one, which reached the same Minneopa equilibrium within 2.8e-04 m (CHANGELOG, Removed).");
@@ -471,7 +583,7 @@ Parameters::Parameters(const std::string& config_file) {
         "    mode: routed  + fsm_coupling: continuous  (or absent)  ->  routing: continuous\n"
         "    mode: routed  + fsm_coupling: impulse                  ->  routing: impulse\n"
         "    mode: ponded  (or removed)                             ->  routing: off\n"
-        "routing belongs to `model: separate` and has no default there. "
+        "routing belongs to `model: sequentially_coupled` and has no default there. "
         "`ponded` and `removed` both become `off`: they were already indistinguishable from any config, "
         "because whether surface water was ponded or removed was decided by the evaporation taper, not by "
         "this key.");
@@ -481,6 +593,35 @@ Parameters::Parameters(const std::string& config_file) {
     throw std::runtime_error(
         "config: surface_water.coupling.loose_passes moved to dev.loose_passes (2026-12-24). Same values, same "
         "meaning, in both models.");
+  // THE SEQUENTIALLY COUPLED MODEL'S EVAPORATION WAS REGROUPED (2026-12-27): five keys that mixed the land-to-open-water blend
+  // at the surface with the taper to extinction_depth became evaporation.method, .extinction and .surface_transition.
+  // Refused BY NAME, whatever their values, because the translation remaps values across keys (two booleans become
+  // one method, and depth_extinction's meaning depends on the method), which "did you mean" cannot explain.
+  //
+  // #130 LIVES HERE NOW. A file that states `tapers.surface_transition: false` had to state
+  // surface_water.remove_after_step as well, because that taper-off once deleted all standing water as a side effect
+  // and such a file may have been written to mean it (the #109 rule). `method` has never meant the deletion, so the
+  // rule is not carried to it; what carries it is this message, which every such file now reaches.
+  {
+    const YAML::Node ev = root["evaporation"];
+    if (ev["et_iterated"] || ev["depth_ramp"] || ev["taper"] || ev["tapers"] || ev["et_sigmoid"])
+      throw std::runtime_error(
+          "config: the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27). Translate:\n"
+          "    et_iterated: true  (or absent), tapers.surface_transition: false (or absent)  ->  method: iterated (the default)\n"
+          "    et_iterated: false, tapers.surface_transition: true                         ->  method: implicit_sink\n"
+          "    et_iterated: false, tapers.surface_transition: false (or absent)            ->  method: netted\n"
+          "    depth_ramp: line | curve                                    ->  extinction.shape: line | curve\n"
+          "    taper: all | deficit  (under et_iterated)                   ->  extinction.acts_on: all | deficit\n"
+          "    tapers.depth_extinction: true | false  (under surface_transition)  ->  extinction.acts_on: deficit | none\n"
+          "    et_sigmoid.wtd_center, et_sigmoid.logistic_width            ->  surface_transition.wtd_center, .logistic_width\n"
+          "Under method: iterated, tapers.depth_extinction and et_sigmoid.* did nothing: remove them. Under method: netted,\n"
+          "depth_ramp, tapers.depth_extinction and et_sigmoid.* did nothing: remove them; netted takes no extinction or\n"
+          "surface_transition section. A file that stated tapers.surface_transition: false had to state\n"
+          "surface_water.remove_after_step with it (#130), because that taper-off once deleted standing water: keep that\n"
+          "line as it is. No method deletes standing water; only remove_after_step: true does.\n"
+          "Under model: fully_coupled remove all of these keys: they are the sequentially coupled model's. config_sequentially_coupled.yaml shows\n"
+          "the new keys.");
+  }
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
   // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
   validate_config_keys(root, model, config_file);
@@ -530,10 +671,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["solver"]["time_step"]["mode"]) {
     refuse_auto(n, "solver.time_step.mode");
-    if (model == "integrated" && n.as<std::string>() == "ramp")
+    if (model == "fully_coupled" && n.as<std::string>() == "ramp")
       throw std::runtime_error(
-          "config: solver.time_step.mode: ramp belongs to model: separate, and this file says model: integrated. It is the "
-          "Newton solver's, which the integrated model does not use. State fixed or adaptive, or omit it (adaptive).");
+          "config: solver.time_step.mode: ramp belongs to model: sequentially_coupled, and this file says model: fully_coupled. It is the "
+          "Newton solver's, which the fully coupled model does not use. State fixed or adaptive, or omit it (adaptive).");
     time_step_mode     = require_enum(n.as<std::string>(), "solver.time_step.mode", {"fixed", "adaptive", "ramp"});
     time_step_mode_set = true;
   }
@@ -614,27 +755,27 @@ Parameters::Parameters(const std::string& config_file) {
     }
   }
 
-  // surface_water.routing: continuous | impulse | off under the separate model -- ONE key for whether
+  // surface_water.routing: continuous | impulse | off under the sequentially coupled model -- ONE key for whether
   // FillSpillMerge routes above-ground water AND, when it does, how its result reaches the groundwater. `off`
   // is a real state (nothing is routed), not an absence, which is what lets an FSM-off run RECORD what it did
   // instead of naming a coupling that never happened. REQUIRED (Andy, 2026-12-24): the three are different
   // runs, so the file says which.
   //
-  // The integrated model has no way of routing to choose: the lakes are followed inside the groundwater solve and
+  // The fully coupled model has no way of routing to choose: the lakes are followed inside the groundwater solve and
   // FillSpillMerge moves no lake water between solves. The machinery around the solve (the depression
   // hierarchy, the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
   // it; `model` is what makes the difference (resolve_defaults.cpp). The one value it takes is `off`: GROUNDWATER
   // ONLY (2026-12-25), no lakes and no FillSpillMerge, with the same solver and the same evaporation. What reaches
   // the surface then leaves the model, booked as run off to the ocean (shed_unrouted_surface_water, WTM.cpp).
-  if (model == "integrated") {
+  if (model == "fully_coupled") {
     bool lakes = true;
     if (auto n = root["surface_water"]["routing"]) {
       const std::string r = n.as<std::string>();
       if (r != "off")
         throw std::runtime_error(
-            "config: surface_water.routing under model: integrated may only be off (groundwater only: no lakes), got '" + r +
+            "config: surface_water.routing under model: fully_coupled may only be off (groundwater only: no lakes), got '" + r +
             "'. Remove the key to follow the lakes inside the groundwater solve. continuous and impulse belong to "
-            "model: separate.");
+            "model: sequentially_coupled.");
       lakes = false;
     }
     fsm_on                  = lakes ? 1 : 0;
@@ -647,12 +788,12 @@ Parameters::Parameters(const std::string& config_file) {
         "    off          no FillSpillMerge: groundwater only";
     if (!n)
       throw std::runtime_error(
-          std::string("config: model: separate needs surface_water.routing, which has no default. State one of:\n") + choices);
+          std::string("config: model: sequentially_coupled needs surface_water.routing, which has no default. State one of:\n") + choices);
     const std::string r = n.as<std::string>();
     if (r == "in_solve")
       throw std::runtime_error(
-          std::string("config: surface_water.routing: in_solve became `model: integrated` (2026-12-24). State that at the top of "
-          "the file and remove routing, or keep model: separate and state one of:\n") + choices);
+          std::string("config: surface_water.routing: in_solve became `model: fully_coupled` (2026-12-24). State that at the top of "
+          "the file and remove routing, or keep model: sequentially_coupled and state one of:\n") + choices);
     require_enum(r, "surface_water.routing", {"continuous", "impulse", "off"});
     fsm_on                  = (r == "off") ? 0 : 1;
     fsm_coupling_continuous = (r == "continuous");
@@ -698,32 +839,15 @@ Parameters::Parameters(const std::string& config_file) {
     if (dtc_dt_min < 0.0)
       throw std::runtime_error("config: solver.time_step.dt_min must be >= 0 (0 disables the floor).");
   }
-  if (auto n = root["evaporation"]["extinction_depth"]) extinction_depth = n.as<double>();
-  if (auto n = root["evaporation"]["depth_ramp"]) {
-    const std::string shape = n.as<std::string>();
-    if (shape != "curve" && shape != "line")
-      throw std::runtime_error("config: evaporation.depth_ramp must be `curve` or `line`, not `" + shape + "`.");
-    depth_ramp_line = (shape == "line");
-  }
-  if (auto n = root["evaporation"]["tapers"]["surface_transition"]) {
-    taper_surface_transition     = n.as<bool>();
-    taper_surface_transition_set = true;
-  }
-  if (auto n = root["surface_water"]["remove_after_step"]) {
-    remove_after_step     = n.as<bool>();
-    remove_after_step_set = true;
-  }
-  if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
-  if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); }
-  if (auto n = root["evaporation"]["taper"]) taper_deficit = (require_enum(n.as<std::string>(), "evaporation.taper", {"all", "deficit"}) == "deficit");
+  if (auto n = root["surface_water"]["remove_after_step"]) remove_after_step = n.as<bool>();
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
   if (auto n = root["transmissivity"]["additive_background_transmissivity"]) t_bedrock = n.as<double>();
 
   // -------- evaporation --------
-  if (auto n = root["evaporation"]["et_sigmoid"]["wtd_center"])     evap_taper_wtdc = n.as<double>();
-  if (auto n = root["evaporation"]["et_sigmoid"]["logistic_width"]) evap_taper_s    = n.as<double>();
+  if (auto n = root["evaporation"]["extinction_depth"]) extinction_depth = n.as<double>();
+  read_separate_evaporation(*this, root["evaporation"]);
 
   // -------- run --------
   if (auto n = root["run"]["type"]) run_type = n.as<std::string>();
@@ -851,7 +975,7 @@ Parameters::Parameters(const std::string& config_file) {
   }
   // surface_water.coupling.tolerance_share: see parameters.hpp. A share, > 0. The tolerance is then this share of
   // the accuracy the run asks for (requested_accuracy, CreateSNES.cpp), in m of water at one cell over a step.
-  // The integrated model's; `tolerance`, in meters, is the separate model's (model_keys).
+  // The fully coupled model's; `tolerance`, in meters, is the sequentially coupled model's (model_keys).
   if (auto n = root["surface_water"]["coupling"]["tolerance_share"]) {
     const double v = std::stod(n.as<std::string>());
     if (!(v > 0.0))
@@ -893,77 +1017,34 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
-  // runoff_ratio_of: surplus WITH THE surface_transition TAPER is refused: that taper takes evaporation as a sink inside
-  // the solve, so what precipitation leaves after it is not known where the recharge is split. Under that taper the
-  // split is r P (precipitation), as it always was, and its evapRemoval meets evaporation from all of P (its own July
-  // rule, unchanged: the legacy taper is not given the integrated model's met share).
+  // runoff_ratio_of: surplus WITH method: implicit_sink is refused: implicit_sink takes evaporation as a sink inside the solve,
+  // so what precipitation leaves after it is not known where the recharge is split. Under implicit_sink the split is r P
+  // (precipitation), as it always was, and its evapRemoval meets evaporation from all of P (its own July rule,
+  // unchanged: the legacy method is not given the fully coupled model's met share).
   if (runoff_ratio_on && runoff_of == wtm::RunoffOf::surplus && taper_surface_transition)
     throw std::runtime_error(
-        "config: surface_water.runoff_ratio_of: surplus is not built for evaporation.tapers.surface_transition: true, "
-        "which takes evaporation inside the solve, after the recharge is split. State runoff_ratio_of: precipitation "
-        "(the split that taper has always used), or use et_iterated.");
-  // ★ TWO ET MECHANISMS AT ONCE IS A DOUBLE APPLICATION, refused by name (#137). et_iterated puts
-  // ET in the coupling's recharge grid as ET_eff(w) = ET_input * A(w); taper 2 puts it in the solve's
-  // residual as an implicit sink. Both at once evaporates the same water twice -- a MASS error, not a
-  // configuration taste. It is refused here rather than resolved silently because a silent override
-  // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
-  // could set in either order.
-  // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
-  // implicit sink built on the curve's smooth slope, and the line has not been built into it.
-  // evaporation.taper: deficit is ET_eff's (et_iterated) and is built on the line, as the integrated model's rule is.
-  // Under the surface_transition taper depth_extinction already tapers only the deficit (its own July rule, on the
-  // curve); with both off ET is netted from P where the recharge is built and nothing tapers.
-  if (taper_deficit && !et_iterated)
-    throw std::runtime_error("config: evaporation.taper: deficit acts on ET_eff and needs evaporation.et_iterated: true. "
-                             "(The surface_transition taper's depth_extinction already tapers only the deficit.)");
-  if (taper_deficit && !depth_ramp_line)
-    throw std::runtime_error("config: evaporation.taper: deficit is the integrated model's rule, on the straight line: "
-                             "state evaporation.depth_ramp: line, or taper: all.");
-  if (depth_ramp_line && taper_surface_transition)
-    throw std::runtime_error("config: evaporation.depth_ramp: line (the default) is not built for "
-                             "evaporation.tapers.surface_transition: true, whose implicit sink uses the curve's "
-                             "smooth slope. State depth_ramp: curve with that taper, or use et_iterated with the line.");
-  if (et_iterated && taper_surface_transition)
-    throw std::runtime_error(
-        "config: evaporation.et_iterated: true cannot be combined with "
-        "evaporation.tapers.surface_transition: true. Both apply phreatic ET -- et_iterated as an "
-        "iterated term in the coupling's recharge grid (ET_eff = ET_input * A(wtd)), surface_transition "
-        "as an implicit sink inside the solve -- so enabling both removes the same water twice. "
-        "et_iterated is true by DEFAULT since 2026-12-10, so a config that turns surface_transition on "
-        "without stating et_iterated arrives here too. Choose one: set "
-        "evaporation.et_iterated: false to keep the taper (the default before 2026-12-10), or "
-        "evaporation.tapers.surface_transition: false to use the iterated form.");
+        "config: surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink, which takes "
+        "evaporation inside the solve, after the recharge is split. State runoff_ratio_of: precipitation (the split "
+        "implicit_sink has always used), or use method: iterated.");
+  // The method-by-method refusals of evaporation.extinction and .surface_transition are read_separate_evaporation's,
+  // above. ET_eff and the in-solve sink at once (the same water evaporated twice, #137) was refused here while they
+  // were two booleans; one key, evaporation.method, now holds both, so the pair cannot be written.
 
-  // et_iterated ON THE SERIAL PATH: no longer refused (#137). It was, by name, while ET_eff existed only in
+  // method: iterated ON THE SERIAL PATH: no longer refused (#137). It was, by name, while ET_eff existed only in
   // distributed_recharge -- a flag accepted and then ignored is the #35 defect class. Both recharge builds
   // now call one per-cell function (build_cell, WTM.cpp), so the serial rank-0 loop applies ET_eff, books
   // it, and publishes its level to the exact budget exactly as the distributed loop does. The serial path
   // is reached only under `impulse` routing, which refuses more than one coupling pass, so ET_eff there is
   // evaluated once per step. tests/et_eff asserts it.
 
-  // A STATED TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false`
-  // used to delete all standing water as a side effect. That disposal is now surface_water.
-  // remove_after_step, and it defaults to false -- so an omitted key would silently STOP deleting in
-  // every existing taper-off config. Refuse rather than choose: the same #109 rule that governs
-  // dt_min. When one key stops implying another, make the second explicit.
-  //
-  // THE REFUSAL ATTACHES TO THE WRITTEN KEY, not to the resolved value, as dt_min's attaches to a written
-  // `mode: adaptive`. Since 2026-12-10 surface_transition is off by DEFAULT, so testing the resolved value
-  // refused every config that stated neither key -- the simplest config there is. A config that does not
-  // write surface_transition was never written for the deleting taper-off, so its omitted
-  // remove_after_step simply takes the default, false: standing water is kept (Andy, 2026-12-10).
-  if (taper_surface_transition_set && !taper_surface_transition && !remove_after_step_set)
-    throw std::runtime_error(
-        "config: evaporation.tapers.surface_transition: false, when stated, requires an explicit "
-        "surface_water.remove_after_step. Taper-off used to delete all above-surface water as a side "
-        "effect, so a config that writes it may have been written to mean that; the disposal is now its "
-        "own switch and the two are separate decisions. State which you mean: `true` reproduces the "
-        "historical taper-off behavior (the groundwater-alone disposal of Fan Reinfelder et al. 2013 / "
-        "Miguez-Macho), `false` keeps the water and lets the collector and FillSpillMerge manage it. "
-        "(A config that leaves surface_transition to its default is not refused: remove_after_step "
-        "then defaults to false.)");
+  // A STATED TAPER-OFF MUST DECLARE ITS DISPOSAL (#130) was refused here until 2026-12-27:
+  // `evaporation.tapers.surface_transition: false` once deleted all standing water as a side effect, so a file that
+  // wrote it had to state surface_water.remove_after_step too (the #109 rule: when one key stops implying another,
+  // make the second explicit). That key is now refused by name, and the rule is in its message (above). No value of
+  // evaporation.method was ever written to mean the deletion, so the rule is not carried to it: an absent
+  // remove_after_step is false, and standing water is kept (Andy, 2026-12-10).
 
-  // TAPER ON + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
+  // implicit_sink + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
   // UNASSESSED. It is a coherent-looking fourth combination -- lakes form, evaporate at the blended
   // E_eff during the step, then are cleared -- and it is not vacuous: measured on
   // tests/fsm_consistency it moves 127 cells and takes the map from 16 ponded cells at +3.39 m to
@@ -973,11 +1054,11 @@ Parameters::Parameters(const std::string& config_file) {
   if (taper_surface_transition && remove_after_step)
     throw std::runtime_error(
         "config: surface_water.remove_after_step: true is not implemented with "
-        "evaporation.tapers.surface_transition: true, and its value is unassessed. The supported "
+        "evaporation.method: implicit_sink, and its value is unassessed. The supported "
         "surface-water modes are: (1) routing: off + remove_after_step: true, the groundwater-alone "
         "disposal; (2) routing: continuous + remove_after_step: false, full FillSpillMerge with "
         "persistent lakes; (3) routing: continuous + remove_after_step: true, iterate then remove. "
-        "Modes 1 and 3 require surface_transition: false.");
+        "Modes 1 and 3 require method: iterated or netted.");
 
   const bool implicit_collector = (runoff_collector == "implicit");
   if (time_step_mode_set && time_step_mode == "adaptive" && implicit_collector)
@@ -1111,7 +1192,7 @@ Parameters::Parameters(const std::string& config_file) {
     for (const wtm::Across kind : kinds)
       if (asked == land_edge_name(kind)) land_edge = kind;
     if (cells_in_a_list() && land_edge != wtm::Across::CATCHMENT_BOUNDARY)
-      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: integrated with parallel." +
+      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: fully_coupled with parallel." +
                                kLayoutKey + ": " + kRegions + " the run has no raster, only the study area's cells: every edge of it is a coast, "
                                "where the mask has ocean, or a catchment boundary. State boundaries.land: " +
                                land_edge_name(wtm::Across::CATCHMENT_BOUNDARY) + ", or leave the key out");

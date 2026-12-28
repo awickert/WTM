@@ -50,11 +50,16 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
   const auto  outlets    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), OUTLET_MARK);
   long        other      = 0;
   for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;
-  if (outlets > 0 && !params.lake_path)
+  // Both models take outlets (model: sequentially_coupled since 2026-12-27), and route the surface water to them. Without routing
+  // (surface_water.routing: off) no surface water reaches them: what reaches the surface leaves the model where it is,
+  // and the outline the outlets close would be open to it.
+  if (outlets > 0 && !params.fsm_on)
     throw std::runtime_error(
         "the mask has " + std::to_string(outlets) +
-        " outlet cells (2), and only model: integrated takes outlets; model: separate has none built. Give the outlets "
-        "0 (ocean, at sea level) or the no-data value, or run model: integrated.");
+        " outlet cells (2), and surface_water.routing is off: an outlet closes the rest of the outline to the surface "
+        "water that the model routes, and with routing off none is routed. Give the outlets 0 (ocean, at sea level) or "
+        "the no-data value, or route the surface water (model: sequentially_coupled, routing: continuous or impulse; model: "
+        "fully_coupled, no routing key).");
   if (outside > 0 && outlets == 0) {
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
@@ -66,9 +71,9 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
               << "). Each outlet's ground is a fixed water level for the groundwater and the surface water of the land "
                  "beside it. The rest of the outline is CLOSED to both: no groundwater crosses it, and surface water "
                  "stands against it until it spills towards an outlet. What leaves through an outlet is booked: "
-                 "groundwater with the groundwater that leaves to the ocean, surface water as loss over a catchment "
-                 "boundary. In a transient run the outlets keep the levels of the starting topography."
-              << std::endl;
+                 "groundwater with the groundwater that leaves to the ocean, surface water "
+              << (params.lake_path ? "as loss over a catchment boundary." : "with the loss to the ocean, as all surface water that leaves model: sequentially_coupled.")
+              << " In a transient run the outlets keep the levels of the starting topography." << std::endl;
   }
   if (outside + outlets > 0 && params.land_edge == wtm::Across::EDGE_TOPOSLOPE)
     require_ground_behind_the_edge(arp, mask.width(), mask.height());

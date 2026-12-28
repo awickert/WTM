@@ -37,10 +37,10 @@ In v2.0.1, Fill-Spill-Merge moved water across the land surface between groundwa
 
 The first line of every configuration file chooses between two models:
 
-* `model: integrated` follows the lakes of that same hierarchy inside the groundwater solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
-* `model: separate` runs Fill-Spill-Merge between groundwater solves, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
+* `model: fully_coupled` solves the lakes of that same hierarchy and the groundwater together, in one simultaneous solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
+* `model: sequentially_coupled` solves the groundwater, then moves the surface water by Fill-Spill-Merge, in turn, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
 
-Each model has its own reference file, [`config_integrated.yaml`](config_integrated.yaml) and [`config_separate.yaml`](config_separate.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
+Each model has its own reference file, [`config_fully_coupled.yaml`](config_fully_coupled.yaml) and [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
 
 ## Required data inputs
 
@@ -49,7 +49,7 @@ Data inputs are GeoTIFF (.tif) rasters on a latitude–longitude grid. (A single
 The following files are required:
 * Topography - elevation in meters
 * Slope - determined from your topography
-* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model. The integrated model counts that water apart from what goes to the sea (`total_loss_over_boundary` in the run log). A cell of 2 is an outlet (`model: integrated` only): just beyond the watershed, its own ground is a fixed water level for groundwater and surface water, like the sea at another level, and there may be several at different elevations. Where the mask has an outlet, the rest of the outline is closed to surface water too: water ponds against it until it spills towards an outlet, and the run prints those ponds at startup. Water that leaves through an outlet is counted as groundwater to the ocean and as surface water over the catchment boundary
+* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model. The integrated model counts that water apart from what goes to the sea (`total_loss_over_boundary` in the run log). A cell of 2 is an outlet (either model, with its surface water routed; not with `surface_water.routing: off`): just beyond the watershed, its own ground is a fixed water level for groundwater and surface water, like the sea at another level, and there may be several at different elevations. Where the mask has an outlet, the rest of the outline is closed to surface water too: water ponds against it until it spills towards an outlet, and the run prints those ponds at startup. Water that leaves through an outlet is counted as groundwater to the ocean, and its surface water over the catchment boundary in the integrated model and with the loss to the ocean in the separate one, which books there all surface water that leaves it
 * Precipitation - in meters per year
 * Evapotranspiration - in meters per year
 * Winter air temperature - in degrees Celsius
@@ -111,7 +111,7 @@ For building on HPC clusters (e.g. MSI) with module- or conda-based toolchains, 
 
 ## Running the code
 
-Ensure that all of the data files are located together in a folder. Then copy [`config_integrated.yaml`](config_integrated.yaml), or [`config_separate.yaml`](config_separate.yaml) for Fill-Spill-Merge between solves, and edit your copy. Each lists every setting of its model, with its options and its default.
+Ensure that all of the data files are located together in a folder. Then copy [`config_fully_coupled.yaml`](config_fully_coupled.yaml), or [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml) for Fill-Spill-Merge between solves, and edit your copy. Each lists every setting of its model, with its options and its default.
 
 Two run types are possible: equilibrium and transient. An equilibrium run assumes that the topography and climate are not changing, and runs until the water table settles. A transient run starts from a water table that you supply and runs for a set length of time, during which topography and climate may change.
 
@@ -144,10 +144,10 @@ tests/check.sh unit
 tests/check.sh <area>
 ```
 
-The suites are also sorted by the model they test. To run those for the integrated model, or those for the separate model, use:
+The suites are also sorted by the model they test. To run those for the fully coupled model, or those for the sequentially coupled model, use:
 ```sh
-tests/check.sh --model new
-tests/check.sh --model old
+tests/check.sh --model fully_coupled
+tests/check.sh --model sequentially_coupled
 ```
 `tests/README.md` says which to run for which change.
 
@@ -156,7 +156,7 @@ tests/check.sh --model old
 | | |
 |---|---|
 | `src/` | the model |
-| `config_integrated.yaml`, `config_separate.yaml` | every setting of each model |
+| `config_fully_coupled.yaml`, `config_sequentially_coupled.yaml` | every setting of each model |
 | `tests/` | the test suites |
 | `benchmark/` | measurements and the records behind them; `benchmark/minneopa/` is the most recent |
 | `examples/` | a run on an island, with figures (written for an earlier solver) |

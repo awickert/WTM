@@ -6,6 +6,11 @@ deleted. This text was recovered from it on 2026-11-25 and written here on 2026-
 normalized and nothing else changed in substance. Andy's words are in quotation marks. Section 8 is
 the state of the build and section 9 is a reading added on 2026-12-10.
 
+(2026-12-27: the sequentially coupled model's evaporation keys were regrouped: evaporation.et_iterated and
+tapers.surface_transition -> evaporation.method (iterated | implicit_sink | netted); depth_ramp -> extinction.shape;
+taper and tapers.depth_extinction -> extinction.acts_on; et_sigmoid.* -> surface_transition.*. The text below
+names the keys as they were.) `et_iterated` is `evaporation.method: iterated`.
+
 ## 1. The form
 
 `ET_eff` was named by Andy to avoid conflation: there is NO open-water term in it.

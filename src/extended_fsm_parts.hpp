@@ -1,7 +1,7 @@
 #ifndef WTM_EXTENDED_FSM_PARTS_HPP
 #define WTM_EXTENDED_FSM_PARTS_HPP
 
-// THE LAKE NETWORK, HELD IN PARTS: EACH UNIT ON THE RANK THAT HOLDS IT (model: integrated; 2026-12-20;
+// THE LAKE NETWORK, HELD IN PARTS: EACH UNIT ON THE RANK THAT HOLDS IT (model: fully_coupled; 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md, "The walk on the rank that holds
 // each unit": a heading from before 2026-12-26, when one call of the extended FSM was called a walk).
 //

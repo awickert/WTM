@@ -171,7 +171,7 @@ TEST_CASE("est_line_volume: no floor for a table leaving the surface (the head l
 }
 
 TEST_CASE("the surface taper: specific yield rises in a straight line to 1 at the surface, all of it underground") {
-  // model: integrated. Standing water is exactly its depth on top of a cell full to its surface, ground below the
+  // model: fully_coupled. Standing water is exactly its depth on top of a cell full to its surface, ground below the
   // taper is exactly porosity x depth, and the specific yield jumps nowhere.
   SmoothingWidthGuard guard;
   struct Taper { bool saved; Taper() : saved(g_surface_taper) {} ~Taper() { g_surface_taper = saved; } } taper;
@@ -182,7 +182,7 @@ TEST_CASE("the surface taper: specific yield rises in a straight line to 1 at th
       g_surface_taper = false;
       const double blend_above = storedVolume(3.0, phi), blend_below = storedVolume(-0.3 * L, phi);
       g_surface_taper = true;
-      CHECK(storedVolume(3.0, phi) != blend_above);            // guard: the separate model's law is another
+      CHECK(storedVolume(3.0, phi) != blend_above);            // guard: the sequentially coupled model's law is another
       CHECK(storedVolume(-0.3 * L, phi) != blend_below);
       const double surface = storedVolume(0.0, phi);
       CHECK(surface == doctest::Approx(0.5 * L * (1.0 - phi)));
@@ -199,9 +199,9 @@ TEST_CASE("the surface taper: specific yield rises in a straight line to 1 at th
         last = specificYield(w, phi);
       }
       g_surface_taper = false;
-      CHECK(storedVolume(3.0, phi) == blend_above);            // and off again: the separate model's law
+      CHECK(storedVolume(3.0, phi) == blend_above);            // and off again: the sequentially coupled model's law
     }
-  // A width of 0 is the sharp corner, as in the separate model's law.
+  // A width of 0 is the sharp corner, as in the sequentially coupled model's law.
   g_storativity_surface_smoothing_width = 0.0;
   g_surface_taper = true;
   for (const double w : {-2.0, 0.0, 2.0}) {

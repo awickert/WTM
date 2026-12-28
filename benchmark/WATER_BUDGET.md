@@ -52,11 +52,11 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `total_surface_removed` | 12 | **physical** | the water the solve hands to the surface (sink, collectors, the active set's exfiltration), `Sum \Delta t\, Q(w^{n+1})\, A`: an internal transfer, below |
 | `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` over the land (`wtm::in_the_books`, the cells every flux is counted on) plus the water in transit (col 29). Until 2026-12-26 the sum ran over every place of the raster, so under `parallel.layout: rectangles` it carried a constant from the sea, the cells outside the study area and the outlets, each at `storedVolume(0)` |
 | `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge + boundary\_inflow − evap − removed\_after\_step − \Delta(stored\_volume)`. The inflow (`boundary_inflow_gw`, col 26) is the groundwater that crosses the grid edge where land reaches it; these books left it out until 2026-12-24 |
-| `total_loss_over_boundary` | 31 | **physical** | surface water that leaves over a catchment boundary (integrated model; 0 in the separate one, which books it in col 10), summed where it leaves, by the kind of exit its cell or its depression has. Never a remainder (2026-12-25) |
+| `total_loss_over_boundary` | 31 | **physical** | surface water that leaves over a catchment boundary or through an outlet (fully coupled model; 0 in the sequentially coupled one, which books both in col 10 with the loss to the sea: FillSpillMerge sends every exit's water to its one OCEAN depression, 2026-12-27), summed where it leaves, by the kind of exit its cell or its depression has. Never a remainder (2026-12-25). To hold the two models' surface losses to each other, compare col 10 + col 31 |
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean − total_loss_over_boundary` (the three ways out: groundwater to the ocean, surface water to the ocean, surface water over a catchment boundary; carries the BDF2 gap) |
 | `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge + boundary_inflow − storage_change − ocean − sink − evap` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
-| `total_et_not_applied_in_local_water_deficit` | 32 | **diagnostic, NOT water** | the potential evaporation the extinction depth turned off below ground (model: integrated; 2026-12-26), `Sum (U_1 + U_2) A` over the land, beside column 18. In no balance and read by no residual (§2a). 0 in the separate model. Named by Andy, 2026-12-27 (it was `total_unmet_et`) |
+| `total_et_not_applied_in_local_water_deficit` | 32 | **diagnostic, NOT water** | the potential evaporation the extinction depth turned off below ground (model: fully_coupled; 2026-12-26), `Sum (U_1 + U_2) A` over the land, beside column 18. In no balance and read by no residual (§2a). 0 in the sequentially coupled model. Named by Andy, 2026-12-27 (it was `total_unmet_et`) |
 
 - The **physical** quantities are what science uses: how much water entered, where and how fast it
   left through the coast (a real Darcy flux, per-cell-mappable), how much the sink removed, how much
@@ -90,7 +90,7 @@ The reported quantities fall in two groups, kept separate on purpose:
 
 ## 2a. Unmet ET: reported beside the evaporation, and in no balance
 
-Andy, 2026-12-26: "yes record it". Below ground a land cell of the integrated model evaporates
+Andy, 2026-12-26: "yes record it". Below ground a land cell of the fully coupled model evaporates
 
 ```math
 E = \min(L, P_{\text{met}}) + (L - P_{\text{met}})_+ \, A(\text{depth}),
@@ -127,7 +127,7 @@ the plain sum of the two stages' path integrals, `E_1 + E_2`, booked at the acce
 column 18). The unmet ET is booked in the same line of the same loop as `U_1 + U_2`: stage 1's parked at the accepted
 `Y_gamma` exactly as its evaporation is (`tr_unmet_stage1` beside `tr_evap_stage1`), stage 2's from the accepted
 `w^{n+1}`, each times the cell's area. It is not the three-point quadrature (`W_OLD`, `W_YGAMMA`, `W_NEW`) of §4: that
-weights a rate read at three states, which is how the separate model's taper is booked, and the path has no such rate.
+weights a rate read at three states, which is how the sequentially coupled model's taper is booked, and the path has no such rate.
 It is rolled back with the other accumulators when a coupling pass or a step is undone (`CouplingSnapshot`).
 
 **Checked by** `src/test_evaporation_path.cpp` ("unmet ET": `E + U = L` per cell; `unmet + evaporated = L tau` on every
@@ -138,8 +138,8 @@ path of a sweep that stays below ground, against an independent Runge-Kutta path
 0 with the raw P; ADDS: columns 18 and 32 sum to L).
 
 Two things to know. (1) A negative land rate (condensation) is all deficit (`wtm::land_rate`'s choice, to confirm), and
-its unmet ET is then negative below ground: `L x (time) - (what evaporated)`. (2) The separate model books its
-evaporation another way (the taper's quadrature, and `et_iterated`'s `ET_eff` at the recharge build), and column 32
+its unmet ET is then negative below ground: `L x (time) - (what evaporated)`. (2) The sequentially coupled model books its
+evaporation another way (`method: implicit_sink`'s quadrature, and `method: iterated`'s `ET_eff` at the recharge build), and column 32
 reads 0 there.
 
 Reporting ocean loss **both ways** — once physically (direct flux) and once by closure (difference) —
@@ -373,8 +373,8 @@ this.
 ### Two definitions of "recharge", and which one this uses
 
 **Phreatic ET is counted on the OUTPUT side, under both mechanisms (#137, 2026-12-10).** Taper 2
-applies ET inside the residual, so its source is bare precipitation and ET is booked in column 18.
-`evaporation.et_iterated` instead nets `ET_eff = ET_input * A(wtd)` out of the recharge grid before
+(`evaporation.method: implicit_sink`) applies ET inside the residual, so its source is bare precipitation and ET is booked in column 18.
+`evaporation.method: iterated` instead nets `ET_eff = ET_input * A(wtd)` out of the recharge grid before
 the solve, and books the same volume in column 18. Until this date both input terms then counted the
 source NET of `ET_eff` while column 18 subtracted it again, so the identity removed the same water
 twice. Measured on an arid fixture (land ET above precipitation over half the domain, 80 steps at

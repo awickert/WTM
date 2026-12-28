@@ -4,7 +4,7 @@
 # nothing to transition between.
 #
 # WTM has no switch between "soil ET" and "lake evaporation". It BLENDS them as a logistic
-# in water-table depth (evaporation.et_sigmoid), so a cell evaporates at the ET rate when
+# in water-table depth (evaporation.surface_transition), so a cell evaporates at the ET rate when
 # deep, at the open-water rate when ponded, and in between across the transition:
 #
 #     E_eff(wtd) = ET + (owe - ET) * sigma((wtd - wtd_center) / logistic_width)
@@ -40,9 +40,9 @@ export OMP_NUM_THREADS=1
 # half-rate depth and width are 20x larger.
 # THE CONFIG IS A FILE NOW (#83): tests/lake_evap_equals_et/config.yaml. Every setting the run
 # resolves to is stated there, and tests/config_identity.py enforces it (this suite is on
-# unconditional since #79 Phase 5). evaporation.et_sigmoid is THE SUBJECT and is tokenised per arm, so the file
+# unconditional since #79 Phase 5). evaporation.surface_transition is THE SUBJECT and is tokenised per arm, so the file
 # says outright that the sigmoid is being varied rather than inherited.
-emit () { # $1 region, $2 tag, $3 et_sigmoid.wtd_center, $4 et_sigmoid.logistic_width  (ALL REQUIRED)
+emit () { # $1 region, $2 tag, $3 surface_transition.wtd_center, $4 surface_transition.logistic_width  (ALL REQUIRED)
   local rg="${1:?emit needs a region: eq (ET == owe) or neq}"
   local tg="${2:?emit needs a tag}"
   local wc="${3:?emit needs a wtd_center -- it is the subject, never inherit it}"

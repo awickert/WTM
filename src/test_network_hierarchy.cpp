@@ -3,7 +3,7 @@
 //
 // A. THE RASTER, AS A NETWORK, gives the raster hierarchy: the vendored raster flood (GetDepressionHierarchy) and the
 //    network's agree in every field of the tree, every label and every flow direction, by exact equality, on ground with
-//    no two cells alike and on terraces where most cells have an equal. Model: separate's hierarchy of a raster
+//    no two cells alike and on terraces where most cells have an equal. Model: sequentially_coupled's hierarchy of a raster
 //    (hierarchy_of_raster) is the network's, written into the raster's arrays.
 // B. THE OCEAN LEFT OUT, its place taken by exits at its elevation: the land cells drain as they did.
 // C. AN OUTLINE WITH A HOLE AND A ONE-CELL NECK, worked by hand, with the hole a wall and then an exit.
@@ -146,7 +146,7 @@ TEST_CASE("Network hierarchy: a raster, as a network, has the raster's hierarchy
         Raster     r(s, step, sea);
         const auto net  = network_of(r, s);
         const auto made = wtm::hierarchy_of_network(net);
-        // model: separate's, on the raster's own arrays
+        // model: sequentially_coupled's, on the raster's own arrays
         Raster     mine(s, step, sea);
         const auto deps = wtm::hierarchy_of_raster(mine.topo, mine.row_area, mine.label, mine.final_label, mine.flowdirs);
         r.build();
@@ -326,7 +326,7 @@ TEST_CASE("Network hierarchy: two lakes side by side, one spilling over the boun
   CHECK(kinds_of(h.spill_leaves_by) == Kinds{none, ExitKind::CATCHMENT_BOUNDARY, ExitKind::COAST});
   // Until 2026-12-26 this case also moved water on the hierarchy with the stage-0 FillSpillMerge on cells
   // (src/fsm_on_cells.hpp, deleted then): each lake kept its 2 m3, 4 m3 went over the boundary and 5 m3 to the sea.
-  // The integrated model books its water by these two arrays through src/network_of_study_area.hpp;
+  // The fully coupled model books its water by these two arrays through src/network_of_study_area.hpp;
   // src/test_cell_list.cpp holds the way each cell of a list leaves, and tests/lake_in_solve_budget what leaves
   // to the sea against what the inputs say must leave.
 }

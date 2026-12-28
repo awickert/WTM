@@ -13,9 +13,9 @@
 # Since #88 removed evap_mode, the taper is also the ONLY thing that removes surface water here, which
 # is why turning it off is a real control rather than a cosmetic change.
 #
-# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @TAPER@.
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @METHOD@, @IMPLICIT_SINK@ (a line marker).
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -91,17 +91,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid, and LOAD-BEARING on the taper-on arm: this shape
-    logistic_width: 0.1   # IS the smooth transition whose settling the suite asserts. Inert on the
-  extinction_depth: 8   # taper-off BITE arm, where the hard wtd=0 switch governs instead.
-  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
-                       # that taper is off; `curve` where it is on, because the taper is built on the
-                       # curve's smooth slope and the model refuses the line with it
-  tapers:
-    surface_transition: @TAPER@   # PER-ARM: THE SUBJECT. on = the taper settles the flicker;
-    depth_extinction: @TAPER@     # off = the legacy hard wtd=0 switch, which does not (the BITE arm)
+  method: @METHOD@   # PER-ARM: THE SUBJECT. implicit_sink = the taper settles the flicker;
+                     # netted = the legacy hard wtd=0 switch, which does not (the BITE arm)
+  surface_transition:   # @IMPLICIT_SINK@ (run.sh keeps the lines so marked on the implicit_sink arm and deletes them on netted)
+    wtd_center: 0.05   # @IMPLICIT_SINK@ the SHIPPED ET sigmoid, and LOAD-BEARING on the taper-on arm: this shape
+    logistic_width: 0.1   # @IMPLICIT_SINK@ IS the smooth transition whose settling the suite asserts.
+  extinction_depth: 8   # Inert on the taper-off BITE arm, where the hard wtd=0 switch governs instead.
+  extinction:   # @IMPLICIT_SINK@
+    shape: curve   # @IMPLICIT_SINK@ implicit_sink is built on the curve's smooth slope, and the model refuses the line with it
+    acts_on: deficit   # @IMPLICIT_SINK@ implicit_sink's default: the taper-on arm runs both tapers
 io:
   source: '@INPUTS@'
   region: 'flickevap'

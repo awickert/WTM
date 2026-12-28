@@ -1,7 +1,7 @@
-// THE SURFACE NETWORK OF THE INTEGRATED MODEL'S CELLS: each with its eight neighbors, and with an exit where surface water
+// THE SURFACE NETWORK OF THE FULLY COUPLED MODEL'S CELLS: each with its eight neighbors, and with an exit where surface water
 // leaves the model. The depressions, the way the water runs, and how it leaves all follow from it (hierarchy_of_network).
 // It has the model's own cell numbers, whichever of its two forms the model runs in: a list of land cells, or a full
-// raster.
+// raster. Model: sequentially_coupled takes it too where the mask has an outlet, on the full raster (WTM.cpp, build_depressions).
 //
 // THE KIND OF EDGE IS THE ONE THE GROUNDWATER HAS (across.hpp), so that both are cut off by the same outline:
 //   COAST               an exit to the sea, at sea level;

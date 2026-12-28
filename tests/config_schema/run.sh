@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CONFIG SCHEMA: a YAML key the model does not take must ABORT the run, with a message that names it. That is a
-# key no model knows, and a key that belongs to the other of the two models (integrated, separate).
+# key no model knows, and a key that belongs to the other of the two models (fully_coupled, sequentially_coupled).
 #
 # WHY THIS EXISTS. yaml-cpp reads by lookup, so a key nobody looks up is simply never seen. Before the
 # schema check, a typo, a key retired by a migration, and a setting a user believed was in force were
@@ -13,7 +13,7 @@
 # results at every setting because the flag it varied was parsed on a different code path.
 #
 # WHAT IT ASSERTS
-#   REFERENCE  config_integrated.yaml and config_separate.yaml pass the schema -- the check must not reject
+#   REFERENCE  config_fully_coupled.yaml and config_sequentially_coupled.yaml pass the schema -- the check must not reject
 #              valid configs. This is the arm that fails if a key is added to a reader and not to the dictionary.
 #   MODEL      a file must say which model it runs: no `model:` line, or a value that is neither model,
 #              aborts and names the two choices.
@@ -26,6 +26,9 @@
 #   MULTI      all offending keys are reported at once, not one abort per run.
 #   INTERVAL   under fixed steps, a report interval in time that the step does not divide aborts by name. Until
 #              2026-12-24 it was rounded to whole steps, and the run ended short of its total time.
+#   EVAPORATION  the sequentially coupled model's evaporation.method, .extinction and .surface_transition: each method's
+#              refusals by name, the combinations each takes read through, and the five old keys (et_iterated,
+#              depth_ramp, taper, tapers, et_sigmoid) refused with the translation (2026-12-27).
 #   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
 #
 # WHICH KEYS BELONG TO WHICH MODEL is held by tests/lake_in_solve_settings, key by key.
@@ -37,12 +40,12 @@ cd "$(dirname "$0")"
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
 ROOT=$(readlink -f ../..)
-REF_INT="$ROOT/config_integrated.yaml"; REF_SEP="$ROOT/config_separate.yaml"
+REF_INT="$ROOT/config_fully_coupled.yaml"; REF_SEP="$ROOT/config_sequentially_coupled.yaml"
 for ref in "$REF_INT" "$REF_SEP"; do
     [ -f "$ref" ] || { echo "ERROR: reference config not found at $ref"; exit 1; }
 done
-# The reference an arm starts from. The integrated model's, except in the arms whose keys only the separate
-# model takes, which set REF for themselves.
+# The reference an arm starts from. The fully coupled model's, except in the arms whose keys only the
+# sequentially coupled model takes, which set REF for themselves.
 REF="$REF_INT"
 make_work cfgschema
 export OMP_NUM_THREADS=1
@@ -131,8 +134,8 @@ fi
 for arm in absent wrong; do
     python3 -c "import sys,yaml; c=yaml.safe_load(open('$REF')); c.pop('model'); c.update({'model':'both'} if '$arm'=='wrong' else {}); yaml.safe_dump(c,open('$WORK/model.yaml','w'),default_flow_style=False)"
     OUT=$(msg "$WORK/model.yaml")
-    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be integrated | separate, got 'both'"
-    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "integrated" && echo "$OUT" | grep -q "separate"; then
+    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be fully_coupled | sequentially_coupled, got 'both'"
+    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "fully_coupled" && echo "$OUT" | grep -q "sequentially_coupled"; then
         echo "  PASS  MODEL      model: $arm aborts and names both choices"
     else
         echo "  FAIL  MODEL      model: $arm was not refused by name, so a file can run a model its owner did not choose"
@@ -194,7 +197,7 @@ fi
 # BOTH HALVES MATTER. A validator that rejected everything would pass a reject-only test, so every legal
 # value is exercised too -- including the three RETIRED eq_metric spellings, which must keep working
 # (the consumer maps them with a NOTE) rather than becoming errors.
-# Three of the five are the separate model's keys, and only its reference file may hold them.
+# Three of the five are the sequentially coupled model's keys, and only its reference file may hold them.
 ref_for() { case "$1" in solver.method|solver.time_integration|dev.storage_form) echo "$REF_SEP" ;; *) echo "$REF_INT" ;; esac; }
 ENUM_BAD=(solver.method solver.time_integration dev.storage_form boundaries.land run.equilibrium_stop.metric)
 for k in "${ENUM_BAD[@]}"; do
@@ -315,7 +318,7 @@ else
 fi
 done
 
-# The same for the two changes of 2026-12-24: a value that became the integrated model, and a key that moved.
+# The same for the two changes of 2026-12-24: a value that became the fully coupled model, and a key that moved.
 # "unknown key" or a bare list of values would not say where either went.
 setval_from() { local r="$REF"; REF="$1"; shift; setval "$@"; REF="$r"; }
 setval_from "$REF_SEP" "$WORK/in_solve.yaml" surface_water.routing in_solve
@@ -328,7 +331,7 @@ while IFS='|' read -r f label want; do
         echo "  FAIL  MIGRATED   $label was not refused with '$want'"; fail=1
     fi
 done <<'EOF'
-in_solve|surface_water.routing: in_solve|surface_water.routing: in_solve became `model: integrated`
+in_solve|surface_water.routing: in_solve|surface_water.routing: in_solve became `model: fully_coupled`
 loose|surface_water.coupling.loose_passes|surface_water.coupling.loose_passes moved to dev.loose_passes
 EOF
 
@@ -386,7 +389,7 @@ schema = {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
           for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
 leaves = {(p + "." if p else "") + k for p, ks in schema.items() for k in ks} - set(schema)
 own, bad = ownership(), 0
-for model in ("integrated", "separate"):
+for model in ("fully_coupled", "sequentially_coupled"):
     text = open(f"{root}/config_{model}.yaml").read()
     stated = set()
     def walk(n, p=""):
@@ -436,7 +439,7 @@ if missing:
 print("  PASS  RESOLVED   all %d schema key names have a line in the writer of full_config.yaml" % len(allkeys))
 RESOLVEDPY
 
-# ---- ROUTING: under the separate model the routing is stated, or the run is refused ----------------
+# ---- ROUTING: under the sequentially coupled model the routing is stated, or the run is refused ----------------
 # It has no default (Andy, 2026-12-24). `continuous` used to be one, and two settings make it impossible:
 # collection.method: explicit (the post-solve clamp fights the source term) and infiltration_during_flow: true
 # (the serial recharge loop carries no FillSpillMerge source). An absent key then became `impulse` with a printed
@@ -463,7 +466,7 @@ elif key == "infiltration_during_flow": sw[key] = (val == "true")
 yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
 ROUTINGPY
 OUT=$(msg "$WORK/routing.yaml")
-named=$(echo "$OUT" | grep -c "config: model: separate needs surface_water.routing")
+named=$(echo "$OUT" | grep -c "config: model: sequentially_coupled needs surface_water.routing")
 refused=$(echo "$OUT" | grep -c "config: \|does not take")
 label="${key/none/no other change}${val:+: $val}"
 if [[ "$arm" == "absent" && $named -gt 0 ]]; then
@@ -479,7 +482,7 @@ done
 done
 
 # ---- SHARE: each model has one coupling tolerance, and refuses the other's by name -----------------
-# (2026-12-24.) A share of the accuracy the run asks for under integrated, meters of water under separate. A key
+# (2026-12-24.) A share of the accuracy the run asks for under the fully coupled model, meters of water under the sequentially coupled model. A key
 # that read as honored and was not is what this refuses, so each message must also name the key to use instead.
 setval_from "$REF_INT" "$WORK/share_int.yaml" surface_water.coupling.tolerance 0.01
 setval_from "$REF_SEP" "$WORK/share_sep.yaml" surface_water.coupling.tolerance_share 0.01
@@ -491,8 +494,8 @@ while IFS='|' read -r f key model other; do
         echo "  FAIL  SHARE      $key was not refused by its model, with $other named"; fail=1
     fi
 done <<'EOF'
-share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.tolerance_share
-share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
+share_int|surface_water.coupling.tolerance|sequentially_coupled|surface_water.coupling.tolerance_share
+share_sep|surface_water.coupling.tolerance_share|fully_coupled|surface_water.coupling.tolerance
 EOF
 
 # ---- LAYOUT: an owner map is for regions, and what is about the raster is refused beside them --------------------
@@ -531,6 +534,53 @@ done <<'EOF'
 fixed|604800|refused
 fixed|31536000|accepted
 adaptive|604800|accepted
+EOF
+
+# ---- EVAPORATION: the sequentially coupled model's three keys, each method's refusals, and the old keys -------------------
+# (2026-12-27.) evaporation.method (iterated | implicit_sink | netted), .extinction (shape, acts_on) and
+# .surface_transition replaced et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*. Each arm below is
+# config_sequentially_coupled.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
+# key), and the arm passes on the refusal it names, or, with no refusal named, when the file is read through
+# with no `config: ` message at all. The accepted arms are what keeps the refusals SPECIFIC: a check that refused
+# every method but iterated would pass every refused arm. implicit_sink with no shape is read through: the shape
+# defaults to the curve it requires (Andy, 2026-12-27), and only a STATED line is refused (implicit_sink_line);
+# tests/et_eff's comparator arm holds full_config.yaml to `shape: curve` for it.
+while IFS='|' read -r f evap sw want; do
+python3 - "$REF_SEP" "$WORK/evap_$f.yaml" "$evap" "$sw" <<'EVAPPY'
+import json, sys, yaml
+ref, out, evap, sw = sys.argv[1:5]
+cfg = yaml.safe_load(open(ref))
+cfg["evaporation"] = {"extinction_depth": 8, **json.loads(evap)}
+cfg["surface_water"].update(json.loads(sw or "{}"))
+yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
+EVAPPY
+    OUT=$(msg "$WORK/evap_$f.yaml"); got=$(echo "$OUT" | grep "config: ")
+    if [ -z "$want" ] && [ -z "$got" ] && echo "$OUT" | grep -q "Reading configuration file"; then
+        echo "  PASS  EVAPORATION $f is read through"
+    elif [ -n "$want" ] && echo "$OUT" | grep -qF "$want"; then echo "  PASS  EVAPORATION $f refused: $want"
+    else echo "  FAIL  EVAPORATION $f: expected '${want:-no refusal}', got: ${got:-no refusal}"; fail=1; fi
+done <<'EOF'
+iterated_default|{}||
+iterated_deficit|{"method": "iterated", "extinction": {"shape": "line", "acts_on": "deficit"}}||
+implicit_sink|{"method": "implicit_sink", "extinction": {"shape": "curve"}}||
+implicit_sink_default_shape|{"method": "implicit_sink"}||
+implicit_sink_none|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "none"}, "surface_transition": {"wtd_center": 0.05, "logistic_width": 0.1}}||
+netted|{"method": "netted"}||
+method_bogus|{"method": "taper"}||evaporation.method must be iterated | implicit_sink | netted
+netted_extinction|{"method": "netted", "extinction": {"shape": "line"}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
+netted_transition|{"method": "netted", "surface_transition": {"wtd_center": 0.05}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
+iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 0.05}}||evaporation.surface_transition belongs to method: implicit_sink
+iterated_none|{"method": "iterated", "extinction": {"acts_on": "none"}}||evaporation.extinction.acts_on: none is not built for method: iterated
+iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the fully coupled model's rule
+implicit_sink_all|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: implicit_sink
+implicit_sink_line|{"method": "implicit_sink", "extinction": {"shape": "line"}}||evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line
+implicit_sink_remove|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: implicit_sink
+implicit_sink_surplus|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink
+old_et_iterated|{"et_iterated": true}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_depth_ramp|{"depth_ramp": "line"}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_taper|{"taper": "all"}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_tapers|{"tapers": {"surface_transition": false, "depth_extinction": true}}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_et_sigmoid|{"et_sigmoid": {"wtd_center": 0.05, "logistic_width": 0.1}}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
 EOF
 
 # ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------

@@ -2,8 +2,8 @@
 # ASSUMES: fixed-dt, phreatic-et, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # TAPER OFF: the evaporation rule and the DISPOSAL of above-surface water are SEPARATE decisions.
 #
-# `evaporation.tapers.surface_transition: false` is the classic WTM / Fan Reinfelder et al. (2013)
-# groundwater-alone mode: below ground the recharge is max(0, P - ET), above ground it is
+# `evaporation.method: netted` (until 2026-12-27 `evaporation.tapers.surface_transition: false` with
+# et_iterated off) is the classic WTM / Fan Reinfelder et al. (2013) groundwater-alone mode: below ground the recharge is max(0, P - ET), above ground it is
 # P - open_water_evaporation. Until #130 that branch ALSO deleted every cell's standing water once
 # per cycle -- so choosing an EVAPORATION rule silently chose a DISPOSAL too, and stacked it on top
 # of whatever surface_water.collection.method the config asked for.
@@ -15,7 +15,7 @@
 # survives the step. Those are the two switches that give the three surface-water modes.
 #
 # BEFORE THIS SUITE, NOTHING RAN THE TAPER OFF. Three files in the tree set surface_transition:
-# false and not one was a test config. An entire regime had zero coverage, which is how the
+# false (now method: netted) and not one was a test config. An entire regime had zero coverage, which is how the
 # conflation survived and how the two recharge paths came to disagree about it unnoticed.
 #
 # FOUR ASSERTIONS, and this is the whole list:
@@ -28,8 +28,12 @@
 #                   it wiped and named distributed_recharge() as its twin, and it was not one, so the
 #                   disposal meant different things depending on infiltration_during_flow.
 #
-# ...plus a REFUSAL: taper-off with no explicit remove_after_step must exit nonzero naming the key,
-# because the historical behaviour is no longer implied and must not be silently re-chosen (#109).
+# ...plus a REFUSAL: a file that states the OLD taper-off, `evaporation.tapers.surface_transition: false`,
+# must exit nonzero, and the message must name surface_water.remove_after_step and evaporation.method: netted.
+# Until 2026-12-27 such a file without an explicit remove_after_step was refused for that alone, because the
+# historical disposal is no longer implied and must not be silently re-chosen (#109, #130). The key is now
+# refused by name whatever goes with it, and the #130 rule travels in that message: `method` was never written
+# to mean the deletion, so method: netted without the key keeps standing water, like every other method.
 #
 # Usage:  tests/taper_off/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -130,17 +134,18 @@ sys.exit(0 if ok else 1)
 PY
 rc=$?
 echo "  -- refusal --"
-# Taper-off with NO remove_after_step must be refused by name: the historical disposal is no longer
-# implied, and silently picking either value would change every pre-#130 taper-off config.
+# The OLD taper-off with NO remove_after_step, as a pre-#130 config wrote it, must be refused by name, and the
+# message must carry the #130 rule: silently picking either disposal would change every such config.
 emit refuse active_set true continuous 2 false
-sed -i '/^  remove_after_step:/d' "$WORK/refuse.yaml"
+sed -i -e '/^  remove_after_step:/d' \
+       -e 's|^  method: netted.*|  et_iterated: false\n  tapers:\n    surface_transition: false|' "$WORK/refuse.yaml"
 if "$WTM" "$WORK/refuse.yaml" > "$WORK/refuse.log" 2>&1; then
-  echo "  FAIL REFUSES (taper off without an explicit remove_after_step): exited 0"
+  echo "  FAIL REFUSES (the old taper-off key, without remove_after_step): exited 0"
   rc=1
-elif grep -q "surface_water.remove_after_step" "$WORK/refuse.log"; then
-  echo "  OK   REFUSES (taper off without an explicit remove_after_step): exits nonzero naming the key"
+elif grep -q "surface_water.remove_after_step" "$WORK/refuse.log" && grep -q "method: netted" "$WORK/refuse.log"; then
+  echo "  OK   REFUSES (the old taper-off key, without remove_after_step): exits nonzero naming remove_after_step and method: netted"
 else
-  echo "  FAIL REFUSES: exited nonzero but did not name surface_water.remove_after_step"
+  echo "  FAIL REFUSES: exited nonzero but did not name surface_water.remove_after_step and method: netted"
   rc=1
 fi
 [ $rc -eq 0 ] && echo "TAPER OFF TESTS PASSED"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """REWRITE A CONFIG FOR ONE OF THE TWO MODELS, as text: comments and @TOKENS@ stay as they are.
 
-    to_model.py integrated|separate [section.key=value ...] < in.yaml > out.yaml
+    to_model.py fully_coupled|sequentially_coupled [section.key=value ...] < in.yaml > out.yaml
 
   * the `model:` line is set, or added above the first section;
   * every key that belongs to the other model is dropped, with its comment, and so is a section that
@@ -14,7 +14,7 @@ itself refuses by, so there is no second list here to fall out of step with it.
 
 It does not choose values. A suite that runs one config under both models states, in its own run.sh, what
 the other model needs; tests/config_identity.py then holds the result to what the run resolved. Converting
-to `separate` without a routing is refused, as the model would refuse it.
+to `sequentially_coupled` without a routing is refused, as the model would refuse it.
 """
 import re
 import sys
@@ -30,7 +30,7 @@ def ownership(text=None):
     text = SOURCE.read_text() if text is None else text
     start = text.index("ModelKey>& model_keys() {")
     table = text[start:text.index("return keys;", start)]
-    owned = dict(re.findall(r'\{"([\w.]+)",\s*\{"(integrated|separate)"', table))
+    owned = dict(re.findall(r'\{"([\w.]+)",\s*\{"(fully_coupled|sequentially_coupled)"', table))
     if not owned:
         sys.exit("to_model.py: no keys found in model_keys(), src/parameters.cpp")
     return owned
@@ -120,19 +120,19 @@ def to_model(text, model, stated=()):
     for key, owner in owned.items():
         if owner != model:
             drop(lines, key)
-    # Both models take surface_water.routing, and the integrated one only as `off`: it stays only where it was asked for.
-    if model == "integrated" and "surface_water.routing" not in dict(stated):
+    # Both models take surface_water.routing, and the fully coupled one only as `off`: it stays only where it was asked for.
+    if model == "fully_coupled" and "surface_water.routing" not in dict(stated):
         drop(lines, "surface_water.routing")
-    if model == "separate":
+    if model == "sequentially_coupled":
         routing = find(lines, "surface_water.routing")
         if (routing is None and not any("@ROUTING" in l for l in lines)) or \
                 (routing and re.search(r":\s*in_solve\b", lines[routing[0]])):
-            sys.exit("to_model.py: model: separate needs surface_water.routing=continuous|impulse|off")
+            sys.exit("to_model.py: model: sequentially_coupled needs surface_water.routing=continuous|impulse|off")
     return "\n".join(lines)
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("integrated", "separate"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("fully_coupled", "sequentially_coupled"):
         sys.exit(__doc__)
     stated = []
     for a in sys.argv[2:]:

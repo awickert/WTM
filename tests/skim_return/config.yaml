@@ -9,7 +9,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -79,15 +79,13 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: true
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
-    logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
-  extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
-  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
-  tapers:
-    surface_transition: false
-    depth_extinction: true   # as above -- shipped taper configuration
+  method: iterated
+  extinction_depth: 8   # shipped. Evaporation is in every reference captured here, so this depth is part of
+                        # what the goldens PIN -- changing it invalidates them. Shipped values, examined and
+                        # owned, not idly defaulted.
+  extinction:
+    shape: line   # the shipped shape of the extinction taper (straight in stored water); this suite does not vary it
+    acts_on: all
 io:
   source: '@INPUTS@'
   region: 'et_eff'

@@ -417,17 +417,17 @@ def time_step_block(mode, dt):
 #                     two rank counts may satisfy the stop test at different cycles, which is a
 #                     different amount of simulated time, not a disagreement.
 #
-# The stop tolerance is the SHIPPED DEFAULT from config_separate.yaml (0.001 m of water, metric frac, 0.001 of
+# The stop tolerance is the SHIPPED DEFAULT from config_sequentially_coupled.yaml (0.001 m of water, metric frac, 0.001 of
 # cells) rather than a number invented for this demo. TOTAL is a CAP, not a target: if a run reaches
 # it, it did not converge, and that is reported rather than passed off as an equilibrium.
-EQ_TOL   = 0.001     # config_separate.yaml's shipped default: metres of WATER moved in a whole cycle
+EQ_TOL   = 0.001     # config_sequentially_coupled.yaml's shipped default: metres of WATER moved in a whole cycle
 EQ_FRAC  = 0.001     # ...at this fraction of cells
 EQ_YEARS = 20000     # the CAP. Reaching it means the run did not settle
 EQ_REPORT = 10       # steps per equilibrium check
 
 
 def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
-    """The run's configuration, in the nested-YAML schema (see config_separate.yaml at the repo root).
+    """The run's configuration, in the nested-YAML schema (see config_sequentially_coupled.yaml at the repo root).
 
     EVERY setting this run resolves to is stated here. That is the house rule for configs in this
     repo, and it is what makes a run reproducible from the file alone rather than from knowing which
@@ -466,7 +466,7 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     total_s = reports * report_interval * dt
     if mode == "ramp" and solver != "newton":
         sys.exit(f"--mode ramp is the Newton continuation and is refused on the {solver} path.")
-    return f"""model: separate   # FillSpillMerge between the groundwater solves; see config_separate.yaml
+    return f"""model: sequentially_coupled   # FillSpillMerge between the groundwater solves; see config_sequentially_coupled.yaml
 run:
   type: equilibrium
   initial_water_table: saturated   # was `supplied_wt 0`
@@ -498,16 +498,16 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: false     # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
-                         # 2026-12-10, when et_iterated became the default; _work_137/C4 is the new default
-  et_sigmoid:
+  method: implicit_sink       # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
+                         # 2026-12-10, when et_iterated (now method: iterated) became the default;
+                         # _work_137/C4 is the new default
+  surface_transition:
     wtd_center: 0.05
     logistic_width: 0.1
   extinction_depth: 8
-  depth_ramp: curve      # the surface_transition taper below is built on the curve; the default is line
-  tapers:
-    surface_transition: true
-    depth_extinction: true
+  extinction:
+    shape: curve         # method: implicit_sink is built on the curve, which is also its default (2026-12-27)
+    acts_on: deficit
 surface_water:
   routing: {sv['routing']}    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes
@@ -620,7 +620,7 @@ def main():
     ap.add_argument("--ranks", type=int, nargs="*", default=[4, 8])
     ap.add_argument("--map", action="store_true")
     ap.add_argument("--equilibrium", action="store_true",
-                    help="run until the water table stops moving (config_separate.yaml's shipped stop: 0.001 m "
+                    help="run until the water table stops moving (config_sequentially_coupled.yaml's shipped stop: 0.001 m "
                          "of water at 0.001 of cells) instead of for a fixed 15 cycles. Compares "
                          "solvers at the same PHYSICAL STATE. The cross-rank check is not meaningful "
                          "here -- two rank counts may satisfy the stop at different cycles -- so run "

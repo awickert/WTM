@@ -1,6 +1,6 @@
 # Corsica, transient: precipitation interpolated from the wet slice to the wet slice over the run.
 # The shipped defaults of 2026-12-19. Tokens are filled in by run.sh.
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   initial_water_table: saturated

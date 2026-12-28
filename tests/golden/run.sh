@@ -43,13 +43,15 @@ make_work golden
 emit_cfg() { # $1 inputs, $2 region, $3 routing, $4 initial_water_table, $5 run.type,
              # $6 time.total, $7 runoff_ratio, $8 time_start, $9 time_end   -> stdout config
              # ETMODEL=legacy (when unset) | eti selects the ET-model keys; see below.
-    local ETI=false T2=true ITER=1 RAMP=curve
-    [ "${ETMODEL:-legacy}" = eti ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
+    # evaporation.method and what follows from it. IMPLICIT_SINK keeps (implicit_sink) or deletes (iterated) the lines of the
+    # surface_transition section, which only implicit_sink takes.
+    local METHOD=implicit_sink ACTS=deficit ITER=1 RAMP=curve IMPLICIT_SINK='s| @IMPLICIT_SINK@||'
+    [ "${ETMODEL:-legacy}" = eti ] && { METHOD=iterated; ACTS=all; ITER=4; RAMP=line; IMPLICIT_SINK='/@IMPLICIT_SINK@/d'; }
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@ROUTING@|$3|g" -e "s|@IWT@|$4|g" \
         -e "s|@RUNTYPE@|$5|g" -e "s|@TOTAL@|$6|g" -e "s|@RR@|$7|g" \
-        -e "$(ratio_of_sed "$7" "$( [ "$T2" = true ] && echo precipitation || echo surplus )")" \
+        -e "$(ratio_of_sed "$7" "$( [ "$METHOD" = implicit_sink ] && echo precipitation || echo surplus )")" \
         -e "s|@TSTART@|$8|g" -e "s|@TEND@|$9|g" \
-        -e "s|@ETI@|$ETI|g" -e "s|@T2@|$T2|g" -e "s|@RAMP@|$RAMP|g" -e "s|@ITER@|$ITER|g" \
+        -e "$IMPLICIT_SINK" -e "s|@METHOD@|$METHOD|g" -e "s|@ACTS_ON@|$ACTS|g" -e "s|@RAMP@|$RAMP|g" -e "s|@ITER@|$ITER|g" \
         -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
 }
 
@@ -89,11 +91,11 @@ case_cfg() {
       # surface_water.fsm_coupling now defaults to `continuous`, which would leave `impulse`
       # unexercised by every arm here -- and an alternative nobody runs is one that rots quietly.
       fsm_impulse)   emit_cfg "$FSM" fsm_test         impulse    supplied  equilibrium 6yr 0      t0 t0 ;;
-      # THE ITERATED ET MODEL UNDER routing: continuous: et_iterated on, taper 2 off, 4 coupling passes,
+      # THE ITERATED ET MODEL UNDER routing: continuous: evaporation.method: iterated, 4 coupling passes,
       # with everything else as in the legacy case on the same fixture. This was the default from
-      # 2026-12-10 until 2026-12-21, when the integrated model became it, and the
+      # 2026-12-10 until 2026-12-21, when the fully coupled model became it, and the
       # cases were named default_* until 2026-12-24. They pin the FillSpillMerge coupling with its own
-      # ET model, NOT the integrated model, which no case here runs (tests/golden_in_solve does).
+      # ET model, NOT the fully coupled model, which no case here runs (tests/golden_in_solve does).
       # Chosen to cover lakes (fsm_evap1's fixture), the runoff_ratio
       # channel (fsm_runoff's), a transient (transient's), and an arid table inside the extinction ramp
       # (tests/et_eff's fixture, the only one with ET above precipitation).

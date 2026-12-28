@@ -8,7 +8,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@.
 
-model: integrated
+model: fully_coupled
 run:
   type: equilibrium
   equilibrium_stop:

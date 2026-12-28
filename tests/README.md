@@ -5,9 +5,9 @@ Run the tests for the model and the area you changed. Run everything before a pu
 
 ## The two models
 
-- **The new model: lakes in the solve.** `model: integrated`. Every lake is followed inside the
+- **The new model: lakes in the solve.** `model: fully_coupled`. Every lake is followed inside the
   groundwater solve.
-- **The old behavior: the FillSpillMerge coupling.** `model: separate`, with
+- **The old behavior: the FillSpillMerge coupling.** `model: sequentially_coupled`, with
   `surface_water.routing: continuous` or `impulse`. FillSpillMerge moves surface water between solves. It stays selectable, and its whole suite stays,
   so that we know it still works.
 
@@ -17,32 +17,34 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `model: integrated` | 12 | 222 s |
-| `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
-| `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
+| `fully_coupled` | assertions on runs with `model: fully_coupled` | 21 | 331 s |
+| `sequentially_coupled` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 38 | 455 s |
+| `subsurface` | every model run states `routing: off`: groundwater only | 19 | 122 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (36 suites, 365 s one at a
-time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (73, 810 s), as it always has.
+`tests/check.sh --model fully_coupled` runs `fully_coupled` + `subsurface` + `tools` (45 suites, 474 s one at a
+time). `tests/check.sh --model sequentially_coupled` runs `sequentially_coupled` + `subsurface` + `tools` (62 suites,
+598 s). `tests/check.sh all` runs every suite of both (83, 929 s), as it always has. (The counts and times are what
+`tests/check.sh` lists on 2026-12-28, placeholders included. The first two values were `in-solve` and `old-coupling`,
+and the selections `--model new` and `--model old`, until 2026-12-28; the old words are refused by name.)
 
 The model is read from the `model:` and `routing:` lines a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
 
-- `lake_in_solve` is `in-solve`; its `continuous` runs are there to be compared against.
+- `lake_in_solve` is `fully_coupled`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
-  `old-coupling`, and each also holds arms with `routing: off`. `--model new` does not run those arms.
+  `sequentially_coupled`, and each also holds arms with `routing: off`. `--model fully_coupled` does not run those arms.
 - `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
-  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
+  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `sequentially_coupled`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
-  `routing: off`, although the collectors and the taper they test do not exist in the integrated model.
+  `routing: off`, although the collectors and the taper they test do not exist in the fully coupled model.
 
 A config runs under the other model once `tests/to_model.py` has rewritten it: it sets the `model:` line, drops
 the other model's settings, and states the values it is given. It reads which setting belongs to which model
 from the model's own table (`model_keys()` in `src/parameters.cpp`). `tests/lib.sh` holds the one list of what
-an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
+a `fully_coupled` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES`).
 
-**The new-model suites.** `in-solve` holds these, and the lake cases of the unit binary:
+**The new-model suites.** `fully_coupled` holds these, and the lake cases of the unit binary:
 
 - `lake_in_solve`: two basins that fill, merge and spill over a sill; the same lakes at every step size
   and on 1 and 2 ranks; the runoff split, the scaled residual.
@@ -67,17 +69,17 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
   first half ended with, and its residual continues the unbroken run's); under adaptive steps, from 1 rank
   to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
   coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
-- `lake_in_solve_settings`: that every file must state its model, and what `model: integrated` refuses by name (other solvers and integrators, other
+- `lake_in_solve_settings`: that every file must state its model, and what `model: fully_coupled` refuses by name (other solvers and integrators, other
   collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
   residual elsewhere, the retired dev keys), and that each setting of one model is refused by the other.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
-- `lake_in_solve_adaptive`: the integrated model with its default adaptive steps: the same steps, the same error
+- `lake_in_solve_adaptive`: the fully coupled model with its default adaptive steps: the same steps, the same error
   estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
   with catchment owners; the step size carried across a report; few extra steps for more reports; and the
   placement of the water handed between coupling passes the same on 1 and 4 ranks where cells sit at the surface.
-- `secant_not_in_solve`: the secant step between coupling passes is not taken under the integrated model and still is under
-  the separate one, and the placement each pass hands the next is the same on 1 and 4 ranks.
+- `secant_not_in_solve`: the secant step between coupling passes is not taken under the fully coupled model and still is under
+  the sequentially coupled one, and the placement each pass hands the next is the same on 1 and 4 ranks.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
@@ -85,11 +87,11 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
 - `neighbor_crossing`: a step in which a cell goes from above or between its neighbors to below all of them is
   refused under adaptive steps and retried at a quarter of its length, the final table holds no such cell, and a
   fixed step that makes them reports as many as its raster holds; the same on 1 and 4 ranks (Corsica, one 4-yr step).
-- `config_defaults`: `config_integrated.yaml` and `config_separate.yaml` as shipped each resolve, key by key, to
+- `config_defaults`: `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml` as shipped each resolve, key by key, to
   what a config of that model stating only the required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
   resolves to (2026-12-24).
 - `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
-  basins, a moving pit, arid ground, many small basins) under `model: integrated` with every method setting
+  basins, a moving pit, arid ground, many small basins) under `model: fully_coupled` with every method setting
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
   4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
@@ -101,7 +103,7 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
   expected failures: a spilling lake whose spill side is a row of cells at the lake's level, which the time model feeds
   while their table stands below the ground (2026-12-26).
 
-**The new-model suite is not complete.** Still to come in `integrated` form (the gaps listed on
+**The new-model suite is not complete.** Still to come in `fully_coupled` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
 below the surface (arid ground, every class of the depth ramp); the knife edge where open-water evaporation equals
 precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
@@ -116,7 +118,7 @@ ranks), and each suite fails the day its fault is mended, so that the check is p
 the budget open at one report, was recorded beside `REPORT_TOL` in `lake_in_solve_ranks`. The books
 of the runoff split and the budget open at one report were repaired on 2026-12-24 and their checks
 promoted (`lake_in_solve_budget` INPUT, OCEAN and SHARE; `lake_in_solve_ranks` REPORT_TOL and STORED).
-Until all this is done, a change to shared code is not certified by `--model new` alone.
+Until all this is done, a change to shared code is not certified by `--model fully_coupled` alone.
 
 ## The commands
 
@@ -125,9 +127,9 @@ Until all this is done, a change to shared code is not certified by `--model new
 | `tests/check.sh` | nothing: lists the areas and the models, with suite counts and times |
 | `tests/check.sh unit` | the unit level: no model fixture, 6 s |
 | `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and the `golden` area (`golden`, `golden_in_solve`) |
-| `tests/check.sh --model new` | every suite for the new model |
-| `tests/check.sh --model old` | every suite for the old behavior |
-| `tests/check.sh --model new <area>...` | those areas, only the suites for the new model (likewise `old`) |
+| `tests/check.sh --model fully_coupled` | every suite for the fully coupled model |
+| `tests/check.sh --model sequentially_coupled` | every suite for the sequentially coupled model |
+| `tests/check.sh --model fully_coupled <area>...` | those areas, only the suites for that model (likewise `sequentially_coupled`) |
 | `tests/check.sh --changed` | areas chosen from the files changed against `HEAD` |
 | `tests/check.sh required -j 8` | the cross-configuration suites (33 with the unit level and `golden`) |
 | `tests/check.sh all -j 8` | every suite (62) |
@@ -166,11 +168,12 @@ with each suite's measured time and its number of model runs. `tests/check.sh` s
 directory is missing from it, or if a suite's row names no model.
 
 The `golden` area holds two suites, one for each model, and both join every area run. `golden` is
-`old-coupling`: ten of its eleven cases run the FillSpillMerge coupling and one runs with
+`sequentially_coupled`: ten of its eleven cases run the FillSpillMerge coupling and one runs with
 `routing: off`. The four cases that pin `routing: continuous` with the iterated ET model are named
 `continuous_eti_*`; they were `default_*` until 2026-12-24, from the ten days when that was the
-default. `golden_in_solve` (2026-12-24) is `in-solve`: five of the same fixtures under the default
-model. `--model new` keeps `golden_in_solve` and leaves `golden` out; `--model old` the reverse.
+default. `golden_in_solve` (2026-12-24) is `fully_coupled`: five of the same fixtures under the default
+model. `--model fully_coupled` keeps `golden_in_solve` and leaves `golden` out; `--model sequentially_coupled` the
+reverse.
 
 Three suites take a third of the one-at-a-time total: `combination_sweep` (114 s, 106 model
 runs), `budget_step_ledger` (45 s, 63 runs) and `fsm_exit_path` (31 s, 12 runs, two of them at 8000
@@ -180,8 +183,8 @@ steps).
 
 | what you changed | while working | when the change is done |
 |---|---|---|
-| the lakes in the solve (the lake network, the lake path, evaporation along the path) | `tests/check.sh --model new coupling` | `tests/check.sh --model new` |
-| the FillSpillMerge coupling, a collector, the tapers, `et_iterated` | `tests/check.sh --model old <area>` | `tests/check.sh --model old` |
+| the lakes in the solve (the lake network, the lake path, evaporation along the path) | `tests/check.sh --model fully_coupled coupling` | `tests/check.sh --model fully_coupled` |
+| the FillSpillMerge coupling, a collector, the sequentially coupled model's evaporation (`evaporation.method`) | `tests/check.sh --model sequentially_coupled <area>` | `tests/check.sh --model sequentially_coupled` |
 | the groundwater solve, the integrators, the step controller, the boundaries, input reading | `tests/check.sh <area>` | `tests/check.sh required -j 8` |
 | a test helper or the unit binary | `tests/check.sh unit` | `tests/check.sh required -j 8` |
 
@@ -216,7 +219,7 @@ and likewise `tests/golden/run.sh --generate`. Each reference records its commit
 reason and command; review the diff, and commit the references on their own.
 
 `golden_in_solve` pins the model as a user gets it, so it is regenerated also when a default changes on
-purpose: its DEFAULTS check fails first and names the keys, `config_integrated.yaml` follows the new default, and
+purpose: its DEFAULTS check fails first and names the keys, `config_fully_coupled.yaml` follows the new default, and
 the references are made again with that as the reason.
 
 ### Remakes, recorded

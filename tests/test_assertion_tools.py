@@ -260,7 +260,7 @@ def _convert(text, *args):
     return r.returncode, r.stdout
 _LAKE = """\
     # a header
-    model: integrated
+    model: fully_coupled
     surface_water:
       runoff_ratio: 0.3   # shared, and stays
       coupling:
@@ -272,17 +272,17 @@ _LAKE = """\
     solver:
       tolerance: 1e-8
     """
-_rc, _out = _convert(_LAKE, "separate", "surface_water.routing=continuous", "surface_water.coupling.tolerance=0.01")
+_rc, _out = _convert(_LAKE, "sequentially_coupled", "surface_water.routing=continuous", "surface_water.coupling.tolerance=0.01")
 _lines = [l.split("#")[0].rstrip() for l in _out.splitlines()]
-check("to_model: the model line is set", "model: separate" in _lines, True)
+check("to_model: the model line is set", "model: sequentially_coupled" in _lines, True)
 check("to_model: the other model's keys go, with their comments",
       [w for w in ("tolerance_share", "lake_owners", "and its second", "dev:") if w in _out], [])
 check("to_model: shared keys stay", [w for w in ("  runoff_ratio: 0.3", "    iterations: 12", "  tolerance: 1e-8") if w not in _lines], [])
 check("to_model: a stated value lands in its own section",
       _lines.index("    tolerance: 0.01") - _lines.index("  coupling:") in (1, 2) and "  routing: continuous" in _lines, True)
-check("to_model: separate without a routing is refused", _convert(_LAKE, "separate")[0] != 0, True)
-_rc, _back = _convert(_out, "integrated")
-check("to_model: back to integrated, no separate key is left",
+check("to_model: sequentially_coupled without a routing is refused", _convert(_LAKE, "sequentially_coupled")[0] != 0, True)
+_rc, _back = _convert(_out, "fully_coupled")
+check("to_model: back to fully_coupled, no sequentially_coupled key is left",
       (_rc, [w for w in ("routing", "tolerance: 0.01") if w in _back]), (0, []))
 
 

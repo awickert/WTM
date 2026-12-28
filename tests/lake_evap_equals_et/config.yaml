@@ -6,16 +6,16 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: WTM has no switch between soil ET and lake evaporation -- it BLENDS them
-# as a logistic in water-table depth (evaporation.et_sigmoid). So when ET and open-water evaporation
+# as a logistic in water-table depth (evaporation.surface_transition, under method: implicit_sink). So when ET and open-water evaporation
 # are EQUAL there is nothing to transition between, and the sigmoid's SHAPE must not matter at all.
 #
-# THAT MAKES evaporation.et_sigmoid THE SUBJECT, not a background default. Two arms vary it by 20x in
+# THAT MAKES evaporation.surface_transition THE SUBJECT, not a background default. Two arms vary it by 20x in
 # both centre and width; two fixtures (`eq`, ET == owe, and `neq`, ET != owe) decide whether the shape
 # is supposed to be invisible. Both overrides live in run.sh, where the pairing is.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@, @WTDC@, @WIDTH@.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -92,16 +92,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # the legacy method, the default until 2026-12-10, with its default extinction: the result is obtained under it
+  surface_transition:
     wtd_center: @WTDC@   # PER-ARM: THE SUBJECT. arm `a` uses the shipped 0.05, arm `b` a 20x deeper centre
     logistic_width: @WIDTH@   # PER-ARM: THE SUBJECT. arm `a` the shipped 0.1, arm `b` a 20x wider transition
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # both tapers SHIPPED-ON; the result is obtained under the default taper configuration
-    depth_extinction: true   # as above -- shipped taper configuration
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '@INPUTS@'
   region: '@REGION@'   # PER-ARM: `eq` has ET == open-water evaporation (the shape must be invisible);

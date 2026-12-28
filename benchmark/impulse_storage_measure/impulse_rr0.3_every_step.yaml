@@ -20,7 +20,7 @@
 #
 # TOKENS substituted by run.sh: /home/awickert/models/WTM/tests/fsm_consistency/inputs, /tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_dtcarry/../dtinv_old, rfx, 0.3, fixed, 0.1.
 
-model: separate
+model: sequentially_coupled
 run:
   type: equilibrium
   equilibrium_stop:
@@ -86,15 +86,14 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # the legacy method, the default until 2026-12-10, with its default extinction: the result is obtained under it
+  surface_transition:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: curve   # the surface_transition taper below is built on the curve; the default is line
-  tapers:
-    surface_transition: true   # both tapers SHIPPED-ON; the result is obtained under the default taper configuration
-    depth_extinction: true   # as above -- shipped taper configuration
+  extinction:
+    shape: curve   # method: implicit_sink (above) is built on the curve, which is also its default (2026-12-27)
+    acts_on: deficit   # implicit_sink's default
 io:
   source: '/home/awickert/models/WTM/tests/fsm_consistency/inputs'
   region: 'fsm_test'

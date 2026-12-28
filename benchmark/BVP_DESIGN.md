@@ -74,19 +74,19 @@ Storage is dropped: no storedVolume difference, no step length, no TR-BDF2 stage
 
 ## 2. Is this the model's own equilibrium? The recharge term by term
 
-The BVP answer is meant to be the integrated model's equilibrium for the given lake levels. What the
-integrated model adds to and takes from a land cell's ground water, and whether any of it depends on time or on
+The BVP answer is meant to be the fully coupled model's equilibrium for the given lake levels. What the
+fully coupled model adds to and takes from a land cell's ground water, and whether any of it depends on time or on
 the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_step_recharge`; and
 `src/transient_groundwater.cpp` `FormFunctionLocal`, `tr_stage` 1 and 2):
 
 | term | in the transient model | depends on the step? | in the BVP run |
 |---|---|---|---|
 | precipitation P | `precip / yr * dt`, rasters constant in an equilibrium run | the depth scales with dt; the RATE does not | the rate P |
-| runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the integrated model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
+| runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the fully coupled model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
 | land evaporation | along the cell's path through a stage of length tau (`evaporation_path`, `LineRamp`): dV/dt = inflow - E(V) below ground, E = min(L, R) + (L - R)_+ a(V) (`land_rate`, since 2026-12-26; L a(V) before); L at and above the surface on a cell no lake stands on | the stage's integral depends on tau, but only because V moves during it; with V stationary the rate is E(V) for any tau | E(V(w)), the path's own rate. A unit test holds them to each other: a path started at the V where the inflow equals E(V) stays there and evaporates inflow x tau, with and without precipitation |
 | open-water evaporation | only on a cell a lake may stand on (`pondable`) | no | lake cells are held (section 3), so it does not enter the groundwater equations |
 | skim / seepage | the active set: max(w - ceiling, R), what is discarded is shed | no | the same complementarity, ceiling = ground |
-| coupling hand-off, FillSpillMerge | not used by the integrated model since 2026-12-25 (CHANGELOG, Unreleased); the extended FSM moves surface water to depressions, i.e. to lake cells | - | none on non-lake land. INFERENCE from the code and the CHANGELOG: water routed over the surface ends where water stands, which is a lake cell, and those are held |
+| coupling hand-off, FillSpillMerge | not used by the fully coupled model since 2026-12-25 (CHANGELOG, Unreleased); the extended FSM moves surface water to depressions, i.e. to lake cells | - | none on non-lake land. INFERENCE from the code and the CHANGELOG: water routed over the surface ends where water stands, which is a lake cell, and those are held |
 | storage | (V(w) - V(w^n)) and the stage weights | yes | dropped |
 | transmissivity | instantaneous, or T-bar under `solver.t_bar` | T-bar only | instantaneous; t_bar refused |
 
@@ -113,7 +113,7 @@ HELD means a Dirichlet head (f = h - level): the lake is the boundary the ground
 is Andy's "know where the water level is in the lakes ... and solve everything as a boundary value problem". A
 held lake can therefore feed the ground around it, as a real lake at that level would.
 
-THE SPILL LEVEL, exactly: the integrated model's depression hierarchy (`g_drainage.hierarchy`, from
+THE SPILL LEVEL, exactly: the fully coupled model's depression hierarchy (`g_drainage.hierarchy`, from
 `wtm::hierarchy_of_network` on rank 0, the one the extended FSM is read from) gives each cell its leaf
 depression, `label[c]`, and each depression its spill elevation, `deps[label].out_elev`. A land cell c is held
 at `out_elev(label[c])` when `label[c]` is not the ocean, that level is finite, and it is at or above z_c.
@@ -194,7 +194,7 @@ iterations, the residual evaluations, the wall time, and the guards that acted.
 The solved table, w = h - z on every land cell (a held lake cell's w is the depth of its lake), written as the
 ordinary output raster `<outfile_prefix>000000000_0yr.tif` through `write_snapshot` with no step taken, which
 is the table-alone file (not a restart file: it carries no state, because there is none). Any normal run
-starts from it with `run.initial_water_table: <that path>`; the integrated model then takes the standing water
+starts from it with `run.initial_water_table: <that path>`; the fully coupled model then takes the standing water
 up with the extended FSM before its first step (`take_up_supplied_table`), so held lakes become lakes.
 
 It also prints the BVP budget, m3/yr: recharge in, evaporation, seepage at pinned cells, the net flow into
@@ -214,7 +214,7 @@ the sum. tests/bvp_analytic holds it to the closed form for a lake in a strip.
 
 ## 7. Configuration
 
-`run.type: bvp` under `model: integrated`. Its own section:
+`run.type: bvp` under `model: fully_coupled`. Its own section:
 
     bvp:
       lakes: ground             # raster:<path> | ground | spill | full   (config_bvp.yaml documents each)
@@ -226,8 +226,8 @@ Refused under `run.type: bvp`, by name, because nothing in a BVP run reads them:
 `run.equilibrium_stop`, `solver.*` other than `solver.smoothing` (and `solver.t_bar: true`),
 `surface_water.coupling`, `dev`, and the trace channels and extra rasters that are made per step. The `bvp`
 section is refused under any other run type. `solver.time_step.dt` is not required: a BVP run has no step.
-The `bvp` keys belong to `model: integrated` (`model_keys`), because its evaporation is the integrated
-model's.
+The `bvp` keys belong to `model: fully_coupled` (`model_keys`), because its evaporation is the fully
+coupled model's.
 
 ## 8. Cost and blast radius
 
@@ -236,7 +236,7 @@ transient ones, so that T, the faces and the boundary rules have one definition)
 `src/evaporation_path.hpp` (the path's stationary rate as a function, and its identity test in
 `src/test_evaporation_path.cpp`), `src/WTM.cpp` (the dispatch in `run()`, the run-type check in `initialise()`,
 the lake levels on rank 0, the output), `src/parameters.{hpp,cpp}` (the keys, the refusals, the defaults),
-`config_integrated.yaml` (the section, commented, with every option and default), `CHANGELOG.md`, and two new
+`config_fully_coupled.yaml` (the section, commented, with every option and default), `CHANGELOG.md`, and two new
 suites: `tests/bvp_analytic` (a 1-D strip with uniform recharge between two coasts, the parabola; and with a
 plateau that the parabola would rise above, the seepage face) and `tests/bvp_start` (a lake fixture: an
 equilibrium run from the BVP answer with `lakes: spill` against one from saturated, in residual evaluations).
@@ -298,19 +298,19 @@ The settled run is settled there (last report's change, median 2.2e-08 m). So th
 water near its lakes that these BVP equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the BVP
 cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
 
-LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region svspill; Agate jobs 11258885, 11269139):
-a spilling bowl whose spill side is a column of cells with the ground exactly at the lake's level. The time run leaves
-those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equation at its settled table is out by
-+5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
-holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
-water. Whether that mechanism is Minneopa's is not measured.
+LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region bowl_spilling_flat_sill, then named
+svspill; Agate jobs 11258885, 11269139): a spilling bowl whose spill side is a column of cells with the ground
+exactly at the lake's level. The time run leaves those cells 0.52 to 1.64 m below their ground and feeds them (the
+BVP cell equation at its settled table is out by +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet
+cells leaves them free (lower), given spill or full holds them at the lake's level (higher). The same bowl with one
+sill cell at the lake's level agrees to 6.4e-12 m of water. Whether that mechanism is Minneopa's is not measured.
 
-LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on svspill is the
-TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's answer with the north half of the rim
-column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m below min(A, 0)) settle up to 0.162 m
-apart, all at the rim, with the lake at its sill.
+LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on
+bowl_spilling_flat_sill is the TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's
+answer with the north half of the rim column lowered 0.3 m; C the rim raised to its ground; D every land cell 2 m
+below min(A, 0)) settle up to 0.162 m apart, all at the rim, with the lake at its sill.
 
-THE SWEEP (job 11330012; svspill's bowl with land evaporation E and no open-water evaporation; precipitation 0.3
+THE SWEEP (job 11330012; the spilling bowl with land evaporation E and no open-water evaporation; precipitation 0.3
 m/yr; the lake level read at the bowl's center, the sill 12.0 m; the spread the largest |h - h_A| over the land of
 B, C, D; the last two columns the largest difference in water, time run against BVP, at the tight level):
 
@@ -330,7 +330,7 @@ a land rate below the precipitation is met at any depth (wtm::land_rate), so eva
 non-uniqueness: it removes it ONLY BY LOWERING THE LAKE OFF ITS SILL. While the lake spills (0 to 0.02 m/yr) the
 starts still differ by 0.155 to 0.162 m.
 
-IN THE SUITE: svspill carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); svspill_noet is the bowl
-without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim column sits at
-its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
+IN THE SUITE: bowl_land_et carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); bowl_spilling_flat_sill
+is the bowl without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim
+column sits at its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
 when a spilling lake's rim cells sit at its level.

@@ -249,15 +249,16 @@ schema and the bridge; a config still carrying it aborts and names it.
 ## Evaporation and tapers
 
 The bridge exposes the taper *parameters* but not the *toggles*, which is an odd half-migration: a user
-can retune the sigmoid but cannot turn it off.
+can retune the sigmoid but cannot turn it off. (Closed since: the toggles became config keys, and on 2026-12-27
+they became `evaporation.method` and `evaporation.extinction.acts_on`; the table gives today's keys.)
 
 | flag | what it does | status | YAML today |
 |---|---|---|---|
-| `-wtm_evap_taper_wtdc` | sigmoid centre | **RETIRED** (was 1:1) | `evaporation.et_sigmoid.wtd_center` |
-| `-wtm_evap_taper_s` | sigmoid width | **RETIRED** (was 1:1) | `evaporation.et_sigmoid.logistic_width` |
+| `-wtm_evap_taper_wtdc` | sigmoid centre | **RETIRED** (was 1:1) | `evaporation.surface_transition.wtd_center` |
+| `-wtm_evap_taper_s` | sigmoid width | **RETIRED** (was 1:1) | `evaporation.surface_transition.logistic_width` |
 | `-wtm_extinction_depth` | extinction depth | **RETIRED** (was 1:1) | `evaporation.extinction_depth` |
-| `-wtm_evap_taper` | taper 2 **on/off** | **GAP — user** | none — parameters are configurable, the switch is not |
-| `-wtm_extinction` | taper 3 **on/off** | **GAP — user** | none — same |
+| `-wtm_evap_taper` | taper 2 **on/off** | **RETIRED** | `evaporation.method: implicit_sink` (sequentially coupled model) |
+| `-wtm_extinction` | taper 3 **on/off** | **RETIRED** | `evaporation.extinction.acts_on: deficit \| none` (under implicit_sink) |
 
 ## Transmissivity and boundaries
 

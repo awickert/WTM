@@ -20,7 +20,7 @@
 #
 # `newton` here is PLAIN Newton at fixed dt: it was a bare flag before the config owned it, so the
 # dt-continuation ramp is declined rather than inherited.
-model: separate
+model: sequentially_coupled
 run:
   type: transient
   equilibrium_stop:
@@ -106,16 +106,15 @@ parallel:
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
   layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
-  et_sigmoid:
+  method: implicit_sink   # INERT here: routing: off and no cell is driven across the surface on this fixture
+  surface_transition:
     wtd_center: 0.05   # INERT: routing is off and both tapers are off below
     logistic_width: 0.1   # INERT, as above
-  extinction_depth: 8   # INERT: it gates the depth_extinction taper, which is off
-  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
-                      # which is built on the curve and is refused with the line
-  tapers:
-    surface_transition: true   # INERT here: routing: off and no cell is driven across the surface on this fixture
-    depth_extinction: true   # SHIPPED-ON; see the note on surface_transition
+  extinction_depth: 8   # INERT: it gates the extinction taper (acts_on, below)
+  extinction:
+    shape: curve   # NOT the shipped shape (line): this suite runs the legacy method: implicit_sink,
+                   # which is built on the curve and is refused with the line
+    acts_on: deficit   # SHIPPED-ON; see the note on method
 io:
   source: '@INPUTS@'
   region: 'ghostbc'

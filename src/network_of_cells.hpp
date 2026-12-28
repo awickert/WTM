@@ -4,8 +4,8 @@
 // caller says, or none. A full raster is the list that holds every cell.
 //
 // What is WTM's, and kept here: the exits by kind (coast, catchment_boundary, outlet), that an ocean cell counts as the
-// coast, and model: separate's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
-// network.
+// coast, and model: sequentially_coupled's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
+// network, written into the raster's arrays as any hierarchy of the raster's cells is (write_hierarchy_to_raster).
 #pragma once
 
 #include "network_hierarchy.hpp"
@@ -55,28 +55,30 @@ SurfaceNetwork network_of_raster(const int nx, const int ny, const float* elevat
   return richdem::dephier::NetworkOfRaster<richdem::Topology::D8>(nx, ny, elevation, row_area, is_ocean, tag(ExitKind::COAST));
 }
 
-// MODEL: SEPARATE'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
-// weighted by `row_area`, written back as the raster's arrays FillSpillMerge reads. On entry `label` holds OCEAN where
-// the ocean is and NO_DEP elsewhere. On return `label` holds each cell's leaf depression or OCEAN, `final_label` the
-// smallest depression that floods it or OCEAN, and `flowdirs` the direction (1 to 8) of the neighbor that receives its
-// water, or NO_FLOW for a pit and the ocean.
-inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& dem, const std::vector<double>& row_area,
-                                               richdem::Array2D<richdem::dephier::dh_label_t>& label,
-                                               richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
-                                               richdem::Array2D<richdem::flowdir_t>& flowdirs) {
-  namespace dh = richdem::dephier;
-  const int         nx = dem.width(), ny = dem.height();
-  const std::size_t n  = dem.size();
+// The raster's arrays that FillSpillMerge reads, each of the ground's size, or a refusal.
+inline void require_raster_arrays(const richdem::Array2D<float>& dem, const richdem::Array2D<richdem::dephier::dh_label_t>& label,
+                                  const richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
+                                  const richdem::Array2D<richdem::flowdir_t>& flowdirs) {
+  const int nx = dem.width(), ny = dem.height();
   if (label.width() != nx || label.height() != ny || final_label.width() != nx || final_label.height() != ny ||
       flowdirs.width() != nx || flowdirs.height() != ny)
     throw std::runtime_error("hierarchy of a raster: the label, final_label and flowdirs arrays differ in size from the ground");
-  for (std::size_t c = 0; c < n; c++)
-    if (label(c) != dh::OCEAN && label(c) != dh::NO_DEP)
-      throw std::runtime_error("Label array given to the hierarchy of a raster must contain only NO_DEP and OCEAN labels!");
+}
 
-  NetworkHierarchy h = hierarchy_of_network(
-      network_of_raster(nx, ny, dem.data(), row_area, [&](const std::size_t c) { return label(c) == dh::OCEAN; }));
-
+// THE HIERARCHY OF A NETWORK OF THE RASTER'S CELLS, numbered row by row, written as the raster's arrays FillSpillMerge
+// reads: `label` each cell's leaf depression or OCEAN, `final_label` the smallest depression that floods it or OCEAN,
+// and `flowdirs` the direction (1 to 8) of the neighbor that receives its water, or NO_FLOW for a pit, the ocean, a
+// cell that is not in the network, and a cell whose water leaves by an exit (FillSpillMerge sends the water of an
+// OCEAN cell with no flow to the ocean, fill_spill_merge.hpp, MoveWaterIntoPits).
+inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::Array2D<float>& dem,
+                                      richdem::Array2D<richdem::dephier::dh_label_t>& label,
+                                      richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
+                                      richdem::Array2D<richdem::flowdir_t>& flowdirs) {
+  require_raster_arrays(dem, label, final_label, flowdirs);
+  const int         nx = dem.width();
+  const std::size_t n  = dem.size();
+  if (h.label.size() != n || h.final_label.size() != n || h.receiver.size() != n)
+    throw std::logic_error("hierarchy of a raster: the hierarchy is not of the raster's cells");
   constexpr auto dx = richdem::get_dx_for_topology<richdem::Topology::D8>();
   constexpr auto dy = richdem::get_dy_for_topology<richdem::Topology::D8>();
   for (std::size_t c = 0; c < n; c++) {
@@ -92,6 +94,26 @@ inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& de
     if (flowdirs(c) == richdem::NO_FLOW)
       throw std::logic_error("hierarchy of a raster: a cell's water runs to a cell that does not touch it");
   }
+}
+
+// MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
+// weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). On entry `label` holds OCEAN
+// where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those outside the study
+// area with the sea, and the map's own edge is closed.
+inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& dem, const std::vector<double>& row_area,
+                                               richdem::Array2D<richdem::dephier::dh_label_t>& label,
+                                               richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
+                                               richdem::Array2D<richdem::flowdir_t>& flowdirs) {
+  namespace dh = richdem::dephier;
+  require_raster_arrays(dem, label, final_label, flowdirs);
+  const std::size_t n = dem.size();
+  for (std::size_t c = 0; c < n; c++)
+    if (label(c) != dh::OCEAN && label(c) != dh::NO_DEP)
+      throw std::runtime_error("Label array given to the hierarchy of a raster must contain only NO_DEP and OCEAN labels!");
+
+  NetworkHierarchy h = hierarchy_of_network(network_of_raster(dem.width(), dem.height(), dem.data(), row_area,
+                                                              [&](const std::size_t c) { return label(c) == dh::OCEAN; }));
+  write_hierarchy_to_raster(h, dem, label, final_label, flowdirs);
   return std::move(h.deps);
 }
 

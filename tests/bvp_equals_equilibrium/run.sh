@@ -12,7 +12,7 @@
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one:
 #   TABLE  the largest difference in WATER VOLUME, |V(wtd_eq) - V(wtd_bvp)|, over the land cells (wtm_volume,
-#          the integrated model's storage law; the head difference is printed beside it). (1) the table each solve
+#          the fully coupled model's storage law; the head difference is printed beside it). (1) the table each solve
 #          settles, whose stopping tests are in water; (2) the table each writes; (3) yes: the written table is the
 #          solved one.
 #   BOOKS  with no lake, the time run's last report against the BVP budget, each term over the recharge:
@@ -23,9 +23,12 @@
 #          a defect stays (Andy's rule, "noise scales, a defect plateaus"). Asserted: a passing case's tight gap is
 #          below its loose one. Run on demand: it is three times the work.
 #
+# CASE NAMES. Since 2026-12-27 a lake case is named <fixture>_<arm> (compare.py CASES); the Agate jobs cited below ran
+# under the earlier names (two_wet, spill_noet_spill, ...; CHANGELOG lists old -> new).
+#
 # The bounds are PROPOSALS (Andy decides), from Agate jobs 11269139 (the ladder) and 11269140-11269143 (the bites),
 # build of fork-master ee8103ec + this suite (b22cc8c4), every number a difference of stored water:
-#   GAP_TOL   1e-7 m of water. The largest tight gap of a case that agrees is 8.105e-09 m (two_wet; et_runoff
+#   GAP_TOL   1e-7 m of water. The largest tight gap of a case that agrees is 8.105e-09 m (two_bowls_wet; et_runoff
 #             5.986e-09), 12 times under it; the smallest gap a broken BVP term made on a case that agrees is
 #             6.133e-07 m (an arithmetic face mean, seep), 6 times over it. (In head the bound was 1e-6 m, from
 #             2.395e-08 and 2.453e-06 m: carried over to water unchanged it would have let that bite pass on seep.)
@@ -33,12 +36,12 @@
 #
 # THE BITES (each one line in the BVP path of src/transient_groundwater.cpp, the time path untouched; jobs
 # 11269140-11269143, largest difference in water at the tight level):
-#   no evaporation in the BVP residual   the BVP solve no longer converges on et_runoff, hetero, bowl_* and
-#                                           latlon_lake_wet; two_wet 1.606e-01 m
+#   no evaporation in the BVP residual   the BVP solve no longer converges on et_runoff, hetero,
+#                                           bowl_open_water_et_* and bowl_unequal_cells_wet; two_bowls_wet 1.606e-01 m
 #   no runoff share in the BVP recharge  et_runoff 1.339e-01 m
 #   arithmetic face mean, BVP path       every case: seep 6.133e-07, deep 1.019e-05, latlon 6.364e-05 m, outlet
 #                                           4.319e-02 m; hetero's BVP solve no longer converges
-#   one cell's area for every cell          latlon 1.928e-02 m, latlon_lake_wet 2.635e-02 m, deep 5.627e-06 m
+#   one cell's area for every cell          latlon 1.928e-02 m, bowl_unequal_cells_wet 2.635e-02 m, deep 5.627e-06 m
 #
 # THE LAKE CASES THAT DO NOT AGREE are carried as expected failures (XFAIL, with the gap measured each run), never
 # loosened: each carries its measured reason. The suite FAILS the day one of them agrees (XPASS), so that it is
@@ -61,30 +64,31 @@ import os, sys
 gap_tol, book_tol = float(os.environ["GAP_TOL"]), float(os.environ["BOOK_TOL"])
 ladder = sys.argv[2] == "1"
 # EXPECT: the cases measured to DISAGREE, with why.
-# HISTORY. svspill was the bowl with no evaporation, which fills to its sill and spills; its spill side is a column of
-# cells with the ground exactly at the full lake's level (12.000 m). There all three svspill cases failed (in water
-# 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139, reproduced on fork-master 01406f6a, job 11330012), and
-# the cause was the time model, not the BVP: its equilibrium there is not unique, four starts settling up to 0.162 m
-# apart at the rim (job 11330012; 0.163 m, job 11269040).
-# NOW svspill has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
-# 11.096 m, 0.9 m below its sill, four starts agree to 2.2e-09 m, and spill_wet agrees to 3.821e-11 m (job 11330012).
-# It keeps only that wet arm: spill and full would hold the lake at the sill, 12.0 m, against the time run's 11.096 m
-# (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not resolve
-# the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
-# THE OPEN QUESTION, on svspill_noet (svspill as it was, no evaporation; make_inputs.py): when a spilling lake's rim
-# cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all at
-# the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job 11330012;
-# 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
+# HISTORY. bowl_land_et was first the bowl with no evaporation (the fixture now kept as bowl_spilling_flat_sill), which
+# fills to its sill and spills; its spill side is a column of cells with the ground exactly at the full lake's level
+# (12.000 m). There all three of its cases failed (in water 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139,
+# reproduced on fork-master 01406f6a, job 11330012), and the cause was the time model, not the BVP: its equilibrium
+# there is not unique, four starts settling up to 0.162 m apart at the rim (job 11330012; 0.163 m, job 11269040).
+# NOW bowl_land_et has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
+# 11.096 m, 0.9 m below its sill, four starts agree to 2.2e-09 m, and bowl_land_et_wet agrees to 3.821e-11 m (job
+# 11330012). It keeps only that wet arm: spill and full would hold the lake at the sill, 12.0 m, against the time run's
+# 11.096 m (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not
+# resolve the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
+# THE OPEN QUESTION, on bowl_spilling_flat_sill (the same bowl, no evaporation; make_inputs.py): when a spilling lake's
+# rim cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all
+# at the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job
+# 11330012; 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
+OPEN = "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level"
 EXPECT = {
-    "spill_noet_spill": "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
-    "spill_noet_full":  "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
+    "bowl_spilling_flat_sill_spill": OPEN,
+    "bowl_spilling_flat_sill_full":  OPEN,
 }
-# ET MUST ACT on the cases whose fixture is given land evaporation for what it does (svspill: make_inputs.py), or
+# ET MUST ACT on the cases whose fixture is given land evaporation for what it does (bowl_land_et: make_inputs.py), or
 # they no longer test what make_inputs.py says of them. (1) the quantity the code touches: each land cell's evaporation;
 # (2) the quantity read: the BVP budget's evaporation (the sum over the cells it does not hold at a lake level) and
 # the time run's total_evap_removed over its last report; (3) each is a sum of those cells' rates, none negative on
-# svspill (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
-ET_ACTS = ("spill_wet",)
+# bowl_land_et (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
+ET_ACTS = ("bowl_land_et_wet",)
 rows = {}
 for line in open(sys.argv[1]):
     if not line.startswith("SSE "):
@@ -114,7 +118,7 @@ for c in cases:
     if word in ("FAIL", "XPASS"):
         ok = False
     bk = " ".join(f"{n}={v:.1e}" for n, v in books)
-    print(f"  {word:5s} {c:20s} largest water difference {gap:.3e} m (bound {gap_tol:g}), median {float(r['median']):.3e}, "
+    print(f"  {word:5s} {c:30s} largest water difference {gap:.3e} m (bound {gap_tol:g}), median {float(r['median']):.3e}, "
           f"{r['over1mm']} cells over 1 mm, head {float(r['max_head']):.3e} m; books/recharge {bk or '(lake: not compared)'}"
           + (f"  [{EXPECT[c]}]" if c in EXPECT else ""))
     if c in ET_ACTS:
@@ -122,7 +126,7 @@ for c in cases:
         acts = all(v > 0.0 for v in ev)
         if not acts:
             ok = False
-        print(f"  {'PASS' if acts else 'FAIL'}  {c:20s} land evaporation acts: BVP {ev[0]:.6e}, time run {ev[1]:.6e} m3/yr "
+        print(f"  {'PASS' if acts else 'FAIL'}  {c:30s} land evaporation acts: BVP {ev[0]:.6e}, time run {ev[1]:.6e} m3/yr "
               f"(each must be > 0)")
     if ladder:
         g = {lv: float(rows[(c, lv)]["max"]) for lv in ("loose", "mid", "tight")

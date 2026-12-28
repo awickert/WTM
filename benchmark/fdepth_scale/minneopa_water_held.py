@@ -2,7 +2,7 @@
 """Water-table elevation and water held, a coarse Minneopa run against the K x K means of a fine one, and WHERE they part.
 
 WATER HELD is the model's own: per cell V(wtd) = storedVolume (src/update_effective_storativity.hpp:58), with the
-surface taper of the integrated model (src/WTM.cpp:411 sets it from the model line; L = smoothing.storativity_surface
+surface taper of the fully coupled model (src/WTM.cpp:411 sets it from the model line; L = smoothing.storativity_surface
 of the run's config): porosity * wtd below -L, a quadratic blend to the surface, 0.5 L (1 - porosity) + wtd above
 (standing water counts in full). Cell areas as src/grid_geometry.cpp:120-128 (N-S size times the mean of the
 cell's two E-W edges, sphere of 6,371,000 m). The sum over the run's cells is ComputeStoredVolume (src/irf.cpp:478);
