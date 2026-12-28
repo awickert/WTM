@@ -1409,6 +1409,40 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
   CHECK(b.n.near_calls > near0);                             // (held, to the tolerance, in the units the clock ran in)
 }
 
+TEST_CASE("lake network: the shared flat clock does not carry a losing cell on the ramp that would sink below the extinction depth") {
+  // LakeSheetClock::holds (2026-12-28, branch flat-at-level). Since the lake gives a cell below its surface the sheet
+  // alone, a losing cell of the flat keeps its own inflow, and on the ramp it can sink to the extinction depth, below
+  // which its path goes on in a straight line that the clock's closed forms do not follow. The clock must then not
+  // carry the ground (it declines, or stops, and the sharing goes on cell by cell).
+  //   FROZEN (1) every cell's stored water and evaporation; (2) the identity check against the frozen extended FSM,
+  //          which plans every cell with evaporation_path; (3) yes: a call that differs throws (strict).
+  //   guards the clock declined; a losing cell did cross the extinction depth during the stage; the water is conserved.
+  Sharp sharp;
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  const long              differ0 = b.n.differ;
+  const std::size_t       flat = 20;
+  std::vector<double>     za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.net.precip.assign(w.net.z.size(), 0.04);             // under the land rate 0.1: the ramp gates the deficit
+    w.inflow[w.a[0]] = 3.0;                                // the pit's lake reaches the flat at t = 0.2
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      if (i % 2) { w.stored0[c] = storedVolume(-DEXT + 1.0, POR); w.inflow[c] = -0.5; }   // on the ramp, losing hard
+      else       { w.stored0[c] = -0.1; w.inflow[c] = 0.2; }                              // room, gaining
+    }
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT});
+    CAPTURE(tau);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(r.sheet_declined > 0);                           // guard: the clock did not carry the ground
+    CHECK(r.stored_end[w.a[2]] < storedVolume(-DEXT, POR));   // guard: a losing cell crossed the extinction depth
+  }
+  CHECK(b.n.differ == differ0);                            // FROZEN
+}
+
 TEST_CASE("identity check: a count that differs by one stay is logged in a call held to the tolerance, and still differs in an unclocked call") {
   // THE STAYS (the coordinator, 2026-12-26; wtm::ExtendedFsmBeside::counts_held). In a call with a unit any clock ran in,
   // the events, spills and stays are logged and counted, not held; in a call whose units all ran by turns every count is
