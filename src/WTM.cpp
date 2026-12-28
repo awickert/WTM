@@ -15,8 +15,8 @@
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "extended_fsm.hpp"
 #include "extended_fsm_from_hierarchy.hpp"
-#include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
-#include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
+#include "network_of_study_area.hpp"   // model: fully_coupled: how the surface water runs, over the cells the model has
+#include "extended_fsm_parts.hpp"  // model: fully_coupled: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
 #include "raster_arrays.hpp"       // rank 0's fields as rasters, for hierarchy_of_raster
@@ -925,7 +925,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
   }
   wtm::NetworkHierarchy h = wtm::hierarchy_of_network(network_of_the_study_area(params, arp));
   wtm::write_hierarchy_to_raster(h, raster.topo, raster.label, raster.final_label, raster.flowdirs);
-  report_ways_out(arp, wtm::cells_leave_by(h), "with the loss to the ocean (model: separate books all its surface water that leaves there)");
+  report_ways_out(arp, wtm::cells_leave_by(h), "with the loss to the ocean (model: sequentially_coupled books all its surface water that leaves there)");
   report_outlets_and_ponding(params, arp, h);
   deps = std::move(h.deps);
 }
@@ -1369,7 +1369,7 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
        "change at one cell (m of water; < 0 not known)", nullptr, always, nullptr,
        put([] { return g_flow.second_pass_change; }), num(g_flow.second_pass_change)},
       {"first_pass_change", CI::kScalar, "g_flow.first_pass_change, every rank: the last first pass's (model: "
-       "integrated), which forecasts whether the next first pass is solved in full", nullptr, always, nullptr,
+       "fully_coupled), which forecasts whether the next first pass is solved in full", nullptr, always, nullptr,
        put([] { return g_flow.first_pass_change; }), num(g_flow.first_pass_change)},
       // The solver's stopping test is relative to it once it is known (VolumeStepConverged), so a run without it
       // stops its solves at other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
@@ -3023,7 +3023,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   const auto r = wtm::RestartFile::read(params.start_table_path, true);
   const char* why = nullptr;
   if (!params.fsm_on || !distribute_recharge || !params.fsm_coupling_continuous)
-    why = "the table of record is leveled only by the integrated model and under routing: continuous";
+    why = "the table of record is leveled only by the fully coupled model and under routing: continuous";
   else if (params.remove_after_step)
     why = "surface_water.remove_after_step deletes standing water from the table after it is leveled";
   const auto* st = r.field("solve_table");
@@ -4275,7 +4275,7 @@ static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
       if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl >= static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
     };
     if (params.bvp_lakes == "spill" || params.bvp_lakes == "full") {
-      build_depressions(params, arp, deps, user_context);   // the integrated model's: g_drainage and the lakes
+      build_depressions(params, arp, deps, user_context);   // the fully coupled model's: g_drainage and the lakes
       const auto& h = g_drainage.hierarchy;
       for (size_t k = 0; k < n; k++) {
         auto lab = h.label[k];

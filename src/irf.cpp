@@ -67,7 +67,7 @@ static void require_current_snapshot(const Parameters& params) {
               "from it would start short of that water; nor first_pass_change. ";
     else if (v == "2")
       lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
-              "first coupling pass's change, from which model: integrated forecasts whether the next step's first "
+              "first coupling pass's change, from which model: fully_coupled forecasts whether the next step's first "
               "pass is solved in full. ";
     throw std::runtime_error(
         "the starting water table " + params.start_table_path + " is a snapshot of version " + v +

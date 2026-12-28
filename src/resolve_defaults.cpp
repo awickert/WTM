@@ -54,9 +54,9 @@ void resolve_defaults(Parameters& params) {
         params.runoff_collector != "active_set" || !params.volume_storage || params.infiltration_on ||
         params.remove_after_step || params.taper_surface_transition)
       throw std::runtime_error(
-          "resolve_defaults: model: integrated resolved to a solver or surface-water setting it does not run on "
+          "resolve_defaults: model: fully_coupled resolved to a solver or surface-water setting it does not run on "
           "(solver " + params.solver_method + ", " + params.time_integration + ", collector " +
-          params.runoff_collector + "). A setting of the separate model reached it: see model_keys in "
+          params.runoff_collector + "). A setting of the sequentially coupled model reached it: see model_keys in "
           "src/parameters.cpp.");
     // THE COUPLING TOLERANCE is a share of the accuracy the run asks for, the default share unless one is stated.
     // The separate model's is `tolerance`, 0.01 m unless stated.

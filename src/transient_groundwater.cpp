@@ -351,9 +351,9 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 // removal rate. Accessibility/extinction-depth (the max(0,P-ET) clamp) is deferred -> awickert/WTM#4.
 // See SURFACE_SINK_DESIGN.md sec 14. ET/owe are per-cell (m/yr); the helpers return m/s.
 static bool             g_evap_taper         = false;
-static bool             g_evap_path          = false;  // model: integrated: evaporation along each cell's path (src/evaporation_path.hpp)
-static bool             g_lake_path          = false;  // model: integrated: the lakes followed in the solve (src/extended_fsm.hpp)
-static bool             g_scaled_residual    = false;  // model: integrated && dev.scaled_residual: see "THE RESIDUAL SCALED" below
+static bool             g_evap_path          = false;  // model: fully_coupled: evaporation along each cell's path (src/evaporation_path.hpp)
+static bool             g_lake_path          = false;  // model: fully_coupled: the lakes followed in the solve (src/extended_fsm.hpp)
+static bool             g_scaled_residual    = false;  // model: fully_coupled && dev.scaled_residual: see "THE RESIDUAL SCALED" below
 static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static wtm::RunoffOf     g_runoff_of          = wtm::RunoffOf::surplus;   // surface_water.runoff_ratio_of (wtm::split_rain)
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
@@ -2005,7 +2005,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   //  * Picard path: only in the BDF2-on-V branch, once a history exists (the BE bootstrap has none).
   if (g_evap_path && !user_context.use_tr_bdf2)
     throw std::runtime_error(
-        "config: model: integrated runs on the Anderson solver with TR-BDF2, and this run is on another path. "
+        "config: model: fully_coupled runs on the Anderson solver with TR-BDF2, and this run is on another path. "
         " On any other path this run would take no evaporation at all.");
   const bool matrix_free   = !user_context.use_picard;
   const bool picard_bdf2_V = user_context.use_bdf2 && user_context.bdf2_have_history && user_context.use_bdf2;
@@ -2090,7 +2090,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       const bool path_split = params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0;
       if (g_evap_path && !(g_active_set && !g_direct_to_runoff && (!path_split || g_lake_path || !params.fsm_on)))
         throw std::runtime_error(
-            "config: model: integrated runs with the active-set collector, and this run has another.");
+            "config: model: fully_coupled runs with the active-set collector, and this run has another.");
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
@@ -3159,8 +3159,8 @@ bool remove_after_step_on() { return g_remove_after_step; }
 // re-reads the same PETSc options -- so the double call is harmless.
 void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.method: implicit_sink
-  g_evap_path      = params.evaporation_path;       // model: integrated
-  g_lake_path      = params.lake_path;              // model: integrated, unless surface_water.routing: off
+  g_evap_path      = params.evaporation_path;       // model: fully_coupled
+  g_lake_path      = params.lake_path;              // model: fully_coupled, unless surface_water.routing: off
   g_scaled_residual = params.evaporation_path && params.scaled_residual;   // dev.scaled_residual
   g_evap_path_dext = params.extinction_depth;
   g_runoff_of      = params.runoff_of;
@@ -3247,7 +3247,7 @@ void warn_taper_configuration(const Parameters& params) {
               << ": no evaporation is taken from the water table below ground, at any depth. To have "
                  "evaporation fall off with depth to extinction_depth, state evaporation.method: iterated (the "
                  "default), or method: implicit_sink with extinction.acts_on: deficit (the legacy taper), or "
-                 "model: integrated."
+                 "model: fully_coupled."
               << std::endl;
   }
 }

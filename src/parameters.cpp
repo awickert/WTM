@@ -213,41 +213,41 @@ void validate_config_keys(const YAML::Node& root, const std::string& model, cons
 const std::map<std::string, ModelKey>& model_keys() {
   static const std::map<std::string, ModelKey> keys = {
       {"surface_water.coupling.tolerance_share",
-       {"fully_coupled", "Under model: separate state surface_water.coupling.tolerance, in meters of water."}},
+       {"fully_coupled", "Under model: sequentially_coupled state surface_water.coupling.tolerance, in meters of water."}},
       {"dev.scaled_residual",
        {"fully_coupled", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
-      {"dev.lake_owners", {"fully_coupled", "Remove it: the separate model has no lakes inside the solve to share out."}},
-      {"dev.lake_clocks_from", {"fully_coupled", "Remove it: the separate model has no extended FSM inside the solve."}},
+      {"dev.lake_owners", {"fully_coupled", "Remove it: the sequentially coupled model has no lakes inside the solve to share out."}},
+      {"dev.lake_clocks_from", {"fully_coupled", "Remove it: the sequentially coupled model has no extended FSM inside the solve."}},
       {"surface_water.remove_after_step",
-       {"sequentially_coupled", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
-      {"surface_water.infiltration_during_flow", {"sequentially_coupled", "Remove it: it is not built for the integrated model."}},
-      {"surface_water.collection.method", {"sequentially_coupled", "Remove it: the integrated model always uses active_set."}},
+       {"sequentially_coupled", "Remove it: the fully coupled model follows standing water as lakes and never deletes it."}},
+      {"surface_water.infiltration_during_flow", {"sequentially_coupled", "Remove it: it is not built for the fully coupled model."}},
+      {"surface_water.collection.method", {"sequentially_coupled", "Remove it: the fully coupled model always uses active_set."}},
       {"surface_water.coupling.tolerance",
-       {"sequentially_coupled", "Under model: integrated state surface_water.coupling.tolerance_share, a share of the accuracy the "
+       {"sequentially_coupled", "Under model: fully_coupled state surface_water.coupling.tolerance_share, a share of the accuracy the "
                                "run asks for, or omit it for the default share."}},
       {"evaporation.method",
-       {"sequentially_coupled", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
-      {"evaporation.extinction.shape", {"sequentially_coupled", "Remove it: the integrated model always uses the straight line."}},
+       {"sequentially_coupled", "Remove it: the fully coupled model takes evaporation inside the solve, along each cell's path."}},
+      {"evaporation.extinction.shape", {"sequentially_coupled", "Remove it: the fully coupled model always uses the straight line."}},
       {"evaporation.extinction.acts_on",
-       {"sequentially_coupled", "Remove it: in the integrated model the part of evaporation that precipitation does not meet always "
+       {"sequentially_coupled", "Remove it: in the fully coupled model the part of evaporation that precipitation does not meet always "
                                "falls to zero at evaporation.extinction_depth (the July rule)."}},
       {"evaporation.surface_transition.wtd_center",
-       {"sequentially_coupled", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
+       {"sequentially_coupled", "Remove it: the fully coupled model switches from land to open-water evaporation at the surface."}},
       {"evaporation.surface_transition.logistic_width",
-       {"sequentially_coupled", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
-      {"solver.method", {"sequentially_coupled", "Remove it: the integrated model always uses anderson."}},
-      {"solver.time_integration", {"sequentially_coupled", "Remove it: the integrated model always uses tr-bdf2."}},
+       {"sequentially_coupled", "Remove it: the fully coupled model switches from land to open-water evaporation at the surface."}},
+      {"solver.method", {"sequentially_coupled", "Remove it: the fully coupled model always uses anderson."}},
+      {"solver.time_integration", {"sequentially_coupled", "Remove it: the fully coupled model always uses tr-bdf2."}},
       {"solver.time_step.grow_if_niter_leq",
-       {"sequentially_coupled", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
-      {"solver.newton.dt0", {"sequentially_coupled", "Remove it: the integrated model does not use the Newton solver."}},
-      {"dev.storage_form", {"sequentially_coupled", "Remove it: the integrated model always uses the volume form."}},
+       {"sequentially_coupled", "Remove it: only the Newton ramp reads it, and the fully coupled model decides growth by a trial of the longer step."}},
+      {"solver.newton.dt0", {"sequentially_coupled", "Remove it: the fully coupled model does not use the Newton solver."}},
+      {"dev.storage_form", {"sequentially_coupled", "Remove it: the fully coupled model always uses the volume form."}},
       {"bvp",
-       {"fully_coupled", "run.type: bvp belongs to model: integrated: its evaporation is the integrated model's, taken "
-                         "where the stored water stands still. Remove the section, or state model: integrated."}},
-      {"bvp.lakes", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.solver", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.tolerance_share", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
-      {"bvp.max_iterations", {"fully_coupled", "Remove it: run.type: bvp belongs to model: integrated."}},
+       {"fully_coupled", "run.type: bvp belongs to model: fully_coupled: its evaporation is the fully coupled model's, taken "
+                         "where the stored water stands still. Remove the section, or state model: fully_coupled."}},
+      {"bvp.lakes", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.solver", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.tolerance_share", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+      {"bvp.max_iterations", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
   };
   return keys;
 }
@@ -333,7 +333,7 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
     return;
   }
   if (p.model != "fully_coupled")
-    throw std::runtime_error("config: run.type: bvp belongs to model: integrated (its evaporation is the integrated model's, "
+    throw std::runtime_error("config: run.type: bvp belongs to model: fully_coupled (its evaporation is the fully coupled model's, "
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
   // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
@@ -477,7 +477,7 @@ static void read_separate_evaporation(Parameters& p, const YAML::Node& evaporati
     p.taper_deficit = (acts_on == "deficit");
     if (p.taper_deficit && !p.depth_ramp_line)
       throw std::runtime_error(
-          "config: evaporation.extinction.acts_on: deficit under method: iterated is the integrated model's rule, on "
+          "config: evaporation.extinction.acts_on: deficit under method: iterated is the fully coupled model's rule, on "
           "the straight line: state extinction.shape: line, or acts_on: all.");
   } else if (method == "implicit_sink") {
     if (acts_on == "all")
@@ -526,11 +526,11 @@ Parameters::Parameters(const std::string& config_file) {
   if (!root["model"])
     throw std::runtime_error(
         "config file '" + config_file + "' does not say which model to run. Add ONE of these lines at the top:\n"
-        "    model: integrated    the lakes and the groundwater in one solve\n"
-        "    model: separate      groundwater solves with FillSpillMerge between them (WTM v2.0.1 and its relatives)\n"
+        "    model: fully_coupled           the lakes and the groundwater in one simultaneous solve\n"
+        "    model: sequentially_coupled    groundwater, then surface water by FillSpillMerge, in turn (WTM v2.0.1 and its relatives)\n"
         "A file written before this line existed (2026-12-24) translates so:\n"
-        "    surface_water.routing: in_solve, or no routing stated  ->  model: integrated, and remove routing\n"
-        "    surface_water.routing: continuous | impulse | off      ->  model: separate, and keep routing\n"
+        "    surface_water.routing: in_solve, or no routing stated  ->  model: fully_coupled, and remove routing\n"
+        "    surface_water.routing: continuous | impulse | off      ->  model: sequentially_coupled, and keep routing\n"
         "Each model takes its own settings: config_fully_coupled.yaml and config_sequentially_coupled.yaml list them.");
   // The two values were RENAMED by how each model solves (Andy, 2026-12-27). Refused by name: "unknown value"
   // would not say which new value is the same run.
@@ -549,7 +549,7 @@ Parameters::Parameters(const std::string& config_file) {
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
     throw std::runtime_error(
         "config: dev.evaporation_path and dev.lake_path were replaced by the `model:` line. Remove both keys and "
-        "state `model: integrated` where they were true, or `model: separate` with surface_water.routing: "
+        "state `model: fully_coupled` where they were true, or `model: sequentially_coupled` with surface_water.routing: "
         "continuous where they were false.");
   // solver.anderson.restart was REMOVED (Andy, 2026-12-26), and the solver.anderson section with it, since
   // the restart was all it held. Refused by name whatever its values: `enabled: false` is what an old
@@ -568,7 +568,7 @@ Parameters::Parameters(const std::string& config_file) {
   // that the run is unchanged.
   if (root["dev"]["fill_spill_merge"])
     throw std::runtime_error(
-        "config: dev.fill_spill_merge was REMOVED (2026-12-26). The integrated model no longer runs a serial "
+        "config: dev.fill_spill_merge was REMOVED (2026-12-26). The fully coupled model no longer runs a serial "
         "FillSpillMerge between its solves: the extended FSM in the solve moves all of its surface water. Delete "
         "the key. Where it said false (the default), the run is unchanged; where it said true, the run is now the "
         "default one, which reached the same Minneopa equilibrium within 2.8e-04 m (CHANGELOG, Removed).");
@@ -583,7 +583,7 @@ Parameters::Parameters(const std::string& config_file) {
         "    mode: routed  + fsm_coupling: continuous  (or absent)  ->  routing: continuous\n"
         "    mode: routed  + fsm_coupling: impulse                  ->  routing: impulse\n"
         "    mode: ponded  (or removed)                             ->  routing: off\n"
-        "routing belongs to `model: separate` and has no default there. "
+        "routing belongs to `model: sequentially_coupled` and has no default there. "
         "`ponded` and `removed` both become `off`: they were already indistinguishable from any config, "
         "because whether surface water was ponded or removed was decided by the evaporation taper, not by "
         "this key.");
@@ -606,7 +606,7 @@ Parameters::Parameters(const std::string& config_file) {
     const YAML::Node ev = root["evaporation"];
     if (ev["et_iterated"] || ev["depth_ramp"] || ev["taper"] || ev["tapers"] || ev["et_sigmoid"])
       throw std::runtime_error(
-          "config: the separate model's evaporation keys were REGROUPED (2026-12-27). Translate:\n"
+          "config: the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27). Translate:\n"
           "    et_iterated: true  (or absent), tapers.surface_transition: false (or absent)  ->  method: iterated (the default)\n"
           "    et_iterated: false, tapers.surface_transition: true                         ->  method: implicit_sink\n"
           "    et_iterated: false, tapers.surface_transition: false (or absent)            ->  method: netted\n"
@@ -619,7 +619,7 @@ Parameters::Parameters(const std::string& config_file) {
           "surface_transition section. A file that stated tapers.surface_transition: false had to state\n"
           "surface_water.remove_after_step with it (#130), because that taper-off once deleted standing water: keep that\n"
           "line as it is. No method deletes standing water; only remove_after_step: true does.\n"
-          "Under model: integrated remove all of these keys: they are the separate model's. config_sequentially_coupled.yaml shows\n"
+          "Under model: fully_coupled remove all of these keys: they are the sequentially coupled model's. config_sequentially_coupled.yaml shows\n"
           "the new keys.");
   }
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
@@ -673,8 +673,8 @@ Parameters::Parameters(const std::string& config_file) {
     refuse_auto(n, "solver.time_step.mode");
     if (model == "fully_coupled" && n.as<std::string>() == "ramp")
       throw std::runtime_error(
-          "config: solver.time_step.mode: ramp belongs to model: separate, and this file says model: integrated. It is the "
-          "Newton solver's, which the integrated model does not use. State fixed or adaptive, or omit it (adaptive).");
+          "config: solver.time_step.mode: ramp belongs to model: sequentially_coupled, and this file says model: fully_coupled. It is the "
+          "Newton solver's, which the fully coupled model does not use. State fixed or adaptive, or omit it (adaptive).");
     time_step_mode     = require_enum(n.as<std::string>(), "solver.time_step.mode", {"fixed", "adaptive", "ramp"});
     time_step_mode_set = true;
   }
@@ -773,9 +773,9 @@ Parameters::Parameters(const std::string& config_file) {
       const std::string r = n.as<std::string>();
       if (r != "off")
         throw std::runtime_error(
-            "config: surface_water.routing under model: integrated may only be off (groundwater only: no lakes), got '" + r +
+            "config: surface_water.routing under model: fully_coupled may only be off (groundwater only: no lakes), got '" + r +
             "'. Remove the key to follow the lakes inside the groundwater solve. continuous and impulse belong to "
-            "model: separate.");
+            "model: sequentially_coupled.");
       lakes = false;
     }
     fsm_on                  = lakes ? 1 : 0;
@@ -788,12 +788,12 @@ Parameters::Parameters(const std::string& config_file) {
         "    off          no FillSpillMerge: groundwater only";
     if (!n)
       throw std::runtime_error(
-          std::string("config: model: separate needs surface_water.routing, which has no default. State one of:\n") + choices);
+          std::string("config: model: sequentially_coupled needs surface_water.routing, which has no default. State one of:\n") + choices);
     const std::string r = n.as<std::string>();
     if (r == "in_solve")
       throw std::runtime_error(
-          std::string("config: surface_water.routing: in_solve became `model: integrated` (2026-12-24). State that at the top of "
-          "the file and remove routing, or keep model: separate and state one of:\n") + choices);
+          std::string("config: surface_water.routing: in_solve became `model: fully_coupled` (2026-12-24). State that at the top of "
+          "the file and remove routing, or keep model: sequentially_coupled and state one of:\n") + choices);
     require_enum(r, "surface_water.routing", {"continuous", "impulse", "off"});
     fsm_on                  = (r == "off") ? 0 : 1;
     fsm_coupling_continuous = (r == "continuous");
@@ -1192,7 +1192,7 @@ Parameters::Parameters(const std::string& config_file) {
     for (const wtm::Across kind : kinds)
       if (asked == land_edge_name(kind)) land_edge = kind;
     if (cells_in_a_list() && land_edge != wtm::Across::CATCHMENT_BOUNDARY)
-      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: integrated with parallel." +
+      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: fully_coupled with parallel." +
                                kLayoutKey + ": " + kRegions + " the run has no raster, only the study area's cells: every edge of it is a coast, "
                                "where the mask has ocean, or a catchment boundary. State boundaries.land: " +
                                land_edge_name(wtm::Across::CATCHMENT_BOUNDARY) + ", or leave the key out");

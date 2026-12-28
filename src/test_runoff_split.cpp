@@ -34,7 +34,7 @@ TEST_CASE("runoff_ratio_of: what runs off and what reaches the ground add up to 
   CHECK(n == 120);
 }
 
-TEST_CASE("runoff_ratio_of: integrated model, one cell with r > 0: each mode's runoff and met share") {
+TEST_CASE("runoff_ratio_of: fully coupled model, one cell with r > 0: each mode's runoff and met share") {
   // model: integrated, the build: bare P, the split against the land rate L (surplus), ET in the solve.
   for (const auto mode : {BY_RAIN, SURPLUS}) {
     const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, mode, false);
@@ -52,7 +52,7 @@ TEST_CASE("runoff_ratio_of: integrated model, one cell with r > 0: each mode's r
   CHECK(wtm::split_rain(0.5, 0.25, 0.25, SURPLUS).met == 0.5);                                      // all of P
 }
 
-TEST_CASE("runoff_ratio_of: separate model under et_iterated, one cell with r > 0: each mode's split and ET_eff") {
+TEST_CASE("runoff_ratio_of: sequentially coupled model under et_iterated, one cell with r > 0: each mode's split and ET_eff") {
   const double w = -2.0, A = wtm::depthRamp(w, DEXT, POR);
   for (const auto mode : {BY_RAIN, SURPLUS}) {
     const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, mode, false);
@@ -74,7 +74,7 @@ TEST_CASE("runoff_ratio_of: separate model under et_iterated, one cell with r > 
   CHECK(wtm::build_cell(P, L, OWE, R, 0.3, true, true, true, DEXT, DT, POR, false, BY_RAIN, false).ie == doctest::Approx(0.125).epsilon(1e-15));
 }
 
-TEST_CASE("runoff_ratio_of: separate model with the tapers off, one cell with r > 0: v2.0.1 and the rain-first split") {
+TEST_CASE("runoff_ratio_of: sequentially coupled model with the tapers off, one cell with r > 0: v2.0.1 and the rain-first split") {
   const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, SURPLUS, false);
   const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, BY_RAIN, false);
   // surplus = v2.0.1: rech = max(0, P - ET), r of it runs off
@@ -92,7 +92,7 @@ TEST_CASE("runoff_ratio_of: separate model with the tapers off, one cell with r 
 // min(L, P_met) + (L - P_met)_+ A with P_met wtm::split_rain's met share, through the integrated model's own
 // wtm::land_rate (et_eff_depth); standing water keeps open-water ET. Under acts_on: all (the default) ET_eff is L A, and
 // every CHECK on the July numbers below fails.
-TEST_CASE("evaporation.extinction.acts_on: deficit (the July rule), separate model under method: iterated: what ET_eff is below ground") {
+TEST_CASE("evaporation.extinction.acts_on: deficit (the July rule), sequentially coupled model under method: iterated: what ET_eff is below ground") {
   const float  Pj = 0.5f, Lj = 0.375f, Rj = 0.5f;   // exact in float; P_met = (1 - r) P = 0.25 < L under precipitation
   const double deep = -12.0, mid = -2.0, A = wtm::depthRamp(mid, DEXT, POR);
   CHECK(wtm::depthRamp(deep, DEXT, POR) == 0.0);    // guard: -12 m is below the extinction depth

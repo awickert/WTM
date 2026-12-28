@@ -58,8 +58,8 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
         "the mask has " + std::to_string(outlets) +
         " outlet cells (2), and surface_water.routing is off: an outlet closes the rest of the outline to the surface "
         "water that the model routes, and with routing off none is routed. Give the outlets 0 (ocean, at sea level) or "
-        "the no-data value, or route the surface water (model: separate, routing: continuous or impulse; model: "
-        "integrated, no routing key).");
+        "the no-data value, or route the surface water (model: sequentially_coupled, routing: continuous or impulse; model: "
+        "fully_coupled, no routing key).");
   if (outside > 0 && outlets == 0) {
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
@@ -72,7 +72,7 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
                  "beside it. The rest of the outline is CLOSED to both: no groundwater crosses it, and surface water "
                  "stands against it until it spills towards an outlet. What leaves through an outlet is booked: "
                  "groundwater with the groundwater that leaves to the ocean, surface water "
-              << (params.lake_path ? "as loss over a catchment boundary." : "with the loss to the ocean, as all surface water that leaves model: separate.")
+              << (params.lake_path ? "as loss over a catchment boundary." : "with the loss to the ocean, as all surface water that leaves model: sequentially_coupled.")
               << " In a transient run the outlets keep the levels of the starting topography." << std::endl;
   }
   if (outside + outlets > 0 && params.land_edge == wtm::Across::EDGE_TOPOSLOPE)

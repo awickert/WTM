@@ -331,7 +331,7 @@ while IFS='|' read -r f label want; do
         echo "  FAIL  MIGRATED   $label was not refused with '$want'"; fail=1
     fi
 done <<'EOF'
-in_solve|surface_water.routing: in_solve|surface_water.routing: in_solve became `model: integrated`
+in_solve|surface_water.routing: in_solve|surface_water.routing: in_solve became `model: fully_coupled`
 loose|surface_water.coupling.loose_passes|surface_water.coupling.loose_passes moved to dev.loose_passes
 EOF
 
@@ -466,7 +466,7 @@ elif key == "infiltration_during_flow": sw[key] = (val == "true")
 yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
 ROUTINGPY
 OUT=$(msg "$WORK/routing.yaml")
-named=$(echo "$OUT" | grep -c "config: model: separate needs surface_water.routing")
+named=$(echo "$OUT" | grep -c "config: model: sequentially_coupled needs surface_water.routing")
 refused=$(echo "$OUT" | grep -c "config: \|does not take")
 label="${key/none/no other change}${val:+: $val}"
 if [[ "$arm" == "absent" && $named -gt 0 ]]; then
@@ -571,16 +571,16 @@ netted_extinction|{"method": "netted", "extinction": {"shape": "line"}}||evapora
 netted_transition|{"method": "netted", "surface_transition": {"wtd_center": 0.05}}||evaporation.method: netted takes no evaporation.extinction or evaporation.surface_transition
 iterated_transition|{"method": "iterated", "surface_transition": {"wtd_center": 0.05}}||evaporation.surface_transition belongs to method: implicit_sink
 iterated_none|{"method": "iterated", "extinction": {"acts_on": "none"}}||evaporation.extinction.acts_on: none is not built for method: iterated
-iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the integrated model's rule
+iterated_deficit_curve|{"method": "iterated", "extinction": {"shape": "curve", "acts_on": "deficit"}}||acts_on: deficit under method: iterated is the fully coupled model's rule
 implicit_sink_all|{"method": "implicit_sink", "extinction": {"shape": "curve", "acts_on": "all"}}||evaporation.extinction.acts_on: all is not built for method: implicit_sink
 implicit_sink_line|{"method": "implicit_sink", "extinction": {"shape": "line"}}||evaporation.method: implicit_sink is not built for evaporation.extinction.shape: line
 implicit_sink_remove|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"remove_after_step": true}|surface_water.remove_after_step: true is not implemented with evaporation.method: implicit_sink
 implicit_sink_surplus|{"method": "implicit_sink", "extinction": {"shape": "curve"}}|{"runoff_ratio": 0.3, "runoff_ratio_of": "surplus"}|surface_water.runoff_ratio_of: surplus is not built for evaporation.method: implicit_sink
-old_et_iterated|{"et_iterated": true}||the separate model's evaporation keys were REGROUPED (2026-12-27)
-old_depth_ramp|{"depth_ramp": "line"}||the separate model's evaporation keys were REGROUPED (2026-12-27)
-old_taper|{"taper": "all"}||the separate model's evaporation keys were REGROUPED (2026-12-27)
-old_tapers|{"tapers": {"surface_transition": false, "depth_extinction": true}}||the separate model's evaporation keys were REGROUPED (2026-12-27)
-old_et_sigmoid|{"et_sigmoid": {"wtd_center": 0.05, "logistic_width": 0.1}}||the separate model's evaporation keys were REGROUPED (2026-12-27)
+old_et_iterated|{"et_iterated": true}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_depth_ramp|{"depth_ramp": "line"}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_taper|{"taper": "all"}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_tapers|{"tapers": {"surface_transition": false, "depth_extinction": true}}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
+old_et_sigmoid|{"et_sigmoid": {"wtd_center": 0.05, "logistic_width": 0.1}}||the sequentially coupled model's evaporation keys were REGROUPED (2026-12-27)
 EOF
 
 # ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------
