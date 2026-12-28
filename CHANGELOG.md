@@ -41,10 +41,26 @@ in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the fully c
 2026-12-25). It rejected a step when a land cell's water table ended below all its neighbors' heads; on Minneopa it cost
 5044 evaluations against 3200 and moved the settled table by at most 3.3e-04 m (section 79).
 
+**A lake at a flat's level has one rest** (2026-12-28, branch flat-at-level). A lake gives the ground at its level one
+even sheet: a cell below its surface takes the sheet and nothing else, and a losing cell at its surface takes the sheet
+up to what it lacks there, held at its surface when the sheet covers it (`wtm::lake_sheet_rate`, a water-filling, in
+place of the pro-rata share). Until now a cell below its surface was also given what it lacked at its own head, so it
+moved by the sheet alone whatever its head, and the fully coupled model's equilibrium on the bowl whose spill side is a
+flat column at the full lake's level (`bowl_spilling_flat_sill`) was a family: four starts settled up to 0.1616424 m
+apart. Now they agree to 4.968133e-10 m (no land evaporation) and 1.615769e-09 m (0.01 m/yr), Agate job 11442341.
+That lake does not spill: it stands at the flat's level and gives the flat its whole surplus (4.350660 m/yr on each of
+the 7 cells, none at its surface), a rest that neither holds the flat at the level nor lets it go, so the BVP's spill
+and full arms stay apart from it (3.438e-01 m of water). Against the base build every raster of 46 of the 48 suite
+runs of `check.sh --model fully_coupled required`, `--model sequentially_coupled required` and
+`tests/bvp_equals_equilibrium` is bit-identical; `lake_in_solve` moves (its stiff transient arms k3, two 20-yr steps
+onto their grounds, by up to 5.029e-01 m at 72 cells, all its assertions passing) and the settled lake cases of
+`bvp_equals_equilibrium` by at most 3.229e-09 m.
+
 **A sill cell can no longer flip the solve** (2026-12-25). A losing cell on the ground at a lake's level now has what
 it lacks made up whether it sits at its surface or just below it, so its water no longer jumps when the lake's rate
 crosses what its cells lack. That jump had stopped a solve at the 10000-iteration cap on two Minneopa cuts (14208
-evaluations against 3974).
+evaluations against 3974). (Replaced 2026-12-28 by the sheet over the whole ground, above, which keeps the gift the
+same at a cell's surface and just below it where the sheet does not cover the cell; not yet measured on Minneopa.)
 
 **A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
 ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
