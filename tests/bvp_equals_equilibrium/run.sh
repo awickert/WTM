@@ -75,10 +75,15 @@ ladder = sys.argv[2] == "1"
 # 11.096 m (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not
 # resolve the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
 # THE OPEN QUESTION, on bowl_spilling_flat_sill (the same bowl, no evaporation; make_inputs.py): when a spilling lake's
-# rim cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all
-# at the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job
-# 11330012; 11269139 on ee8103ec). The one place this configuration is tested; it stays until Andy decides the physics.
-OPEN = "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level"
+# rim cells sit at its level, the time model's equilibrium WAS NOT UNIQUE: four starts settled 1.616424e-01 m apart, all
+# at the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differed by 3.295e-01 m of water (job
+# 11330012; 11269139 on ee8103ec).
+# SINCE 2026-12-28 (branch flat-at-level: the lake gives a cell below its surface the even sheet alone) it is unique:
+# four starts agree to 4.968133e-10 m (Agate job 11442341). It is not the BVP's spill/full answer: the lake stands at its
+# sill ground and gives the 7 flat cells its whole surplus as one sheet (4.35 m/yr), each 0.76 to 1.36 m below its
+# ground, while spill and full hold them at 12.0 m; 3.438e-01 m of water apart (job 11442339). Which of the two the
+# physics wants is Andy's to decide; until then the arms stay, with that reason.
+OPEN = "OPEN: the time equilibrium (unique) feeds the flat rim below the level; spill and full hold it at the level"
 EXPECT = {
     "bowl_spilling_flat_sill_spill": OPEN,
     "bowl_spilling_flat_sill_full":  OPEN,

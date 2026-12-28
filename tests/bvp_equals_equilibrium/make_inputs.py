@@ -48,9 +48,10 @@ LAKES (model: fully_coupled with its lakes, the extended FSM):
                        and 0.155 m (job 11330012).
   bowl_spilling_flat_sill  the same bowl with NO evaporation (bowl_land_et as it was before its land evaporation):
                        the lake fills to its sill (12.0 m) and spills, its rim column at the lake's level. THE OPEN
-                       QUESTION: here the time model's equilibrium is not unique (four starts 1.616424e-01 m apart,
-                       job 11330012; benchmark/BVP_DESIGN.md). The one fixture that tests this configuration; it
-                       stays until Andy decides the physics.
+                       QUESTION: here the time model's equilibrium was not unique (four starts 1.616424e-01 m apart,
+                       job 11330012; benchmark/BVP_DESIGN.md); since 2026-12-28 (flat-at-level) it is unique (4.968133e-10
+                       m, job 11442341) and feeds the rim below its ground, where the BVP's spill and full hold it at
+                       the level. The one fixture that tests this configuration; it stays until Andy decides the physics.
   bowl_spilling_tilted the same bowl with NO evaporation, on a plane tilted 0.013 m a row to the north: the lake
                        spills, and one sill cell stands at the full lake's level.
   bowl_shelf           a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake
