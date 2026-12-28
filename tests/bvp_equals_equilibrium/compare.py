@@ -91,6 +91,14 @@ CASES = [
     # THE OPEN QUESTION (make_inputs.py, bowl_spilling_flat_sill): the spilling lake, its rim column at its level
     dict(name="bowl_spilling_flat_sill_spill", region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="spill"),
     dict(name="bowl_spilling_flat_sill_full",  region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="full"),
+    # A PROPOSAL (2026-12-28; Andy decides whether it replaces the two arms above, which stay until he does). The time
+    # run's rest there: the lake at its level ground, giving every cell of that ground that is not full one even sheet
+    # (branch flat-at-level). The BVP has no lake budget, so what a lake hands the ground from above must be GIVEN to
+    # it, as the lake's level is: sheet=True holds the settled cells at or above their ground (raster:atground) and adds
+    # the time run's own give (its give trace, WTM_TRACE_GIVE) to the precipitation of the cells of the level ground it
+    # left below their surface (sheet_inputs). Then the two are one problem again, and held to GAP_TOL like every case.
+    dict(name="bowl_spilling_flat_sill_atground_sheet", region="bowl_spilling_flat_sill", lakes=True,
+         bvp_lakes="raster:atground", sheet=True),
     dict(name="bowl_spilling_tilted_atground", region="bowl_spilling_tilted", lakes=True, bvp_lakes="raster:atground"),
     dict(name="bowl_spilling_tilted_spill",    region="bowl_spilling_tilted", lakes=True, bvp_lakes="spill"),
     dict(name="bowl_shelf_atground",           region="bowl_shelf", lakes=True, bvp_lakes="raster:atground"),
@@ -132,11 +140,63 @@ def emit(template, path, tokens, settings, drops=()):
         f.write(optional + body)
 
 
-def run(cmd, log):
+def run(cmd, log, env=None):
     t0 = time.time()
     with open(log, "w") as f:
-        rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT)
+        rc = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT, env=env)
     return rc, time.time() - t0
+
+
+def sheet_inputs(work, stem, inputs, region, w_eq, z, land, phi):
+    """THE LAKE'S GIVE AS RECHARGE (a case with sheet=True). From the time run's give trace (<stem>_eq.give: the last
+    call of the extended FSM, at the settled state; src/extended_fsm.hpp, lake_give_trace_path): every cell of the
+    ground at a lake's level that is below its surface and is given water (GIVECELL: pin 0, held 0, give > 0). A copy
+    of the inputs is made in <work>/<stem>_inputs with the precipitation of those cells raised by their give (m/yr), and
+    its path returned with the count, the largest give and how well the cells were found.
+    WHICH CELL: the trace's index is the model's own order, so a cell is found as
+    benchmark/bowl_spilling_diagnose/diag.py finds it: among the land cells with the trace cell's ground, the one whose
+    stored water in the settled table is the trace's stored_end, and not yet found by another trace cell (two cells
+    of a ground that mirror each other hold the same water to the run's tolerance: at the loose level trace cells 67
+    and 69 both found (6,10), Agate job 11506292; they are then given one each, and their gives are the same sheet).
+    The worst match is returned and printed.
+    ONLY WHERE THE LAND EVAPORATION IS ZERO on those cells: the BVP's evaporation is min(L, R) + (L - R)+ a(V) of the
+    recharge R (benchmark/BVP_DESIGN.md, section 1), so water added through the precipitation would be met by L where
+    L > 0, which the time run does not do with a lake's give. Refused otherwise."""
+    year = 31536000.0
+    V = VOL.stored_volume(w_eq, phi, smoothing=SMOOTH, taper=True)
+    with rasterio.open(f"{inputs}/{region}_t0_precipitation.tif") as s:
+        precip, prof = s.read(1).astype(np.float64), s.profile
+    evap = rasterio.open(f"{inputs}/{region}_t0_evaporation.tif").read(1)
+    taken, worst, most = {}, 0.0, 0.0
+    for line in open(f"{work}/{stem}_eq.give"):
+        t = line.split()
+        if not t or t[0] != "GIVECELL":
+            continue
+        d = dict(x.split("=", 1) for x in t[1:])
+        if d["made"] != "1" or d["pin"] != "0" or d["held"] != "0" or not float(d["give"]) > 0.0:
+            continue
+        cand = [(int(r), int(q)) for r, q in np.argwhere(land & (np.abs(z - float(d["z"])) < 1e-6)) if (int(r), int(q)) not in taken]
+        if not cand:
+            raise RuntimeError(f"sheet: no land cell left with the ground {d['z']} of trace cell {d['c']}")
+        err = [abs(V[r, q] - float(d["stored_end"])) for r, q in cand]
+        r, q = cand[int(np.argmin(err))]
+        if evap[r, q] != 0.0:
+            raise RuntimeError(f"sheet: cell ({r},{q}) has land evaporation {evap[r, q]}; the give cannot be carried by its precipitation")
+        taken[(r, q)] = d["c"]
+        worst = max(worst, min(err))
+        most = max(most, float(d["give"]) * year)
+        precip[r, q] += float(d["give"]) * year
+    out = f"{work}/{stem}_inputs"
+    os.makedirs(out, exist_ok=True)
+    for f in glob.glob(f"{inputs}/{region}_*"):
+        dst = os.path.join(out, os.path.basename(f))
+        if os.path.lexists(dst):
+            os.remove(dst)
+        if not f.endswith("_t0_precipitation.tif"):
+            os.symlink(f, dst)
+    with rasterio.open(f"{out}/{region}_t0_precipitation.tif", "w", **prof) as d:
+        d.write(precip.astype(prof["dtype"]), 1)
+    return out, len(taken), most, worst
 
 
 def last_raster(prefix):
@@ -194,7 +254,11 @@ def one(a, inputs, c, lv, L):
     eq_settings = dict(common)
     eq_settings.update({"run.equilibrium_stop.tol": L["eq"], "solver.convergence.water_volume_tol": L["wvt"]})
     emit("config_eq.yaml", f"{a.work}/{stem}_eq.yaml", dict(tok, STEM=f"{stem}_eq"), eq_settings, drops_eq)
-    rc, wall_eq = run(launch + [f"{a.work}/{stem}_eq.yaml"], f"{a.work}/{stem}_eq.log")
+    env = None
+    if c.get("sheet"):   # the give trace of the run's last call (its settled state); the appending form is not wanted
+        env = dict(os.environ, WTM_TRACE_GIVE=f"{a.work}/{stem}_eq.give")
+        env.pop("WTM_TRACE_GIVE_APPEND", None)
+    rc, wall_eq = run(launch + [f"{a.work}/{stem}_eq.yaml"], f"{a.work}/{stem}_eq.log", env)
     if rc != 0:
         print(f"SSE {c['name']} {lv} status=EQ_FAILED log={a.work}/{stem}_eq.log", flush=True)
         return
@@ -219,7 +283,19 @@ def one(a, inputs, c, lv, L):
         lakes_value = lakes
     st_settings = dict(common)
     st_settings.update({"bvp.lakes": lakes_value, "bvp.tolerance_share": L["share"]})
-    emit("config_bvp.yaml", f"{a.work}/{stem}_st.yaml", dict(tok, STEM=f"{stem}_st"), st_settings, drops_st)
+    tok_st, sheet_said = dict(tok, STEM=f"{stem}_st"), ""
+    if c.get("sheet"):   # the BVP reads its inputs from a copy whose precipitation carries the lake's give
+        try:
+            src_dir, n_sheet, most, worst = sheet_inputs(a.work, stem, inputs, c["region"], w_eq, z, land, phi)
+        except (RuntimeError, OSError) as e:
+            print(f"SSE {c['name']} {lv} status=SHEET_FAILED why={str(e).replace(' ', '_')}", flush=True)
+            return
+        if n_sheet == 0:   # no cell is given a sheet: the case would test raster:atground alone, under a name that says more
+            print(f"SSE {c['name']} {lv} status=NO_SHEET", flush=True)
+            return
+        tok_st["INPUTS"] = src_dir
+        sheet_said = f"sheet_cells={n_sheet} sheet_max={most:.9e} sheet_match={worst:.3e} "
+    emit("config_bvp.yaml", f"{a.work}/{stem}_st.yaml", tok_st, st_settings, drops_st)
     rc, wall_st = run(launch + [f"{a.work}/{stem}_st.yaml"], f"{a.work}/{stem}_st.log")
     if rc != 0:
         print(f"SSE {c['name']} {lv} status=BVP_FAILED log={a.work}/{stem}_st.log", flush=True)
@@ -277,7 +353,7 @@ def one(a, inputs, c, lv, L):
           f"over1mm={int((d > 1e-3).sum())} median_head={np.median(dh):.3e} max_head={dh.max():.3e} eq_minus_st_min={sign.min():.3e} eq_minus_st_max={sign.max():.3e} "
           f"held_eq={v_eq:.9e} held_st={v_st:.9e} held_reldiff={(v_eq - v_st) / v_st:.3e} {books} "
           f"eq_evals={ev[-1] if ev else 'NA'} bvp={sm.group(1) if sm else 'NA'} bvp_its={sm.group(2) if sm else 'NA'} "
-          f"pinned_st={pins[-1][0] if pins else 'NA'} held_by_st={pins[-1][1] if pins else 'NA'} "
+          f"pinned_st={pins[-1][0] if pins else 'NA'} held_by_st={pins[-1][1] if pins else 'NA'} {sheet_said}"
           f"wall_eq={wall_eq:.1f} wall_st={wall_st:.1f}", flush=True)
 
 

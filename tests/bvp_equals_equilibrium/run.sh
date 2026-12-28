@@ -83,6 +83,17 @@ ladder = sys.argv[2] == "1"
 # sill ground and gives the 7 flat cells its whole surplus as one sheet (4.35 m/yr), each 0.76 to 1.36 m below its
 # ground, while spill and full hold them at 12.0 m; 3.438e-01 m of water apart (job 11442339). Which of the two the
 # physics wants is Andy's to decide; until then the arms stay, with that reason.
+# THE CHECKS BEFORE THE MERGE (2026-12-28, benchmark/flat_at_level_checks; Agate jobs 11504651, 11506292, 11506474):
+# started FROM the BVP's spill answer, the rim held at 12.0 m, the time run does not stay: it returns to its own rest
+# (1.950040e-09 m from the run from saturation). By its own books the lake has 4.996602e+05 m3/yr where the held rim
+# needs 5.768383e+05. So spill and full prescribe a state this model's lake cannot supply, and these two arms cannot
+# agree while that holds. (How much seepage the model sends the lake decides it, and east of the bowl that is a tie
+# order: by steepest descent the lake would have 3.21e+04 m3/yr to spare.)
+# A PROPOSAL beside them, bowl_spilling_flat_sill_atground_sheet (compare.py, sheet=True): the BVP given the lake's
+# level AND the lake's give (the time run's own sheet, 4.350660 m/yr on the 7 rim cells, added to their precipitation)
+# agrees: 1.262e-07, 5.785e-09 and 1.075e-08 m of water at the loose, mid and tight levels. It is an ordinary case,
+# held to GAP_TOL. Its floor is the precipitation raster's float32 (the sheet rounded by up to 2.4e-07 m/yr), about
+# 1e-8 m of water. Whether it REPLACES the two arms below is Andy's to decide; they stay XFAIL until he does.
 OPEN = "OPEN: the time equilibrium (unique) feeds the flat rim below the level; spill and full hold it at the level"
 EXPECT = {
     "bowl_spilling_flat_sill_spill": OPEN,
