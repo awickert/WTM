@@ -321,7 +321,7 @@ TEST_CASE("FSM ledger, infiltration on: a full lake's overflow into the lake tha
     }
 }
 
-// AN EXIT WHOSE LEVEL STANDS ABOVE THE LAND BESIDE IT (2026-12-27; tests/separate_outlet, sep_pond, hung on Agate jobs
+// AN EXIT WHOSE LEVEL STANDS ABOVE THE LAND BESIDE IT (2026-12-27; tests/sequential_outlet, sep_pond, hung on Agate jobs
 // 11425341 and 11426249). model: sequentially_coupled with an outlet runs FillSpillMerge on the study area's network
 // (network_of_study_area.hpp). Here one row of land, x = 1 to 4, between an outlet at x = 0 (ground 2.5 m, its level)
 // and cells without data all round. The land beside the outlet (x = 1, 1.0 m) and x = 2 (2.0 m) lie below the outlet's

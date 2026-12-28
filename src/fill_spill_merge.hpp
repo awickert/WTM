@@ -1526,7 +1526,7 @@ static void FillDepressions(
   // two touching cells (dephier/sill.hpp, SillCrossed). They part at an EXIT whose level stands above the ground of
   // the land cell beside it (SillAtExit: that cell is the sill, at the exit's level): the cell is visited at its ground
   // as a cell of the depression, and the sill at out_elev, so that the volume up to the sill is counted. Until
-  // 2026-12-27 the fallback pushed the sill cell at its own ground: SEEN on tests/separate_outlet's sep_pond (Agate job
+  // 2026-12-27 the fallback pushed the sill cell at its own ground: SEEN on tests/sequential_outlet's sep_pond (Agate job
   // 11427059), the pond's 24 cells were counted up to 10.591 m, 52565.6 m3 against 55229.9 m3 of water, the queue
   // emptied, the sill cell came back at its ground, 10.102 m, and the volume fell by 102596 m3 to -50030.7; from then
   // on each return added nothing (dz = 0), was counted again, and the loop went on until the memory ran out (jobs

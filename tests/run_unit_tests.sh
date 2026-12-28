@@ -34,7 +34,7 @@ fail=0
 for n in "${RANKS[@]}"; do
     printf "  n=%-2s ... " "$n"
     # A HANG IS A FAILURE (2026-12-27): FillDepressions looped without end on a pond below an exit standing above its
-    # land (tests/separate_outlet, Agate jobs 11425341, 11426249), and a unit run that never returns names nothing.
+    # land (tests/sequential_outlet, Agate jobs 11425341, 11426249), and a unit run that never returns names nothing.
     # UNIT_TIMEOUT, seconds for one rank count, is a proposal: ten times what a run takes (the whole sweep took 164 s
     # in check.sh unit, job 11425341).
     if OMP_NUM_THREADS=1 timeout "${UNIT_TIMEOUT:-300}" mpirun -n "$n" "$BIN" >"$LOGDIR/unit_n${n}.log" 2>&1; then
