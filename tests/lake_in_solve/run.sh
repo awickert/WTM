@@ -105,7 +105,7 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 
 # THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file turned over to
-# model: separate (tests/to_model.py), with the settings of SEPARATE_FOR_LAKES (tests/lib.sh).
+# model: separate (tests/to_model.py), with the settings of SEQUENTIALLY_COUPLED_FOR_LAKES (tests/lib.sh).
 DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
             # $6 runoff ratio (default 0), $7 start (default saturated)
@@ -114,7 +114,7 @@ run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report
       -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the separate model: surplus)
   if [ "${5:-lake}" = shipped ]; then
     mv "$WORK/$1.yaml" "$WORK/$1.fully_coupled"
-    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
+    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEQUENTIALLY_COUPLED_FOR_LAKES[@]}" \
       < "$WORK/$1.fully_coupled" > "$WORK/$1.yaml" || exit 2
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1

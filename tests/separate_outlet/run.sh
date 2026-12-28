@@ -85,7 +85,7 @@ run_arm() { # $1 stem, $2 model (sequentially_coupled|fully_coupled), $3 region,
   grep -q '@' "$WORK/$1.yaml" && { echo "SETUP FAILED: $1: unsubstituted token in config"; exit 2; }
   if [ "$2" = sequentially_coupled ]; then
     mv "$WORK/$1.yaml" "$WORK/$1.fully_coupled"
-    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
+    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEQUENTIALLY_COUPLED_FOR_LAKES[@]}" \
       < "$WORK/$1.fully_coupled" > "$WORK/$1.yaml" || exit 2
   fi
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }

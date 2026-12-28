@@ -49,7 +49,7 @@ render() { # $1 stem
 }
 echo "=== each model's own settings: refused by name in a file of the other? ==="
 render fully_coupled > "$WORK/fully_coupled.yaml"
-render sequentially_coupled | "$PY" ../to_model.py sequentially_coupled "surface_water.routing=continuous" "${SEPARATE_FOR_LAKES[@]}" > "$WORK/sequentially_coupled.yaml" || exit 2
+render sequentially_coupled | "$PY" ../to_model.py sequentially_coupled "surface_water.routing=continuous" "${SEQUENTIALLY_COUPLED_FOR_LAKES[@]}" > "$WORK/sequentially_coupled.yaml" || exit 2
 mkdir "$WORK/refused"                  # files that must not run: apart from those lib.sh checks (DECLARED)
 
 WTM="$WTM" WORK="$WORK" "$PY" - <<'PY'

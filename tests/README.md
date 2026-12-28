@@ -40,7 +40,7 @@ whose arms span two models is filed where its assertions bite:
 A config runs under the other model once `tests/to_model.py` has rewritten it: it sets the `model:` line, drops
 the other model's settings, and states the values it is given. It reads which setting belongs to which model
 from the model's own table (`model_keys()` in `src/parameters.cpp`). `tests/lib.sh` holds the one list of what
-an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
+an `in-solve` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES`).
 
 **The new-model suites.** `in-solve` holds these, and the lake cases of the unit binary:
 

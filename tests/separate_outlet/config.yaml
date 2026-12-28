@@ -33,7 +33,7 @@ transmissivity:
 surface_water:
   coupling:
     tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water, as tests/lake_in_solve asks: NOT the default
-                            # (0.1). The separate arms ask for the same 1e-6 m (tests/lib.sh, SEPARATE_FOR_LAKES)
+                            # (0.1). The separate arms ask for the same 1e-6 m (tests/lib.sh, SEQUENTIALLY_COUPLED_FOR_LAKES)
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and not the cap,
                      # ends them (tests/lake_in_solve)
   runoff_ratio: 0   # baseline (tests/CONFIG_BASELINE.md)
