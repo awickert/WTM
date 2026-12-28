@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# AN OUTLET UNDER model: separate (Andy, 2026-12-27: "If it keeps the old functionality and adds new comparison
-# capacity, it grows in its usefulness"). Until 2026-12-27 only model: integrated took a mask with an outlet (2). Now
-# the separate model takes one too: its surface water runs on the integrated model's network of the study area (an
+# AN OUTLET UNDER model: sequentially_coupled (Andy, 2026-12-27: "If it keeps the old functionality and adds new comparison
+# capacity, it grows in its usefulness"). Until 2026-12-27 only model: fully_coupled took a mask with an outlet (2). Now
+# the sequentially coupled model takes one too: its surface water runs on the fully coupled model's network of the study area (an
 # exit at the outlet at its own ground, the rest of the outline closed; src/WTM.cpp, build_depressions), and
-# FillSpillMerge moves it on that network. Its groundwater meets the outlet as the integrated model's does (the face
-# table, which reads no model). This suite holds the separate model to what an outlet means, and to the integrated
-# model where the two must agree.
+# FillSpillMerge moves it on that network. Its groundwater meets the outlet as the fully coupled model's does (the face
+# table, which reads no model). This suite holds the sequentially coupled model to what an outlet means, and to the fully
+# coupled model where the two must agree.
 #
 # THE FIXTURES (make_inputs.py): a valley inside a ring of cells without data, one outlet in the ring, no sea.
 #   soslope  no closed depression: the outlet 1 m below the land beside it.
@@ -14,14 +14,14 @@
 #            it, so water stands there up to the outlet's level), a bowl, and a TRENCH against the north outline.
 #
 # THE ARMS, all on one rank at fixed steps:
-#   sep_slope, int_slope   soslope, separate and integrated, 100 yr at 0.25-yr steps, a report every 10 yr
+#   sep_slope, int_slope   soslope, sequentially_coupled and fully_coupled, 100 yr at 0.25-yr steps, a report every 10 yr
 #   sep_pond, int_pond     sopond, the same
-#   sep_fill               sopond, separate, 0.3 yr at steps of 1/200 yr, a report every step: the outlet pond filling
-#   sep_rise               sopond, separate, TRANSIENT to an end state whose outlet ground is 2 m higher, 100 yr
+#   sep_fill               sopond, sequentially_coupled, 0.3 yr at steps of 1/200 yr, a report every step: the outlet pond filling
+#   sep_rise               sopond, sequentially_coupled, TRANSIENT to an end state whose outlet ground is 2 m higher, 100 yr
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one:
 #   WAYS     every land cell's water leaves through the outlet, none to a sea or over the outline. (1) the hierarchy the
-#            separate model's FillSpillMerge runs on (labels and flow directions written from it); (2) the startup
+#            sequentially coupled model's FillSpillMerge runs on (labels and flow directions written from it); (2) the startup
 #            line that counts each land cell's way out in that same hierarchy (report_ways_out, WTM.cpp); (3) yes: one
 #            hierarchy object, counted before its labels are written.
 #   TRENCH   water stands in the trench against the closed outline, level, at the end of sep_pond. (1) the outline's
@@ -38,11 +38,11 @@
 #            pond's water level; (3) the pond spills at that level, so its surface is it.
 #   BOOKS    each arm's books close: |budget_residual| / total_recharge_added at the last report. (1) the losses booked
 #            where water leaves; (2) the run log; (3) yes, the residual is made of those columns.
-#   BOOKED   where outlet water is booked, by model: the separate model's surface water in total_loss_to_ocean (col
-#            10) and none in total_loss_over_boundary (col 31); the integrated model's the other way round. With no sea
+#   BOOKED   where outlet water is booked, by model: the sequentially coupled model's surface water in total_loss_to_ocean (col
+#            10) and none in total_loss_over_boundary (col 31); the fully coupled model's the other way round. With no sea
 #            each column is all the surface water out. Groundwater out (total_ocean_outflow, col 13) is above 0 in
 #            every arm: it is all the outlet's.
-#   SAME     separate against integrated on soslope, at the end: the water table as stored water at every land cell,
+#   SAME     sequentially coupled against fully coupled on soslope, at the end: the water table as stored water at every land cell,
 #            and the books of the last report (groundwater out; surface water out, cols 10 + 31). (1) both models' whole
 #            run; (2) the written tables and the run logs; (3) yes. SAME-PONDS: the same on sopond, where both must
 #            have filled every depression to its sill by 100 yr.
@@ -52,14 +52,14 @@
 #   LEVEL_TOL   1e-6 m: the coupling tolerance both models are given (config.yaml). A lake that FillSpillMerge
 #               spreads is level to rounding; a sill cell left dry under it is off by its depth, 0.03 m or more here.
 #   CLOSES_TOL  1e-8 of the recharge: tests/lake_in_solve's, which measured at most 1.2e-11.
-#   SAME_TOL    1e-6 m of stored water: tests/lake_in_solve's OUTSIDE_TOL, the separate model against the integrated
-#               one at 40 yr on a filling and spilling lake, measured there 1.5e-09.
+#   SAME_TOL    1e-6 m of stored water: tests/lake_in_solve's OUTSIDE_TOL, the sequentially coupled model against the fully
+#               coupled one at 40 yr on a filling and spilling lake, measured there 1.5e-09.
 #   BOOK_TOL    1e-6 of the last report's recharge, each term (tests/bvp_equals_equilibrium's BOOK_TOL).
 #
 # TO SHOW EACH BITES (revert one change, rebuild, run; restore):
 #   WAYS, TRENCH, SAME-PONDS   src/WTM.cpp build_depressions: take hierarchy_of_raster whatever has_outlet says (the
 #                              outline is then sea to the surface water): no "drain through an outlet" line; the trench
-#                              dry; the separate pond table differs from the integrated one.
+#                              dry; the sequentially coupled pond table differs from the fully coupled one.
 #   LEVEL                      src/fill_spill_merge.hpp FillDepressions: skip out_cell whatever its ground (as before
 #                              2026-12-27): row 4, column 1, the sill cell, stays dry under the filling pond.
 #   HOLDS (sep_rise)           src/irf.cpp UpdateTransientArrays: drop the outlet's branch: the pond rises with the
@@ -90,7 +90,7 @@ run_arm() { # $1 stem, $2 model (sequentially_coupled|fully_coupled), $3 region,
   fi
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 }
-echo "=== an outlet under model: separate ==="
+echo "=== an outlet under model: sequentially_coupled ==="
 run_arm sep_slope sequentially_coupled soslope equilibrium t0 100yr $((YR / 4)) 40
 run_arm int_slope fully_coupled        soslope equilibrium t0 100yr $((YR / 4)) 40
 run_arm sep_pond  sequentially_coupled sopond  equilibrium t0 100yr $((YR / 4)) 40
@@ -183,7 +183,7 @@ check("BOOKS (each arm's books close)", all(abs(v) < ctol for v in res.values())
 sw = {a: (L[a].last("total_loss_to_ocean"), L[a].last("total_loss_over_boundary"), L[a].last("total_ocean_outflow")) for a in arms}
 booked = all((s > 0.0 and o == 0.0) if a.startswith("sep") else (s == 0.0 and o > 0.0) for a, (s, o, g) in sw.items()) \
     and all(g > 0.0 for s, o, g in sw.values())
-check("BOOKED (outlet surface water: col 10 under separate, col 31 under integrated; groundwater out col 13 > 0)", booked,
+check("BOOKED (outlet surface water: col 10 under the sequentially coupled model, col 31 under the fully coupled model; groundwater out col 13 > 0)", booked,
       ", ".join(f"{a}: {s:.4e} / {o:.4e} / {g:.4e}" for a, (s, o, g) in sw.items()) + " m3 (col 10 / col 31 / col 13)")
 
 # ---- SAME ----
@@ -201,7 +201,7 @@ for case, s, i in (("SAME (soslope: no closed depression)", "sep_slope", "int_sl
           f"at 100 yr {table:.2e} m of stored water (tol SAME_TOL={stol}); last report, groundwater out {gs:.6e} / {gi:.6e}, "
           f"surface water out {ss:.6e} / {si:.6e} m3, worst {db:.2e} of the recharge (tol BOOK_TOL={btol}); for the record "
           f"at 10 yr {apart(S[s][1], S[i][1]):.2e} m")
-print("PASS: an outlet under model: separate" if ok else "FAIL")
+print("PASS: an outlet under model: sequentially_coupled" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?

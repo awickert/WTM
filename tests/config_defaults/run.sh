@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ASSUMES: surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # CONFIG DEFAULTS: are config_fully_coupled.yaml and config_sequentially_coupled.yaml, the annotated configurations every user
-# copies, still what the model does when a key is left out? And is the separate model's table of
+# copies, still what the model does when a key is left out? And is the sequentially coupled model's table of
 # solver-dependent defaults still what the model resolves?
 #
 # WHY THIS SUITE EXISTS. Each file writes a value beside every key and calls the values the defaults
@@ -30,7 +30,7 @@
 #
 # OWN: the keys a run must state, or that name its files, set the same in every run here: model, run.type,
 # run.initial_water_table, time.total, time.report_interval, io.*, output.outfile_prefix, output.run_log,
-# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt, and under separate
+# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt, and under the sequentially coupled model
 # surface_water.routing.
 # ALLOWED: solver.time_step.dt_min. Each file writes `mode: adaptive`, and a config that writes it must
 # state the floor (src/parameters.cpp); a config that leaves `mode` out resolves to adaptive with no floor.

@@ -28,7 +28,7 @@ elevation, so that no sill is tied and no lake's rim lies at its level along a r
               THE BOWL         a round bowl 3 m deep, radius 3 cells, centered at row 5, column 12, spilling west.
               THE TRENCH       row 1, columns 15 to 19, lowered 1.5 m against the north outline. Its lowest sill is on
                                its land side, so with the outline closed water stands in it against the outline; with
-                               the outline open (no outlet: the separate model's network before 2026-12-27) it would
+                               the outline open (no outlet: the sequentially coupled model's network before 2026-12-27) it would
                                drain north over the outline at once.
   sopond_t1 sopond's END STATE for the transient arm: the same in every field but the outlet's ground, raised 2 m (to
             12.6037 m). A transient run interpolates its inputs from start to end, but an outlet keeps the level of the

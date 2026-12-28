@@ -58,7 +58,7 @@ def main():
     #   mode: routed + fsm_coupling X -> routing: X
     #   mode: routed, coupling unset  -> routing: continuous, the default the capture ran under. The key is
     #                                    required since 2026-12-24, so it cannot be left for the model to fill.
-    # Every capture predates the integrated model, so each is `model: separate`.
+    # Every capture predates the fully coupled model, so each is `model: sequentially_coupled`.
     # Match on the DOTTED PATH, never on the bare key. `solver.time_step.mode: fixed` also ends in
     # "mode:" once stripped, so a prefix test reads the step-mode as the surface-water mode -- caught
     # by checking the output, and it would have silently mis-translated every suite.

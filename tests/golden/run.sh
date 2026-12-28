@@ -93,9 +93,9 @@ case_cfg() {
       fsm_impulse)   emit_cfg "$FSM" fsm_test         impulse    supplied  equilibrium 6yr 0      t0 t0 ;;
       # THE ITERATED ET MODEL UNDER routing: continuous: evaporation.method: iterated, 4 coupling passes,
       # with everything else as in the legacy case on the same fixture. This was the default from
-      # 2026-12-10 until 2026-12-21, when the integrated model became it, and the
+      # 2026-12-10 until 2026-12-21, when the fully coupled model became it, and the
       # cases were named default_* until 2026-12-24. They pin the FillSpillMerge coupling with its own
-      # ET model, NOT the integrated model, which no case here runs (tests/golden_in_solve does).
+      # ET model, NOT the fully coupled model, which no case here runs (tests/golden_in_solve does).
       # Chosen to cover lakes (fsm_evap1's fixture), the runoff_ratio
       # channel (fsm_runoff's), a transient (transient's), and an arid table inside the extinction ramp
       # (tests/et_eff's fixture, the only one with ET above precipitation).

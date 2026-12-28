@@ -32,7 +32,7 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
                        where the surface water is routed, not with surface_water.routing: off (src/study_area.cpp),
                        so this one runs with the lakes; it has no closed depression, so no lake forms.
 
-LAKES (model: integrated with its lakes, the extended FSM):
+LAKES (model: fully_coupled with its lakes, the extended FSM):
   bowl_open_water_et   plane_deep_table's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water
                        evaporation 1.5 m/yr and land evaporation 0.1 m/yr: the lake settles below its sill, at the
                        level its budget sets.

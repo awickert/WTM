@@ -5,9 +5,9 @@ Run the tests for the model and the area you changed. Run everything before a pu
 
 ## The two models
 
-- **The new model: lakes in the solve.** `model: integrated`. Every lake is followed inside the
+- **The new model: lakes in the solve.** `model: fully_coupled`. Every lake is followed inside the
   groundwater solve.
-- **The old behavior: the FillSpillMerge coupling.** `model: separate`, with
+- **The old behavior: the FillSpillMerge coupling.** `model: sequentially_coupled`, with
   `surface_water.routing: continuous` or `impulse`. FillSpillMerge moves surface water between solves. It stays selectable, and its whole suite stays,
   so that we know it still works.
 
@@ -17,7 +17,7 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `model: integrated` | 12 | 222 s |
+| `in-solve` | assertions on runs with `model: fully_coupled` | 12 | 222 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
@@ -35,7 +35,7 @@ whose arms span two models is filed where its assertions bite:
 - `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
   cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
-  `routing: off`, although the collectors and the taper they test do not exist in the integrated model.
+  `routing: off`, although the collectors and the taper they test do not exist in the fully coupled model.
 
 A config runs under the other model once `tests/to_model.py` has rewritten it: it sets the `model:` line, drops
 the other model's settings, and states the values it is given. It reads which setting belongs to which model
@@ -67,17 +67,17 @@ an `in-solve` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES
   first half ended with, and its residual continues the unbroken run's); under adaptive steps, from 1 rank
   to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
   coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
-- `lake_in_solve_settings`: that every file must state its model, and what `model: integrated` refuses by name (other solvers and integrators, other
+- `lake_in_solve_settings`: that every file must state its model, and what `model: fully_coupled` refuses by name (other solvers and integrators, other
   collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
   residual elsewhere, the retired dev keys), and that each setting of one model is refused by the other.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
-- `lake_in_solve_adaptive`: the integrated model with its default adaptive steps: the same steps, the same error
+- `lake_in_solve_adaptive`: the fully coupled model with its default adaptive steps: the same steps, the same error
   estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
   with catchment owners; the step size carried across a report; few extra steps for more reports; and the
   placement of the water handed between coupling passes the same on 1 and 4 ranks where cells sit at the surface.
-- `secant_not_in_solve`: the secant step between coupling passes is not taken under the integrated model and still is under
-  the separate one, and the placement each pass hands the next is the same on 1 and 4 ranks.
+- `secant_not_in_solve`: the secant step between coupling passes is not taken under the fully coupled model and still is under
+  the sequentially coupled one, and the placement each pass hands the next is the same on 1 and 4 ranks.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
@@ -89,7 +89,7 @@ an `in-solve` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES
   what a config of that model stating only the required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
   resolves to (2026-12-24).
 - `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
-  basins, a moving pit, arid ground, many small basins) under `model: integrated` with every method setting
+  basins, a moving pit, arid ground, many small basins) under `model: fully_coupled` with every method setting
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
   4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
@@ -101,7 +101,7 @@ an `in-solve` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES
   expected failures: a spilling lake whose spill side is a row of cells at the lake's level, which the time model feeds
   while their table stands below the ground (2026-12-26).
 
-**The new-model suite is not complete.** Still to come in `integrated` form (the gaps listed on
+**The new-model suite is not complete.** Still to come in `fully_coupled` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
 below the surface (arid ground, every class of the depth ramp); the knife edge where open-water evaporation equals
 precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
@@ -181,7 +181,7 @@ steps).
 | what you changed | while working | when the change is done |
 |---|---|---|
 | the lakes in the solve (the lake network, the lake path, evaporation along the path) | `tests/check.sh --model new coupling` | `tests/check.sh --model new` |
-| the FillSpillMerge coupling, a collector, the separate model's evaporation (`evaporation.method`) | `tests/check.sh --model old <area>` | `tests/check.sh --model old` |
+| the FillSpillMerge coupling, a collector, the sequentially coupled model's evaporation (`evaporation.method`) | `tests/check.sh --model old <area>` | `tests/check.sh --model old` |
 | the groundwater solve, the integrators, the step controller, the boundaries, input reading | `tests/check.sh <area>` | `tests/check.sh required -j 8` |
 | a test helper or the unit binary | `tests/check.sh unit` | `tests/check.sh required -j 8` |
 

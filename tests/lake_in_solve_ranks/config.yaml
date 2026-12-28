@@ -6,7 +6,7 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: the lakes of a landscape with many pits in chains, followed INSIDE the
-# groundwater solve (model: integrated), on 1, 2, 3 and 4 ranks, with the lake units given to ranks by
+# groundwater solve (model: fully_coupled), on 1, 2, 3 and 4 ranks, with the lake units given to ranks by
 # cells and by catchment, and with three rank cuts: the answer must not depend on any of these. See
 # run.sh and make_inputs.py. Most settings are tests/lake_in_solve's, so the two suites run the same method.
 #

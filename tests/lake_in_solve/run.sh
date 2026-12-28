@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, dt-invariance, conservation, mpi-identity, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # LAKE IN SOLVE: are the lakes of a landscape, followed inside the groundwater solve
-# (model: integrated), the same lakes at every time step and on every rank count?
+# (model: fully_coupled), the same lakes at every time step and on every rank count?
 #
 # WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
-# solves: an instant per pass, from the state at the end of the step. Under model: integrated the
+# solves: an instant per pass, from the state at the end of the step. Under model: fully_coupled the
 # solve itself follows every lake through each stage, event by event (src/extended_fsm.hpp): a
 # level reaching new ground, a lake reaching its sill and running into its neighbor, two full
 # neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
@@ -105,13 +105,13 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 
 # THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file turned over to
-# model: separate (tests/to_model.py), with the settings of SEQUENTIALLY_COUPLED_FOR_LAKES (tests/lib.sh).
+# model: sequentially_coupled (tests/to_model.py), with the settings of SEQUENTIALLY_COUPLED_FOR_LAKES (tests/lib.sh).
 DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
             # $6 runoff ratio (default 0), $7 start (default saturated)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "$(ratio_of_sed "${6:-0}" "$( [ "${5:-lake}" = shipped ] && echo surplus || echo precipitation )")" \
-      -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the separate model: surplus)
+      -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the sequentially coupled model: surplus)
   if [ "${5:-lake}" = shipped ]; then
     mv "$WORK/$1.yaml" "$WORK/$1.fully_coupled"
     python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEQUENTIALLY_COUPLED_FOR_LAKES[@]}" \

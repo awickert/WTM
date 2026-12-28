@@ -6,10 +6,10 @@
 For each case (CASES below): one equilibrium run (config_eq.yaml) and one BVP run (config_bvp.yaml) with the
 same physics, then the two answers side by side:
   TABLE    the two tables in WATER VOLUME, over the land cells (mask 1): median and largest |V(wtd_eq) - V(wtd_st)|
-           (tests/wtm_volume.volume_diff, the integrated model's storage law), the largest over the cells the BVP
+           (tests/wtm_volume.volume_diff, the fully coupled model's storage law), the largest over the cells the BVP
            run does not hold at a lake level, and the head difference beside them (median_head, max_head)
   HELD     the water held, sum over the land of storedVolume(wtd) x cell area, the same function on both tables
-           (tests/wtm_volume.py, the integrated model's storage law), and their difference
+           (tests/wtm_volume.py, the fully coupled model's storage law), and their difference
   BOOKS    with no lake: the time run's last report (the run log's sums, last row less the one before), as m3/yr, against the BVP budget: groundwater to the sea and
            outlets (total_ocean_outflow against the BVP's outflow of the cells not held), surface water out
            (total_loss_to_ocean + total_loss_over_boundary against the seepage), and evaporation
@@ -35,7 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import wtm_volume as VOL  # noqa: E402
 
-# The integrated model's storage law as the runs use it: the taper (g_surface_taper) over the top
+# The fully coupled model's storage law as the runs use it: the taper (g_surface_taper) over the top
 # solver.smoothing.storativity_surface of ground, 0.01 m in both configs.
 SMOOTH = 0.01
 from wtm_log import read_log  # noqa: E402

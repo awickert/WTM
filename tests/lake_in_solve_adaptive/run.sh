@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: adaptive-dt, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# THE ADAPTIVE CONTROLLER WITH THE LAKES IN THE SOLVE: with model: integrated and adaptive steps (the default
+# THE ADAPTIVE CONTROLLER WITH THE LAKES IN THE SOLVE: with model: fully_coupled and adaptive steps (the default
 # pair), does the controller take the same steps on 1 and 4 ranks, and keep its step size across a report?
 #
 # WHY THIS SUITE EXISTS. tests/xrank_adaptive and tests/report_boundary_dt ask these of the FillSpillMerge
-# coupling. Under the integrated model the error estimate no longer leaves out the cells FillSpillMerge changed, and the
+# coupling. Under the fully coupled model the error estimate no longer leaves out the cells FillSpillMerge changed, and the
 # extended FSM is inside every evaluation, so the step sequence across ranks is a fresh claim there.
 #
 # The fixture: tests/lake_in_solve_ranks' (a field of pits in chains filling and spilling, lake units and
@@ -38,7 +38,7 @@
 #   SURFACE  : at error_tol 0.01, a coupling pass hands the next NOTHING, on 1 and 4 ranks: the placement is 0.0 at
 #              every cell of every pass that another follows, and the recharge grid the next pass solves with is the
 #              one the step was built with, its change at every pass 0.0 at every cell. EXACTLY ZERO, no tolerance:
-#              since 99d05143 (2026-12-25) and 6d0bc210 (2026-12-26) the integrated coupling (couple_from_the_solve,
+#              since 99d05143 (2026-12-25) and 6d0bc210 (2026-12-26) the fully coupled model's coupling (couple_from_the_solve,
 #              WTM.cpp) routes nothing between passes, writes the placement as zeros, and leaves the grid as built,
 #              so both are copies of zero and of the same doubles. A change that puts any water between passes
 #              again, however little, fails here. The passes handed on are the same on 1 and 4 ranks, and at least

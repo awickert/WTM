@@ -9,7 +9,7 @@
 # WHAT THIS SUITE MEASURES: each case's final water table against a COMMITTED REFERENCE made from an n=1
 # run, at n=1 AND n=4, as tests/golden does for the FillSpillMerge coupling. The fixtures and their
 # physical inputs are tests/golden's (the continuous_eti_* cases and one more); every METHOD setting but the
-# per-solve gates is the model's default: model: integrated, adaptive steps at the default
+# per-solve gates is the model's default: model: fully_coupled, adaptive steps at the default
 # error_tol, the default rank cut (work) and lake owners (cells), evaporation as the model takes it. run.sh's
 # DEFAULTS check holds this file to that: a run that states only what a user must state has to resolve to
 # the same settings, key by key, so that a default that moves fails this suite instead of leaving it

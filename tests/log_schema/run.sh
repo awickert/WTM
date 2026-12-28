@@ -79,7 +79,7 @@ EXPECTED = [
     # to the sea; both are terms of budget_residual.
     "total_loss_over_boundary",
     # Appended 2026-12-26: the UNMET ET, the potential evaporation the extinction depth turned off below ground
-    # (model: integrated; 0 in the separate model). Not water: in no balance, read by no residual.
+    # (model: fully_coupled; 0 in the sequentially coupled model). Not water: in no balance, read by no residual.
     "total_et_not_applied_in_local_water_deficit",
 ]
 fail = 0

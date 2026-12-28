@@ -2,14 +2,14 @@
 # ASSUMES: fixed-dt, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # EACH MODEL'S OWN SETTINGS: is a setting of one model refused, by name, in a file of the other?
 #
-# WHY THIS SUITE EXISTS. A config says `model: integrated` (lakes and groundwater in one solve) or
-# `model: separate` (FillSpillMerge between groundwater solves), and each takes only its own settings (Andy,
+# WHY THIS SUITE EXISTS. A config says `model: fully_coupled` (lakes and groundwater in one solve) or
+# `model: sequentially_coupled` (FillSpillMerge between groundwater solves), and each takes only its own settings (Andy,
 # 2026-12-24). A setting of the other model that was read and ignored would leave a run doing something other than
 # what its file says, so it stops the run instead. The model refuses by one table, model_keys() in
 # src/parameters.cpp; the list this suite holds it to is written out below, as agreed, and not read from it.
 #
 # The fixture: tests/lake_in_solve_evaporation's rise region and its config (two bowls filling from a
-# saturated start), run for 2 yr at 1-yr steps, and the same file turned over to the separate model.
+# saturated start), run for 2 yr at 1-yr steps, and the same file turned over to the sequentially coupled model.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether
 # they are one object:
@@ -18,15 +18,15 @@
 #               message; (3) yes.
 #   SAME LIST : the list below is the model's: the same settings, the same owners. (1) model_keys(); (2) its text, as
 #               tests/to_model.py reads it; (3) yes. Without it a setting given to one model later would go untested.
-#   ELSEWHERE : what the integrated model refuses that is not a whole setting: solver.time_step.mode: ramp (the
+#   ELSEWHERE : what the fully coupled model refuses that is not a whole setting: solver.time_step.mode: ramp (the
 #               Newton solver's), every surface_water.routing but off, which is groundwater only (in_solve is the old
 #               name of the model), and the retired dev.lake_path, dev.evaporation_path and dev.fill_spill_merge
 #               (removed 2026-12-26; refused at either value). As REFUSED. And in a file of EITHER model, each of the
-#               separate model's evaporation keys regrouped on 2026-12-27 (et_iterated, depth_ramp, taper,
+#               sequentially coupled model's evaporation keys regrouped on 2026-12-27 (et_iterated, depth_ramp, taper,
 #               tapers.*, et_sigmoid.*), refused by name, with the translation.
 #   OLD NAMES : a file that states the old name of either model (integrated, separate; renamed 2026-12-27) stops the
 #               run, and the message names the new value. (1) the throw; (2) the exit status and the message; (3) yes.
-#   STARTUP   : the base run records `model: integrated`, says that the lake network's leaf of every land cell is the
+#   STARTUP   : the base run records `model: fully_coupled`, says that the lake network's leaf of every land cell is the
 #               depression hierarchy's label (0 cells differ) and what damping the scaled residual took.
 #   CONTROLS  : neither base file is refused and neither prints any of the messages above, so a check that passed on
 #               a message found anywhere, or on any failing run, would fail here.
@@ -100,8 +100,8 @@ for here, owner, keys in (("fully_coupled", "sequentially_coupled", SEQUENTIALLY
     got = {k: added(here, k, v) for k, v in keys.items()}
     # A key inside a section the owner holds whole (FULLY_COUPLED_SECTIONS) is refused by its SECTION's name: the
     # schema walk names the section and does not descend into it (src/parameters.cpp, collect_unknown_keys).
-    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: separate file prints "'bvp' belongs
-    # to model: integrated", and this check failed for all four bvp keys (steady.* before the rename) until it took
+    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: sequentially_coupled file prints "'bvp' belongs
+    # to model: fully_coupled", and this check failed for all four bvp keys (steady.* before the rename) until it took
     # the section's name for them.
     named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in FULLY_COUPLED_SECTIONS and owner == "fully_coupled" else k, owner, here)
     bad = [k for k, (rc, out) in got.items() if rc == 0 or named(k) not in out]

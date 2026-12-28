@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# REGIONS: does the integrated model give one answer however the land is cut among the ranks: by rectangles, or by
+# REGIONS: does the fully coupled model give one answer however the land is cut among the ranks: by rectangles, or by
 # regions of any shape (benchmark/REGION_LAYOUT_DESIGN.md, section 7.3)?
 #
 # Small landscapes with known depressions (tests/landscapes): single pits of several shapes, pits that merge, pits in a

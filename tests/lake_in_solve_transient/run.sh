@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # ASSUMES: run-type-equivalence, conservation, adaptive-dt, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# A TRANSIENT RUN WITH THE LAKES IN THE SOLVE: under model: integrated, is a transient run with fixed inputs the
+# A TRANSIENT RUN WITH THE LAKES IN THE SOLVE: under model: fully_coupled, is a transient run with fixed inputs the
 # equilibrium run, and does a run whose topography moves rebuild its lakes and keep its budget?
 #
-# WHY THIS SUITE EXISTS. tests/transient_fixed_inputs asks this of model: separate. Under integrated the
+# WHY THIS SUITE EXISTS. tests/transient_fixed_inputs asks this of model: sequentially_coupled. Under the fully coupled model the
 # per-report update of the inputs rebuilds the depression hierarchy and with it the lake network the solve runs the
-# extended FSM on (WTM.cpp), and no integrated run in the tree was transient.
+# extended FSM on (WTM.cpp), and no fully coupled run in the tree was transient.
 #
 # The fixture and config are tests/transient_fixed_inputs' (tests/golden's transient fixture, a pit that moves from
-# time ta to tb, adaptive steps, 8 yr), read and not changed, turned over per run to model: integrated by
-# tests/to_model.py, which drops the separate model's own keys and states the integrated model's three. Arms:
+# time ta to tb, adaptive steps, 8 yr), read and not changed, turned over per run to model: fully_coupled by
+# tests/to_model.py, which drops the sequentially coupled model's own keys and states the fully coupled model's three. Arms:
 #   trans_fixed   run.type transient, time_end = time_start: no input changes in time
 #   equil         run.type equilibrium from the same starting table (named by its path)
 #   trans_moving  run.type transient, the pit moving from ta to tb, adaptive steps (the config's); again on 4 ranks
@@ -46,7 +46,7 @@
 # extended FSM answers for now form the estimate's second part, which withholds growth and does not reject. Was
 # carried as an expected failure (KNOWN MOVING) until then.
 #
-#   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under integrated a step's second pass is decided by its
+#   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under the fully coupled model a step's second pass is decided by its
 #             first pass's own exchange: the largest change of the recharge grid at one cell that pass 1 made,
 #             against the grid the step was built with, by the test that stops the passes (WTM.cpp,
 #             exchange_settled). At the step across each move of the pit, on every arm and rank count, pass 1 is

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CONFIG SCHEMA: a YAML key the model does not take must ABORT the run, with a message that names it. That is a
-# key no model knows, and a key that belongs to the other of the two models (integrated, separate).
+# key no model knows, and a key that belongs to the other of the two models (fully_coupled, sequentially_coupled).
 #
 # WHY THIS EXISTS. yaml-cpp reads by lookup, so a key nobody looks up is simply never seen. Before the
 # schema check, a typo, a key retired by a migration, and a setting a user believed was in force were
@@ -26,7 +26,7 @@
 #   MULTI      all offending keys are reported at once, not one abort per run.
 #   INTERVAL   under fixed steps, a report interval in time that the step does not divide aborts by name. Until
 #              2026-12-24 it was rounded to whole steps, and the run ended short of its total time.
-#   EVAPORATION  the separate model's evaporation.method, .extinction and .surface_transition: each method's
+#   EVAPORATION  the sequentially coupled model's evaporation.method, .extinction and .surface_transition: each method's
 #              refusals by name, the combinations each takes read through, and the five old keys (et_iterated,
 #              depth_ramp, taper, tapers, et_sigmoid) refused with the translation (2026-12-27).
 #   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
@@ -44,8 +44,8 @@ REF_INT="$ROOT/config_fully_coupled.yaml"; REF_SEP="$ROOT/config_sequentially_co
 for ref in "$REF_INT" "$REF_SEP"; do
     [ -f "$ref" ] || { echo "ERROR: reference config not found at $ref"; exit 1; }
 done
-# The reference an arm starts from. The integrated model's, except in the arms whose keys only the separate
-# model takes, which set REF for themselves.
+# The reference an arm starts from. The fully coupled model's, except in the arms whose keys only the
+# sequentially coupled model takes, which set REF for themselves.
 REF="$REF_INT"
 make_work cfgschema
 export OMP_NUM_THREADS=1
@@ -197,7 +197,7 @@ fi
 # BOTH HALVES MATTER. A validator that rejected everything would pass a reject-only test, so every legal
 # value is exercised too -- including the three RETIRED eq_metric spellings, which must keep working
 # (the consumer maps them with a NOTE) rather than becoming errors.
-# Three of the five are the separate model's keys, and only its reference file may hold them.
+# Three of the five are the sequentially coupled model's keys, and only its reference file may hold them.
 ref_for() { case "$1" in solver.method|solver.time_integration|dev.storage_form) echo "$REF_SEP" ;; *) echo "$REF_INT" ;; esac; }
 ENUM_BAD=(solver.method solver.time_integration dev.storage_form boundaries.land run.equilibrium_stop.metric)
 for k in "${ENUM_BAD[@]}"; do
@@ -318,7 +318,7 @@ else
 fi
 done
 
-# The same for the two changes of 2026-12-24: a value that became the integrated model, and a key that moved.
+# The same for the two changes of 2026-12-24: a value that became the fully coupled model, and a key that moved.
 # "unknown key" or a bare list of values would not say where either went.
 setval_from() { local r="$REF"; REF="$1"; shift; setval "$@"; REF="$r"; }
 setval_from "$REF_SEP" "$WORK/in_solve.yaml" surface_water.routing in_solve
@@ -439,7 +439,7 @@ if missing:
 print("  PASS  RESOLVED   all %d schema key names have a line in the writer of full_config.yaml" % len(allkeys))
 RESOLVEDPY
 
-# ---- ROUTING: under the separate model the routing is stated, or the run is refused ----------------
+# ---- ROUTING: under the sequentially coupled model the routing is stated, or the run is refused ----------------
 # It has no default (Andy, 2026-12-24). `continuous` used to be one, and two settings make it impossible:
 # collection.method: explicit (the post-solve clamp fights the source term) and infiltration_during_flow: true
 # (the serial recharge loop carries no FillSpillMerge source). An absent key then became `impulse` with a printed
@@ -482,7 +482,7 @@ done
 done
 
 # ---- SHARE: each model has one coupling tolerance, and refuses the other's by name -----------------
-# (2026-12-24.) A share of the accuracy the run asks for under integrated, meters of water under separate. A key
+# (2026-12-24.) A share of the accuracy the run asks for under the fully coupled model, meters of water under the sequentially coupled model. A key
 # that read as honored and was not is what this refuses, so each message must also name the key to use instead.
 setval_from "$REF_INT" "$WORK/share_int.yaml" surface_water.coupling.tolerance 0.01
 setval_from "$REF_SEP" "$WORK/share_sep.yaml" surface_water.coupling.tolerance_share 0.01
@@ -536,7 +536,7 @@ fixed|31536000|accepted
 adaptive|604800|accepted
 EOF
 
-# ---- EVAPORATION: the separate model's three keys, each method's refusals, and the old keys -------------------
+# ---- EVAPORATION: the sequentially coupled model's three keys, each method's refusals, and the old keys -------------------
 # (2026-12-27.) evaporation.method (iterated | implicit_sink | netted), .extinction (shape, acts_on) and
 # .surface_transition replaced et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*. Each arm below is
 # config_sequentially_coupled.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water

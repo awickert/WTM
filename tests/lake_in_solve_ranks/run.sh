@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# LAKES IN THE SOLVE ACROSS RANKS: with model: integrated, is the answer the same on 1, 2, 3, 4 and 6
+# LAKES IN THE SOLVE ACROSS RANKS: with model: fully_coupled, is the answer the same on 1, 2, 3, 4 and 6
 # ranks, with the lake units given to ranks by cells or by catchment (dev.lake_owners), and with the grid
 # cut equally, by land or by work (parallel.rank_cut), where lake units and the overflow links between
 # them really cross the ranks?
@@ -63,7 +63,7 @@
 #   PASS RULE: WHERE THE COUPLING'S PASS RULE ACTS, AND THAT NOTHING IS HANDED BETWEEN PASSES (2026-12-26). The rule
 #             (WTM.cpp, exchange_settled) takes another pass while a pass changes the recharge grid at some cell by
 #             surface_water.coupling.tolerance or more. Since 99d05143 (2026-12-25) and 6d0bc210 (2026-12-26) the
-#             integrated coupling (couple_from_the_solve) hands nothing between passes and leaves the grid as the
+#             fully coupled model's coupling (couple_from_the_solve) hands nothing between passes and leaves the grid as the
 #             step built it, so on every arm: every pass's change of the grid is 0.0 at every cell, EXACTLY (copies
 #             of the same doubles; no tolerance), and a change that puts any water between passes again, however
 #             little, fails here; a step whose first pass was a full solve is accepted at that pass; a step whose

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, adaptive-dt, restart-equivalence, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# A RUN OF THE LAKES IN THE SOLVE, SPLIT IN TWO: with model: integrated, does a run started from a
+# A RUN OF THE LAKES IN THE SOLVE, SPLIT IN TWO: with model: fully_coupled, does a run started from a
 # snapshot continue the run that wrote it, through a split, a spill and a merge, with groundwater flowing,
 # under adaptive steps, on another rank count and under another cut of the grid?
 #
 # WHY THIS SUITE EXISTS. tests/lake_in_solve's CONTINUES holds one case: fixed steps, one rank, lakes rising.
-# tests/restart_continues holds the rest for the FillSpillMerge coupling only. Under the integrated model the lakes are
+# tests/restart_continues holds the rest for the FillSpillMerge coupling only. Under the fully coupled model the lakes are
 # not carried in the file: the extended FSM settles the standing lakes again from the water table it starts from
 # (wtm::LakeStandingMemo), and what the file must carry is the table, the table one step back (table_before)
 # and the step controller's memory.
@@ -35,7 +35,7 @@
 #               this arm alone) some rank holds another number of cells, or of land cells, in one than in the other.
 #   BITES     : the second half started from the water table alone (band 1 of the same snapshot) is NOT the
 #               unbroken run, on the chains fixture. Without this CONTINUES could pass on a fixture that carries
-#               nothing. Under the integrated model the difference is small: table_before is where the first stage's solve
+#               nothing. Under the fully coupled model the difference is small: table_before is where the first stage's solve
 #               starts (a line through the starts of the last two steps), so without it the solves stop at
 #               another place within their tolerance, 4.3e-14 m here (tests/lake_in_solve measured 1.3e-10 m on
 #               its fixture). CONTINUES is an exact identity, so it sees that.
@@ -47,13 +47,13 @@
 # the snapshot. Until snapshot version 2 a snapshot did not carry the water in transit, and the second half's books
 # were short of it for the whole run: 6253.55 m3 on the chains fixture split at 8 yr (job 11076036; carried as KNOWN
 # TRANSIT BOOKS until the fix).
-# NOTHING IS IN TRANSIT UNDER THE INTEGRATED MODEL (since 99d05143, 2026-12-25, and 6d0bc210, 2026-12-26):
+# NOTHING IS IN TRANSIT UNDER THE FULLY COUPLED MODEL (since 99d05143, 2026-12-25, and 6d0bc210, 2026-12-26):
 # couple_from_the_solve (WTM.cpp) does not level the table of record, and sets the water in transit to 0 at every
 # pass. So where these arms once asked, as a guard, that water be in transit at the split, they now ASSERT THAT NONE
 # IS, EXACTLY: a change that puts water in transit again, however little, fails BASELINE and BOOKS. The books of a
-# continued run WITH water in transit, under model: separate, are tests/restart_continues' (the same BASELINE and
+# continued run WITH water in transit, under model: sequentially_coupled, are tests/restart_continues' (the same BASELINE and
 # BOOKS, tests/restart_books.py).
-# WHERE THE SPLIT FALLS (2026-12-25). The arms were placed where water was in transit under the integrated model's
+# WHERE THE SPLIT FALLS (2026-12-25). The arms were placed where water was in transit under the fully coupled model's
 # pass rule of that day, measured at every yearly report of the unbroken chains run (job 11081836), m3: at 1e-6 m,
 # fixed, 0 0 0 4.1e-01 1.1e-04 1.8e-05 3.0e-01 1.9e-06 ...; adaptive 0 0 0 4.1e-01 0 0 4.272e+01 1.9e-06 ...; at
 # tolerance_share 0.01 (here 1e-3 m), fixed, 0 0 0 1.4e-01 1.939e+04 7.1e-05 2.4e-05 ...; adaptive 0 0 0 1.4e-01 0
@@ -90,7 +90,7 @@
 #     a throwaway build, couple_from_the_solve), BASELINE fails (in transit 0.001 against 0.001: the identity holds,
 #     the zero does not) and BOOKS fails (in transit at 45 of 45 reports of 9 runs), though the books' bound does not
 #     see it (apart 1.7e-14 to 4.4e-14 of the report's recharge). CHECKED fails too (RESTARTCHECK MISMATCH: the
-#     integrated model's check rebuilds a transit of 0). Job 11266544.
+#     fully coupled model's check rebuilds a transit of 0). Job 11266544.
 #
 # Usage:  tests/lake_in_solve_restart/run.sh [path/to/wtm.x]
 set -uo pipefail

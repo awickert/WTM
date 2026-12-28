@@ -16,7 +16,7 @@
 #          (1) the start the equilibrium run is given; (2) its count of evaluations, printed by the run; (3) the count
 #          is what the start is for, so yes.
 #   SAME   the two settled tables are one equilibrium: largest difference over the land within SAME_TOL, IN WATER
-#          VOLUME (tests/wtm_volume.volume_diff, the integrated model's storage law: taper, smoothing 0.01 m, the
+#          VOLUME (tests/wtm_volume.volume_diff, the fully coupled model's storage law: taper, smoothing 0.01 m, the
 #          fixture's porosity), as the equilibrium stop judges it; the head difference is printed beside it.
 #          (1) the start; (2) the settled table; (3) yes.
 # SAME_TOL = 1e-2 m of water is a PROPOSAL, sized after the stop's tolerance (1e-5 m of water a cycle) left room for

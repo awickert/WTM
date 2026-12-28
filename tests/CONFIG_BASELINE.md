@@ -25,8 +25,8 @@ reference here, because it is that suite's decision.
 | `solver.convergence.residual_gate` | `1e-5` | #104: the water-step verdict is refused while the residual is above this x its initial value. Relative on purpose -- an absolute bound would not carry from a 96-cell fixture to 384k cells. MEASURED: over a 20-point dt sweep the arms that reached the converged answer exited at worst 5.59e-08, the ones that did not at best 2.12e-02 -- a window of 3.8e+05, so 1e-5 is log-centered rather than tuned. No suite varies it; the suites that vary a per-solve tolerance vary `water_volume_tol` |
 | `solver.smoothing.ksat_surface` | `0` | sharp; the smooth form exists for Jacobian FD checks, which state it |
 | `solver.smoothing.ksat_soilbottom` | `0` | as above |
-| `solver.smoothing.storativity_surface` | `0.01` | sub-grid roughness, always on. **#77, MEASURED INERT under `active_set`** -- the answer is identical to machine precision and the iteration count is flat (14735 -> 14728) as the width varies, while `explicit` moves both. **SCOPE: one 18x18 equilibrium fixture, which is NOT the cold-start-at-scale regime this smoothing was introduced for.** The measurement says the width is inert where it was measured; it does not say the smoothing can be removed. **Under `model: integrated` it is not inert**: it is the thickness of ground over which the yield rises to 1 at the surface (since 2026-12-24; the curve before it was smooth below and cut off above), and 0.05 moved the final table of two small fixtures by 4.8e-02 and 4.3e-02 m over 6 yr (2026-12-24, `docs/DEFAULTS_AUDIT_2026-12.md`). |
-| `solver.time_step.grow/shrink/grow_if_niter_leq/max_retries` | `1.5 / 0.25 / 8 / 15` | controller dials; suites that freeze or drive the controller state them. `grow_if_niter_leq` belongs to `model: separate` |
+| `solver.smoothing.storativity_surface` | `0.01` | sub-grid roughness, always on. **#77, MEASURED INERT under `active_set`** -- the answer is identical to machine precision and the iteration count is flat (14735 -> 14728) as the width varies, while `explicit` moves both. **SCOPE: one 18x18 equilibrium fixture, which is NOT the cold-start-at-scale regime this smoothing was introduced for.** The measurement says the width is inert where it was measured; it does not say the smoothing can be removed. **Under `model: fully_coupled` it is not inert**: it is the thickness of ground over which the yield rises to 1 at the surface (since 2026-12-24; the curve before it was smooth below and cut off above), and 0.05 moved the final table of two small fixtures by 4.8e-02 and 4.3e-02 m over 6 yr (2026-12-24, `docs/DEFAULTS_AUDIT_2026-12.md`). |
+| `solver.time_step.grow/shrink/grow_if_niter_leq/max_retries` | `1.5 / 0.25 / 8 / 15` | controller dials; suites that freeze or drive the controller state them. `grow_if_niter_leq` belongs to `model: sequentially_coupled` |
 | `solver.time_step.norm` | `rms` | robust on cold spin-up; `max` is opt-in and hostage to a few kink cells |
 | `transmissivity.additive_background_transmissivity` | `0` | v2.0.1 behavior -- no bedrock floor |
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
@@ -58,8 +58,8 @@ suite's model (the model column of `tests/AREAS.tsv`):
 
 ### `surface_water.coupling.tolerance` and `tolerance_share`: which suites take the default share
 
-Since 2026-12-25 the coupling tolerance under `model: integrated` is a share, by default 0.1 (0.01 until 2026-12-24), of the accuracy the
-run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`), and under `model: separate` it is
+Since 2026-12-25 the coupling tolerance under `model: fully_coupled` is a share, by default 0.1 (0.01 until 2026-12-24), of the accuracy the
+run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`), and under `model: sequentially_coupled` it is
 `tolerance`, by default 0.01 m of water. Each model has only its own form and refuses the other. On most fixtures the accuracy asked for is
 0.1 m, so the default share makes their tolerance 0.01 m; on four (the transient arms at `error_tol: 0.5`) 0.05 m. The rule is by the suite's model and subject:
 

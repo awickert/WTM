@@ -5,8 +5,8 @@
 # PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
-# WHAT THIS SUITE MEASURES: a study area with an OUTLET in its outline of cells without data, run by model: separate
-# (this file turned over by tests/to_model.py, as tests/lake_in_solve turns its own over) and by model: integrated
+# WHAT THIS SUITE MEASURES: a study area with an OUTLET in its outline of cells without data, run by model: sequentially_coupled
+# (this file turned over by tests/to_model.py, as tests/lake_in_solve turns its own over) and by model: fully_coupled
 # (this file as it is). Copied from tests/lake_in_solve/config.yaml, whose two models are held to each other there
 # (OUTSIDE); what differs is marked PER-ARM. See run.sh.
 #
@@ -33,7 +33,7 @@ transmissivity:
 surface_water:
   coupling:
     tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water, as tests/lake_in_solve asks: NOT the default
-                            # (0.1). The separate arms ask for the same 1e-6 m (tests/lib.sh, SEQUENTIALLY_COUPLED_FOR_LAKES)
+                            # (0.1). The sequentially coupled arms ask for the same 1e-6 m (tests/lib.sh, SEQUENTIALLY_COUPLED_FOR_LAKES)
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and not the cap,
                      # ends them (tests/lake_in_solve)
   runoff_ratio: 0   # baseline (tests/CONFIG_BASELINE.md)
@@ -61,12 +61,12 @@ dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
   lake_owners: cells   # the default: which rank runs the extended FSM on each lake unit
   lake_clocks_from: 58   # the default: a lake unit of 58 or more hierarchy nodes runs with per-lake clocks, a smaller one by turns
-  scaled_residual: true   # the default of the integrated model
+  scaled_residual: true   # the default of the fully coupled model
   loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: work   # baseline (tests/CONFIG_BASELINE.md)
-  layout: rectangles   # baseline (tests/CONFIG_BASELINE.md): model: separate runs on the raster only
+  layout: rectangles   # baseline (tests/CONFIG_BASELINE.md): model: sequentially_coupled runs on the raster only
 evaporation:
   extinction_depth: 8   # shipped extinction depth (the fixtures have no evaporation)
 io:

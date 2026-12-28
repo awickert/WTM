@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, conservation   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# BELOW THE EXTINCTION DEPTH, EVAPORATION TAKES THE RAIN THAT REACHES THE GROUND AND NO MORE (model: integrated).
+# BELOW THE EXTINCTION DEPTH, EVAPORATION TAKES THE RAIN THAT REACHES THE GROUND AND NO MORE (model: fully_coupled).
 #
 # WHY THIS SUITE EXISTS (2026-12-26). Below the extinction depth a land cell evaporates min(L, P_ground), the part of
 # its land rate L that the rain reaching the ground meets (wtm::land_rate). Andy decided that P_ground is the rain
@@ -12,9 +12,9 @@
 #
 # The fixture (make_inputs.py): a flat plateau in an ocean ring, ground that holds its own water (1e-10 m/s), the
 # table 12 m down everywhere, P 0.5, L 0.4 m/yr, runoff ratio 0.5: (1 - r) P = 0.25 m/yr < L. Two runs, 10 yr at 1-yr
-# steps, one rank: model: integrated, and model: separate with evaporation.extinction.acts_on: deficit (the July rule as
-# the separate model's option, 2026-12-26), whose ET_eff the books count the same way. Under acts_on: all (the default
-# under method: iterated) the separate arm evaporates nothing below the extinction depth and fails MET and STILL.
+# steps, one rank: model: fully_coupled, and model: sequentially_coupled with evaporation.extinction.acts_on: deficit (the July rule as
+# the sequentially coupled model's option, 2026-12-26), whose ET_eff the books count the same way. Under acts_on: all (the default
+# under method: iterated) the sequentially coupled arm evaporates nothing below the extinction depth and fails MET and STILL.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
@@ -55,11 +55,11 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 echo "=== below the extinction depth, does a cell evaporate the rain that reaches the ground, and no more? ==="
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat|g" config.yaml > "$WORK/flat.yaml"
 "$WTM" "$WORK/flat.yaml" > "$WORK/flat.err" 2>&1 || { echo "RUN FAILED"; tail -3 "$WORK/flat.err"; exit 2; }
-# THE SEPARATE MODEL'S JULY RULE (evaporation.extinction.acts_on: deficit, 2026-12-26): the same file turned over to
-# model: separate (tests/to_model.py) with SEQUENTIALLY_COUPLED_FOR_LAKES (tests/lib.sh, method: iterated), and the taper asked for.
+# THE SEQUENTIALLY COUPLED MODEL'S JULY RULE (evaporation.extinction.acts_on: deficit, 2026-12-26): the same file turned over to
+# model: sequentially_coupled (tests/to_model.py) with SEQUENTIALLY_COUPLED_FOR_LAKES (tests/lib.sh, method: iterated), and the taper asked for.
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|flat_sep|g" config.yaml \
   | "$PY" ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEQUENTIALLY_COUPLED_FOR_LAKES[@]}" \
-      "evaporation.extinction.acts_on=deficit   # this arm's subject: the July rule in the separate model" > "$WORK/flat_sep.yaml" || exit 2
+      "evaporation.extinction.acts_on=deficit   # this arm's subject: the July rule in the sequentially coupled model" > "$WORK/flat_sep.yaml" || exit 2
 "$WTM" "$WORK/flat_sep.yaml" > "$WORK/flat_sep.err" 2>&1 || { echo "RUN FAILED: flat_sep"; tail -3 "$WORK/flat_sep.err"; exit 2; }
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, sys
@@ -84,7 +84,7 @@ mpd = 6371000.0 * np.pi / 180.0   # the model's cell areas (tests/lake_in_solve_
 latN = t.f - np.arange(ny) * abs(t.e)
 area = np.repeat((mpd * abs(t.e) * mpd * t.a * (np.cos(np.radians(latN)) + np.cos(np.radians(latN - abs(t.e)))) / 2.0)[:, None], nx, axis=1)
 inner = land.copy(); inner[1, :] = inner[-2, :] = inner[:, 1] = inner[:, -2] = False   # not next to the ocean
-for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with evaporation.extinction.acts_on: deficit
+for stem in ("flat", "flat_sep"):   # model: fully_coupled; model: sequentially_coupled with evaporation.extinction.acts_on: deficit
     snaps = sorted(glob.glob(f"{W}/{stem}_0*.tif"))
     with rasterio.open(snaps[-1]) as s:
         w = s.read(1).astype(np.float64)
@@ -96,7 +96,7 @@ for stem in ("flat", "flat_sep"):   # model: integrated; model: separate with ev
     rate = E / (float(area[land].sum()) * TOTAL_YR)
     check(f"{stem}: MET (the land evaporates (1 - r) P below the extinction depth)", abs(rate / want - 1.0) < 1e-9,
           f"{rate:.12f} m/yr against (1 - r) P = {want:.12f} (raw P would give {min(FIX.L, FIX.P):.3f}); off by {abs(rate / want - 1.0):.1e} (tol 1e-9)")
-    if stem == "flat":   # the unmet ET column is the integrated model's (the separate model's is not built)
+    if stem == "flat":   # the unmet ET column is the fully coupled model's (the sequentially coupled model's is not built)
         U = log.last("total_et_not_applied_in_local_water_deficit")
         L32 = float(np.float32(FIX.L))   # the land rate as the raster holds it (float32: 0.4000000059604645), which the model reads
         unmet_rate, unmet_want = U / (float(area[land].sum()) * TOTAL_YR), L32 - want

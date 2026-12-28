@@ -12,7 +12,7 @@
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one:
 #   TABLE  the largest difference in WATER VOLUME, |V(wtd_eq) - V(wtd_bvp)|, over the land cells (wtm_volume,
-#          the integrated model's storage law; the head difference is printed beside it). (1) the table each solve
+#          the fully coupled model's storage law; the head difference is printed beside it). (1) the table each solve
 #          settles, whose stopping tests are in water; (2) the table each writes; (3) yes: the written table is the
 #          solved one.
 #   BOOKS  with no lake, the time run's last report against the BVP budget, each term over the recharge:

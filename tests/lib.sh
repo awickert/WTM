@@ -279,8 +279,8 @@ _wtm_work_cleanup() {
 # (surface_water.runoff_ratio_of, 2026-12-26: required wherever a runoff ratio acts, refused where none does). Where
 # the ratio the template is given acts (anything but 0), the line is uncommented and given the mode; where it is 0 the
 # line stays a comment. The mode is the one that reproduces the suite's results: `precipitation` under model:
-# integrated and under the separate model's evaporation.method: implicit_sink (r P, its split since it was written);
-# `surplus` (v2.0.1's r of P - ET) under the separate model otherwise.
+# fully_coupled and under the sequentially coupled model's evaporation.method: implicit_sink (r P, its split since it was written);
+# `surplus` (v2.0.1's r of P - ET) under the sequentially coupled model otherwise.
 ratio_of_sed() {
     case "$1" in
         0|0.0|0.00|"") echo 's|@RATIO_OF@|@RATIO_OF@|' ;;
@@ -314,17 +314,17 @@ coupling_iters_for() {   # $1 = the arm's routing
     esac
 }
 
-# WHAT A CONFIG OF THE LAKE SUITES NEEDS STATED TO RUN UNDER THE SEPARATE MODEL, for the arms that set the two
-# models side by side (tests/to_model.py, which drops the integrated model's own keys). The routing is not here:
+# WHAT A CONFIG OF THE LAKE SUITES NEEDS STATED TO RUN UNDER THE SEQUENTIALLY COUPLED MODEL, for the arms that set the two
+# models side by side (tests/to_model.py, which drops the fully coupled model's own keys). The routing is not here:
 # each arm states its own. The evaporation takes the same straight-line shape in both models, so the two are
 # compared like for like; the coupling tolerance is the 1e-6 m those suites ask for.
 SEQUENTIALLY_COUPLED_FOR_LAKES=(
     'surface_water.remove_after_step=false'
     'surface_water.infiltration_during_flow=false'
     'surface_water.collection.method=active_set'
-    'surface_water.coupling.tolerance=1e-6   # NOT the default (0.01 m): what the integrated arms ask for'
+    'surface_water.coupling.tolerance=1e-6   # NOT the default (0.01 m): what the fully coupled arms ask for'
     'evaporation.method=iterated   # the shipped ET model'
-    'evaporation.extinction.shape=line   # the shape the integrated model follows'
+    'evaporation.extinction.shape=line   # the shape the fully coupled model follows'
     'evaporation.extinction.acts_on=all   # the default under method: iterated'
     'solver.method=anderson'
     'solver.time_integration=tr-bdf2   # what `anderson` resolves to'
