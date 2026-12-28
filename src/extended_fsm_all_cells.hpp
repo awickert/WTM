@@ -10,8 +10,9 @@
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for five changes of rule that the extended FSM made since: what a losing cell of the ground at a
-// lake's level lacks, made up below its surface too (partition, 2026-12-25), two fixes of the water's books of
+// verbatim but for six changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// lake's level lacks, made up below its surface too (partition, 2026-12-25; replaced 2026-12-28 by one even sheet over
+// the whole ground, a cell at its surface given it up to what it lacks there), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
 // lake is doing only where it goes over a ground), a lump that cannot fill a ground given as one even sheet
 // (2026-12-26, LakeEvenSheet), and the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
@@ -662,12 +663,12 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
-  //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
-  //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   below its surface                               it takes its share of what the lake has left after that.
-  // If the lake cannot make up all that the losing cells lack, it gives them what it has in
-  // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
+  //   below its surface                               it is given the even sheet s, and nothing else;
+  //   at its surface, losing (inflow < land rate)     it is given s up to what it lacks there, and held at its
+  //                                                   surface when s covers that (lake_sheet_rate; the rule of
+  //                                                   2026-12-28, put in by margin_frozen_check.py, RULE_FLAT).
+  // A cell the sheet does not cover sinks by its own path; a gaining cell never sinks for another. If the
   // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
   // has joined the lake's edge and the lake rests on it (STAYING).
   const auto partition = [&](const int k) {
@@ -685,10 +686,15 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     // ground is shared out again; each round takes at least one cell out of the room, so they end.
     for (;;) {
       double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
+      std::vector<LakeSheetClaim> claims;
       group(k, r.mg, [&](const std::size_t c) {
-        lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
         if (S[c] < surf[c]) room_area += net.area[c];
         else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+        else {
+          const double lk = lake_cell_lacks(net, c, inflow[c]);
+          lack += net.area[c] * lk;
+          claims.push_back({net.area[c], lk});
+        }
       });
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
@@ -696,14 +702,17 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         r.giving = 0.0; set_regime(k, STAYING); res.stays++;
         return;
       }
+      const double s = gives ? lake_sheet_rate(R, room_area, claims) : 0.0;
       r.giving = 0.0;
       group(k, r.mg, [&](const std::size_t c) {
         reach(c);
         give[c] = 0.0; pin[c] = 0;
         if (gives) {
-          give[c] = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
-          if (S[c] < surf[c]) { if (covers) give[c] += (R - lack) / room_area; }
-          else if (covers && inflow[c] < net.land[c]) pin[c] = 1;
+          if (S[c] < surf[c]) give[c] = s;
+          else if (inflow[c] < net.land[c]) {
+            const double lk = lake_cell_lacks(net, c, inflow[c]);
+            if (lk <= s) { give[c] = lk; pin[c] = 1; } else give[c] = s;
+          }
         }
         r.giving += net.area[c] * give[c];
         base_t[c] = t; plan(c);
