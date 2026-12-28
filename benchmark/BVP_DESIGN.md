@@ -334,3 +334,14 @@ IN THE SUITE: bowl_land_et carries 0.1 m/yr and keeps only its wet arm (agrees, 
 is the bowl without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim
 column sits at its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
 when a spilling lake's rim cells sit at its level.
+
+2026-12-28 (branch flat-at-level; Agate jobs 11442340, 11442341, 11442339): THE EQUILIBRIUM IS UNIQUE NOW, AND IT IS
+NOT THE BVP's. The cause of the family was the extended FSM's give: a cell below its surface was given what it lacked at
+its own head, so its path moved by the sheet alone whatever its head (benchmark/bowl_spilling_diagnose). Now such a
+cell is given the even sheet alone (`wtm::lake_sheet_rate`), and the four starts agree to 4.968133e-10 m (no land
+evaporation) and 1.615769e-09 m (0.01 m/yr), from 1.616424e-01 and 1.591334e-01 m on the base build. The rest they
+agree on: the lake GIVING at its sill ground (12.000000000000 m), nothing over the sill, the 7 cells of its level
+ground all below their surface (w -1.360 to -0.761 m), each given the same sheet, 4.350660 m/yr (3.402356 at 0.01
+m/yr), and each with the inflow that sheet balances. So the lake neither holds the flat at its level (spill, full) nor
+lets it go: a band between the two that the BVP's lakes do not describe. The spill and full arms stay XFAIL (3.438e-01
+m of water), now for that reason.
