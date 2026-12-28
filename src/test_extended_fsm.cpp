@@ -777,6 +777,54 @@ TEST_CASE("lake network: ground at the lake's level is groundwater, cell by cell
     }
 }
 
+TEST_CASE("lake network: a cell below its surface at the lake's level is given the sheet alone, so its own inflow moves it (the flat's rest is unique)") {
+  // THE FLAT AT THE LAKE'S LEVEL (2026-12-28, branch flat-at-level; benchmark/bowl_spilling_diagnose). Until this rule a
+  // losing cell below its surface was given what it lacked at its own head (land - inflow) beside the even sheet s, so
+  // that its stored water moved by s alone, WHATEVER ITS INFLOW: at rest (s = 0) every head of the ground was a rest,
+  // and the fully coupled model's equilibrium on bowl_spilling_flat_sill was a family (four starts 0.162 m apart). Now
+  // such a cell is given s alone (wtm::lake_sheet_rate), and its own inflow, which the groundwater solve makes from its
+  // head, moves it: one equation in its own head at rest.
+  //   A pit's lake rises to a flat of 8 cells and gives to it for the rest of the stage. Half the flat loses 0.2 a unit
+  // of time beyond its inflow, half 0.05; all start at the same stored water, below their surface, and stay there. Precipitation meets the
+  // land rate (0.15 against 0.1), so a cell below ground evaporates the land rate at any depth (wtm::land_rate:
+  // deficit 0, the case where the old rule was a family whatever the land rate).
+  //   MOVES  (1) the quantity the rule touches: what the lake gives each cell of the flat, beside its own inflow;
+  //          (2) the quantity read: each cell's change of stored water over the stage; (3) related by an IDENTITY:
+  //          with the same sheet on both and the same evaporation, two cells' changes differ by their inflows times
+  //          the whole stage, (q_a - q_b) tau. Under the old rule they differed only by (q_a - q_b) times the time
+  //          before the lake reached the flat (0.1 of a stage of 2 or 4), because from then the lake made up the
+  //          difference (the lake covers what the flat lacks, so the old rule gave each cell its lack and the sheet).
+  //   guards the lake did reach the flat and give (both cells above their own paths), and no cell of the flat reached
+  //          its surface (each was room for the whole stage), and the water is conserved.
+  Sharp sharp;
+  const std::size_t   flat = 8;
+  std::vector<double> za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  const double qa = 0.05, qb = -0.1, S0 = -1.0;   // what they lack, 0.05 and 0.2: 1.0 in all, which the lake covers (2.0)
+  for (const int line : {0, 1})
+  for (const double tau : {2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.net.precip.assign(w.net.z.size(), 0.15);
+    w.inflow[w.a[0]] = 4.0;                                // the pit: its lake (level 0.8) gains 2.0 and rises to the flat at t = 0.1
+    for (std::size_t i = 0; i < flat; i++) { const std::size_t c = w.a[1 + i]; w.stored0[c] = S0; w.inflow[c] = (i % 2) ? qb : qa; }
+    const auto r = line ? wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT})
+                        : wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
+    CAPTURE(line); CAPTURE(tau);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    for (std::size_t i = 0; i + 1 < flat; i += 2) {
+      const std::size_t a = w.a[1 + i], b = w.a[2 + i];
+      CAPTURE(i);
+      CHECK(r.stored_end[a] > S0 + (qa - LAND) * tau + 1e-3);   // guard: the lake gave to it
+      CHECK(r.stored_end[b] > S0 + (qb - LAND) * tau + 1e-3);
+      CHECK(r.stored_end[a] < 0.0);                            // guard: below its surface all stage
+      CHECK(r.stored_end[b] < 0.0);
+      CHECK((r.stored_end[a] - S0) - (r.stored_end[b] - S0) == doctest::Approx((qa - qb) * tau).epsilon(1e-9));   // MOVES
+    }
+  }
+}
+
 TEST_CASE("lake network: a cell a rounding error below its surface is full, and no water is left above a lake's top") {
   // A lake stands at the level of its sill ground with water to spare, and one cell of that ground
   // is 1e-17 m short of its surface (what a pro-rata fill leaves). Counted as having room, it was
@@ -1359,6 +1407,40 @@ TEST_CASE("lake network: the shared flat clock evaporates by the July rule: prec
   CHECK(below > 80);
   CHECK(b.n.differ == differ0);                              // FROZEN
   CHECK(b.n.near_calls > near0);                             // (held, to the tolerance, in the units the clock ran in)
+}
+
+TEST_CASE("lake network: the shared flat clock does not carry a losing cell on the ramp that would sink below the extinction depth") {
+  // LakeSheetClock::holds (2026-12-28, branch flat-at-level). Since the lake gives a cell below its surface the sheet
+  // alone, a losing cell of the flat keeps its own inflow, and on the ramp it can sink to the extinction depth, below
+  // which its path goes on in a straight line that the clock's closed forms do not follow. The clock must then not
+  // carry the ground (it declines, or stops, and the sharing goes on cell by cell).
+  //   FROZEN (1) every cell's stored water and evaporation; (2) the identity check against the frozen extended FSM,
+  //          which plans every cell with evaporation_path; (3) yes: a call that differs throws (strict).
+  //   guards the clock declined; a losing cell did cross the extinction depth during the stage; the water is conserved.
+  Sharp sharp;
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  const long              differ0 = b.n.differ;
+  const std::size_t       flat = 20;
+  std::vector<double>     za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.net.precip.assign(w.net.z.size(), 0.04);             // under the land rate 0.1: the ramp gates the deficit
+    w.inflow[w.a[0]] = 3.0;                                // the pit's lake reaches the flat at t = 0.2
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      if (i % 2) { w.stored0[c] = storedVolume(-DEXT + 1.0, POR); w.inflow[c] = -0.5; }   // on the ramp, losing hard
+      else       { w.stored0[c] = -0.1; w.inflow[c] = 0.2; }                              // room, gaining
+    }
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT});
+    CAPTURE(tau);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(r.sheet_declined > 0);                           // guard: the clock did not carry the ground
+    CHECK(r.stored_end[w.a[2]] < storedVolume(-DEXT, POR));   // guard: a losing cell crossed the extinction depth
+  }
+  CHECK(b.n.differ == differ0);                            // FROZEN
 }
 
 TEST_CASE("identity check: a count that differs by one stay is logged in a call held to the tolerance, and still differs in an unclocked call") {

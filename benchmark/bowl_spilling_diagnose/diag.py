@@ -41,6 +41,9 @@ ap.add_argument("--from", dest="frm", default="")
 ap.add_argument("--report", default="")
 ap.add_argument("--precip", type=float, default=0.3)
 ap.add_argument("--report-only", action="store_true", help="read the runs already in <work>; run nothing")
+ap.add_argument("--rim-by-ground", action="store_true",
+                help="the rim the starts B and C perturb is every land cell at the full lake's level (12 m), not only those A leaves "
+                     "below their ground: where A holds the rim at its ground (the flat held at the level), B and C still differ from A")
 a = ap.parse_args()
 
 work = os.path.abspath(a.work)
@@ -148,7 +151,7 @@ if a.frm:
 else:
     W["A"] = run("A")
     wA = W["A"]
-    rim = land & (np.abs(z - 12.0) < 1e-9) & (wA < -1e-6)
+    rim = land & (np.abs(z - 12.0) < 1e-9) & ((wA < -1e-6) | a.rim_by_ground)
     northrows = sorted(set(r for r, _ in np.argwhere(rim)))
     northrows = northrows[: max(1, len(northrows) // 2)]
     sel = rim & np.isin(np.arange(ny)[:, None] * np.ones_like(z, dtype=int), northrows)
@@ -159,7 +162,7 @@ else:
         if nm in starts:
             W[nm] = run(nm, st)
 ref = next(iter(W.values()))
-rim = land & (np.abs(z - 12.0) < 1e-9) & (ref < -1e-6)
+rim = land & (np.abs(z - 12.0) < 1e-9) & ((ref < -1e-6) | a.rim_by_ground)
 print("RIM cells (row,col):", [tuple(int(v) for v in x) for x in np.argwhere(rim)])
 for nm, w in W.items():
     report_give(nm, w)

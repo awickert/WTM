@@ -1261,6 +1261,37 @@ class LakeEvenSheet {
   std::vector<Cell> cells_;
   double            area_ = 0.0;
 };
+// THE SHEET OVER THE WHOLE GROUND AT THE LAKE'S LEVEL, THE CELLS AT THEIR SURFACE INCLUDED (2026-12-28, branch
+// flat-at-level). What the lake has for that ground, R (m^3 per time), is ONE even sheet s: every cell below its surface
+// is given s, and a losing cell AT its surface is given s up to what it lacks there (lake_cell_lacks), which holds it
+// at its surface (pin). s is the one depth per time at which the gifts add up to R,
+//     s x (the area with room) + sum over the losing cells at their surface of A_c min(s, lack_c) = R,
+// a water-filling, as the lump's (LakeEvenSheet::lump): the claims sorted by what they lack, the least first.
+// Infinity where R covers every claim and no cell has room (the ground full and held: the lake's edge).
+//   WHY (benchmark/bowl_spilling_diagnose; the report of 2026-12-27): until this rule a cell BELOW its surface was
+// given exactly what it lacked at its own head (the rule of 2026-12-25) plus the sheet, so its path moved by the sheet
+// alone whatever its head, and at rest (sheet 0) the ground's heads obeyed ONE equation, the sum of their lack
+// equal to the lake's surplus: four starts settled up to 0.162 m apart. Now a cell below its surface takes the sheet
+// and nothing that depends on its own head, so each cell rests where its own budget closes: inflow(h) + s = its
+// evaporation, one equation in its own head. A cell at its surface that the sheet covers is held there as lake
+// ground is (Andy, 2026-12-28, (a): "the flat's heads are held at the level ... the groundwater solve's own Darcy flow
+// decides what it drains"); a lake with nothing for the ground lets it go and falls below it ((b)).
+//   THE GIFT IS CONTINUOUS AT THE SURFACE: a covered cell at its surface takes what it lacks; one the sheet does not
+// cover takes s there and just below it alike, and sinks on its own path. (Pro rata, the rule it replaces where the
+// lake did not cover every claim, gave a cell phi x its lack at its surface and the sheet a hair below it.)
+struct LakeSheetClaim { double area, lack; };
+inline double lake_sheet_rate(const double R, const double room_area, std::vector<LakeSheetClaim>& claims) {
+  std::stable_sort(claims.begin(), claims.end(), [](const LakeSheetClaim& a, const LakeSheetClaim& b) { return a.lack < b.lack; });
+  double left = R, open = room_area;
+  for (const LakeSheetClaim& q : claims) open += q.area;
+  for (const LakeSheetClaim& q : claims) {
+    const double s = left / open;
+    if (s <= q.lack) return s;                               // this claim and every one after it take s
+    left -= q.area * q.lack;
+    open -= q.area;
+  }
+  return open > 0.0 ? left / open : std::numeric_limits<double>::infinity();
+}
 
 // THE SHARED FLAT CLOCK: THE EVEN SHEET CARRIED BY ONE NUMBER, NOT BY EVERY CELL (2026-12-26, branch even-sheet).
 // A lake that gives to a ground with room shares its surplus out again whenever its rate changes, and its rate
@@ -1268,11 +1299,12 @@ class LakeEvenSheet {
 // brought to now on its old share and planned again on its new one: on the Minneopa DEM watershed from 2 m below
 // ground, 590,814 sharings over flats of 3,519 cells on average, 2.08e9 cell plans in one unit in the first year
 // (benchmark/minneopa/results.txt, section 94).
-//   Under the even sheet every cell with room is given the same depth per time, s, beside what it lacks. A cell's
+//   Under the even sheet every cell with room is given the same depth per time, s, and nothing else (since 2026-12-28,
+// lake_sheet_rate; until then also what it lacked, which left its rest independent of its head). A cell's
 // stored water, as x = V - its surface, then moves by its own inflow and by s alone. Below ground it evaporates by
 // the July rule, wtm::land_rate(land, precip): the part M its precipitation meets at any depth, and the deficit D
 // times the line ramp A = 1 - x/x_d (LineRamp; x_d the extinction depth as x). So, with T = span / D:
-//     below the extinction depth   x' = (Q - M) + s          Q = inflow + what it lacks: it evaporates M there
+//     below the extinction depth   x' = (Q - M) + s          Q = its inflow: it evaporates M there
 //     on the ramp                  x' = (Q - M - D) + s - x/T
 // linear in s, with a coefficient that is the same for every cell of one land rate, one met part and one porosity.
 // So the sheet reaches every cell through ONE NUMBER for each part of the path: D_s, the depth the sheet has given
@@ -1306,7 +1338,7 @@ class LakeEvenSheet {
 struct LakeSheetClock {
   struct Cell {
     std::size_t c;
-    double      area, lacks, Q, b;   // lacks: what the lake makes up for it; Q = its inflow + lacks; b = Q - (M + D)
+    double      area, Q, b;          // Q = its inflow (below its surface the lake gives it the sheet alone); b = Q - (M + D)
     double      x0;                  // its stored water less its surface when the clock started
     double      K;                   // on the ramp: x = beta + bT + K u (u below)
     char        ramp;                // on the ramp (1) or below the extinction depth (0)
@@ -1320,7 +1352,8 @@ struct LakeSheetClock {
   // moves in a straight line at (Q - M) + s to its surface, as evaporation_path takes it (its branch for no deficit):
   // ramped false, T unused, no cell on the ramp.
   bool                     ramped = true;
-  double                   lack = 0.0;                                         // what the ground's losing cells lack (m^3 per time), fixed while it runs
+  double                   lack = 0.0;                                         // what the ground's losing cells AT their surface (pinned) lack, m^3 per time
+  double                   maxlack = 0.0;                                      // the most any of them lacks (m per time): the clock runs while s covers it
   double                   gas = 0.0;   // the ground's gaining cells at their surface: area x (inflow - land), summed
   LakeEvenSheet            room;        // the area of the cells with room (rate)
   std::vector<Cell>        cells;       // the cells with room
@@ -1332,7 +1365,7 @@ struct LakeSheetClock {
   // BELOW THE EXTINCTION DEPTH a cell has been there since the clock started: x = x0 + (Q - M) (t - t0) + D_s.
   double below(const Cell& e) const { return e.Q - lr.met; }   // x' below the extinction depth, but the sheet
   double x_now(const Cell& e) const { return e.ramp ? beta + e.b * T + e.K * u : e.x0 + below(e) * (t - t0) + D; }
-  // what reached the cell since the clock started, beside its storage (m of water): its inflow, what it lacks, the sheet
+  // what reached the cell since the clock started, beside its storage (m of water): its inflow and the sheet
   double water_in(const Cell& e) const { return e.Q * (t - t0) + D; }
   void start(const double now) {
     t0 = t = now; D = 0.0; beta = 0.0; u = 1.0;
@@ -1363,6 +1396,15 @@ struct LakeSheetClock {
       for (Cell& e : cells) if (e.ramp) e.K *= u;
       u = 1.0;
     }
+  }
+  // ITS CLOSED FORMS HOLD while no cell on the ramp could sink to the extinction depth, below which its own path goes on
+  // in a straight line that they do not follow. At the extinction depth a cell on the ramp moves at b + s + D = Q + s - M,
+  // so it stays on the ramp while Q + s >= M. (Until 2026-12-28 every cell the clock carried had Q at or above the land
+  // rate, which is at or above M, and this always held; a losing cell below its surface now has its own inflow.)
+  bool holds() const {
+    if (!ramped) return true;
+    for (const Cell& e : cells) if (e.ramp && e.Q + s < lr.met) return false;
+    return true;
   }
   // THE NEXT ARRIVAL on the sheet s from now: the cells that reach their surface first (`fronts`, places in `cells`)
   // and when, or infinity when none does before `until`. On the ramp a cell arrives after T log(1 + r), r = -x / ((s + b) T),
@@ -1673,7 +1715,8 @@ inline bool lake_ledger_trace_on() {
 // (GIVELAKE: regime, level, R as partition counts it, what that ground's losing cells lack, its room, the even
 // sheet s = (R - lack) / room) and each cell of that ground (GIVECELL: inflow, lack, give, stored water against its
 // surface, land rate, and the stage's start and end water). Read only, at the end of the stage; on one rank (each rank
-// would write the same path). It changes no number.
+// would write the same path). It changes no number. With WTM_TRACE_GIVE_APPEND also set, every call is APPENDED, so
+// that a stage can be followed through a run: the last call before tau changes is a solve's last evaluation.
 inline const char* lake_give_trace_path() {
   static const char* p = std::getenv("WTM_TRACE_GIVE");
   return p;
@@ -2244,7 +2287,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       const double   ev = sc.water_in(e) + e.x0;             // what reached it, less what it stored (to its surface)
       cs.E += ev;
       cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;           // below its surface since the clock started (EvapPath::unmet)
-      cs.S = cs.surf; cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
+      cs.S = cs.surf; cs.base_t = t; cs.give = sc.s; cs.pin = 0;
       plan(e.c);
       e.c = static_cast<std::size_t>(-1);                    // (done)
     }
@@ -2257,7 +2300,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       cs.E += ev;
       cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;           // below its surface since the clock started (EvapPath::unmet)
       cs.S = std::min(sc.surf + x, cs.surf);
-      cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
+      cs.base_t = t; cs.give = sc.s; cs.pin = 0;
       plan(e.c);
     }
     shed_release(k);
@@ -2378,7 +2421,10 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     cs.U += net.land[e.c] * (sc.t - sc.t0) - ev;             // below its surface since the clock started (EvapPath::unmet)
     if (pays) run[k].W -= e.area * (-x);
     cs.S = cs.surf; cs.base_t = t;
-    if (inflow[e.c] < net.land[e.c]) { cs.pin = 1; cs.give = e.lacks; }
+    if (inflow[e.c] < net.land[e.c]) {                       // a claim now, covered by the sheet that brought it up
+      cs.pin = 1; cs.give = lake_cell_lacks(net, e.c, inflow[e.c]);
+      sc.lack += e.area * cs.give; sc.maxlack = std::max(sc.maxlack, cs.give);
+    }
     else { cs.pin = 0; cs.give = 0.0; sc.gas += e.area * (inflow[e.c] - net.land[e.c]); }
     plan(e.c);
     sc.room.leave(e.area);
@@ -2417,8 +2463,10 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     shed_release(k);
     for (;;) {
       const double R = lake_without_ground(k) + sc.gas;      // as partition counts it: the ground's gaining cells at their surface added
-      if (!(R > 0.0 && R >= sc.lack) || sc.cells.empty()) { sheet_stop(k); return false; }
+      if (!(R > 0.0) || sc.cells.empty()) { sheet_stop(k); return false; }
       sc.s = sc.room.rate(R - sc.lack);                      // the even sheet
+      if (!(sc.s >= sc.maxlack)) { sheet_stop(k); return false; }   // a pinned cell no longer covered: shared out cell by cell
+      if (!sc.holds()) { sheet_stop(k); return false; }    // a cell on the ramp could sink below it: shared out cell by cell
       const double best = sc.next(tau);
       if (best <= t) {                                       // full the instant the sheet stands: out of the lake's water
         sc.due = sc.fronts;
@@ -2437,9 +2485,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // and giving the sheet s to cells with room: those cells are taken from their state now, every other cell of the
   // ground keeps the plan the sharing gave it, and only the next arrival stays written. It needs the line ramp and one
   // land rate (wtm::land_rate: met part and deficit) and porosity over the cells with room; otherwise it does not start, and that is counted.
-  const auto sheet_start = [&](const int k, const double s, const double lack, const double gas) {
+  const auto sheet_start = [&](const int k, const double s, const double lack, const double maxlack, const double gas) {
     if constexpr (!std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
-      (void)k; (void)s; (void)lack; (void)gas;
+      (void)k; (void)s; (void)lack; (void)maxlack; (void)gas;
       if (timing) timing->sheet_declined++;
       res.sheet_declined++;
     } else {
@@ -2458,7 +2506,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         if (sc.cells.empty()) { lr = mine; por = net.porosity[c]; }
         else if (!(mine.met == lr.met && mine.deficit == lr.deficit && net.porosity[c] == por)) one = false;
         LakeSheetClock::Cell e;
-        e.c = c; e.area = net.area[c]; e.lacks = lake_cell_lacks(net, c, inflow[c]); e.Q = inflow[c] + e.lacks; e.b = 0.0;
+        e.c = c; e.area = net.area[c]; e.Q = inflow[c]; e.b = 0.0;
         e.x0 = cs.S - cs.surf; e.K = 0.0;
         e.ramp = cs.S >= storedVolume(-ramp.extinction_depth, net.porosity[c]) ? 1 : 0;   // as evaporation_path decides it
         sc.cells.push_back(e);
@@ -2473,7 +2521,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
       sc.k = k; sc.s = s;
       sc.ramped = lr.deficit > 0.0;                          // (else a straight line to the surface: LakeSheetClock::ramped)
-      sc.T = sc.ramped ? (surf - dry) / lr.deficit : 0.0; sc.xd = dry - surf; sc.lr = lr; sc.surf = surf; sc.lack = lack; sc.gas = gas;
+      sc.T = sc.ramped ? (surf - dry) / lr.deficit : 0.0; sc.xd = dry - surf; sc.lr = lr; sc.surf = surf; sc.lack = lack; sc.maxlack = maxlack; sc.gas = gas;
       if (!sc.ramped) for (LakeSheetClock::Cell& e : sc.cells) e.ramp = 0;
       if (sc.ramped && !(sc.T > 0.0)) {                      // (no ramp to speak of: a porosity of nothing)
         sc.k = -1; sc.cells.clear();
@@ -2482,6 +2530,12 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         return;
       }
       for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - lr.at(1.0);   // Q - (M + D)
+      if (!sc.holds()) {                                     // (a cell on the ramp could sink below it: LakeSheetClock::holds)
+        sc.k = -1; sc.cells.clear();
+        if (timing) timing->sheet_declined++;
+        res.sheet_declined++;
+        return;
+      }
       sc.start(t);
       // A cell the old sharing planned as not yet full that comes out as arriving now (they differ by rounding): the
       // clock does not start, and the old sharing's plans stand.
@@ -2513,26 +2567,24 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
-  //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
-  //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   below its surface                               it takes its share of what the lake has left after that:
-  //                                                   the same depth per time on every cell with room (the
-  //                                                   even sheet, LakeEvenSheet::rate).
-  // If the lake cannot make up all that the losing cells lack, it gives them what it has in
-  // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
-  // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
-  // has joined the lake's edge and the lake rests on it (STAYING).
-  //   WHAT A LOSING CELL LACKS IS MADE UP WHETHER OR NOT IT STANDS AT ITS SURFACE (2026-12-25). Until then
-  // only a cell AT its surface was counted as lacking; one below it took only a share, by area, of what
-  // was left after those. A lake whose rate was a hair under what its losing cells lacked gave them
-  // 0.9988 of it; the cells sank by a rounding amount, were room at the next sharing out, and took a
-  // share by area for the rest of the stage. A hair over, they were held at their surface. On the
-  // Minneopa watershed, cut into 4 regions, two cells of a sill ground ended a stage at their surface or
-  // 4 cm of stored water below it as the lake's rate crossed what they lacked (by 3e-7 m^3/s either way,
-  // a thousandth of either), and the solve went to its 10000 iterations (benchmark/minneopa/results.txt,
-  // section 83). Now a cell's claim is the same just above and just below its surface, so what it is
-  // given does not jump.
+  //   below its surface                               it is given the even sheet s, and nothing else;
+  //   at its surface, losing (inflow < land rate)     it is given s up to what it lacks there: covered, it is
+  //                                                   held at its surface (pin), as lake ground is; not covered,
+  //                                                   it takes s and sinks by its own path.
+  // s is the one rate at which the gifts add up to what the lake has (lake_sheet_rate, a water-filling). A gaining
+  // cell never sinks for another. If the lake has nothing to give, the ground is let go and the lake falls below it.
+  // When every cell is full and held and the lake covers them all, the ground has joined the lake's edge and the
+  // lake rests on it (STAYING).
+  //   UNTIL 2026-12-28 a losing cell was given what it lacked WHETHER OR NOT IT STOOD AT ITS SURFACE (2026-12-25), and
+  // the sheet only beside that; where the lake could not cover every claim, each cell got the same share of its lack
+  // (pro rata). A cell below its surface then moved by the sheet alone whatever its head, and the rest of the ground
+  // was a family (benchmark/bowl_spilling_diagnose: four starts 0.162 m apart). The rule of 2026-12-25 had replaced one
+  // in which only a cell at its surface was counted as lacking and one below it took a share by area: a lake a hair
+  // under what its cells lacked left them at their surface or 4 cm below it on alternate iterations (Minneopa, cut into
+  // 4 regions; benchmark/minneopa/results.txt, section 83). The water-filling keeps what that fix was for: a cell's
+  // gift is the same at its surface and a hair below it whenever the sheet does not cover it.
+  std::vector<LakeSheetClaim> claims;
   const auto partition = [&](const int k) {
     if (clocks) touch_fn(k);
     Run& r = run[k];
@@ -2551,23 +2603,29 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     // with a per-call ledger). Such a cell is brought to its surface out of the lake's water and the
     // ground is shared out again; each round takes at least one cell out of the room, so they end.
     for (;;) {
-      double R = lake_without_ground(k), lack = 0.0, gas = 0.0;
+      double R = lake_without_ground(k), lack = 0.0, gas = 0.0, maxlack = 0.0;
       sheet.clear();                                          // the cells with room, and their area
+      claims.clear();                                         // the losing cells at their surface
       group(k, r.mg, [&](const std::size_t c) {
         const LakeCellState& cs = open(c);
-        lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
         if (LakeEvenSheet::has_room(cs.S, cs.surf)) sheet.add(c, net.area[c], cs.S, cs.surf);
         else if (inflow[c] >= net.land[c]) { const double g = net.area[c] * (inflow[c] - net.land[c]); R += g; gas += g; }
+        else {
+          const double lk = lake_cell_lacks(net, c, inflow[c]);
+          lack += net.area[c] * lk; maxlack = std::max(maxlack, lk);
+          claims.push_back({net.area[c], lk});
+        }
       });
       const double room_area = sheet.room_area();
-      const bool gives = R > 0.0, covers = gives && R >= lack;
-      if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
+      const bool   gives = R > 0.0;
+      if (gives && room_area <= 0.0 && R >= lack) {           // every cell full and held: the lake's edge
         group(k, r.mg, [&](const std::size_t c) {
           reach(c); LakeCellState& cs = open(c); cs.give = 0.0; cs.pin = 0; cs.held = 1; cs.S = cs.surf; shed_set(c, 0.0, never);
         });
         r.giving = 0.0; set_regime(k, STAYING); res.stays++;
         return;
       }
+      const double s = gives ? lake_sheet_rate(R, room_area, claims) : 0.0;   // the even sheet
       r.giving = 0.0;
       shed_hold(k);
       group(k, r.mg, [&](const std::size_t c) {
@@ -2575,9 +2633,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         LakeCellState& cs = open(c);
         cs.give = 0.0; cs.pin = 0;
         if (gives) {
-          cs.give = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
-          if (LakeEvenSheet::has_room(cs.S, cs.surf)) { if (covers) cs.give += sheet.rate(R - lack); }   // the even sheet
-          else if (covers && inflow[c] < net.land[c]) cs.pin = 1;
+          if (LakeEvenSheet::has_room(cs.S, cs.surf)) cs.give = s;
+          else if (inflow[c] < net.land[c]) {
+            const double lk = lake_cell_lacks(net, c, inflow[c]);
+            if (lk <= s) { cs.give = lk; cs.pin = 1; } else cs.give = s;
+          }
         }
         r.giving += net.area[c] * cs.give;
         cs.base_t = t; plan(c);
@@ -2590,7 +2650,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       });
       if (full_at_once) continue;
       if (!gives) { set_regime(k, MOVING); r.giving = 0.0; return; }   // nothing to give: the ground is let go
-      if (covers) sheet_start(k, sheet.rate(R - lack), lack, gas);   // from here the clock carries the cells with room
+      if (s >= maxlack) sheet_start(k, s, lack, maxlack, gas);  // every claim pinned: from here the clock carries the cells with room
       r.R_at = pooled(k);
       return;
     }
@@ -4278,25 +4338,28 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   if (const char* gp = lake_give_trace_path()) {             // WTM_TRACE_GIVE (lake_give_trace_path): read only
     static long give_call = 0;
     give_call++;
-    if (std::FILE* f = std::fopen(gp, "w")) {
+    if (std::FILE* f = std::fopen(gp, std::getenv("WTM_TRACE_GIVE_APPEND") ? "a" : "w")) {
       std::fprintf(f, "GIVECALL call=%ld tau=%.17g\n", give_call, tau);
       for (int k = 0; k < nn; k++) {
         if (!run[k].active) continue;
         const Run& r = run[k];
         if (r.ng == 0 || r.mg + 1 >= r.ng) continue;          // (no ground above the water)
+        // lack: what the losing cells AT their surface lack (the claims); s: the sheet as partition makes it (lake_sheet_rate)
         double R = shed.made() ? lake_without_ground(k) : NaN, lack = 0.0, gas = 0.0, room = 0.0;
+        std::vector<LakeSheetClaim> tclaims;
         group(k, r.mg, [&](const std::size_t c) {
           const LakeCellState* cs = cells.made(c);
-          lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
           if (cs && LakeEvenSheet::has_room(cs->S, cs->surf)) room += net.area[c];
           else if (cs && inflow[c] >= net.land[c]) gas += net.area[c] * (inflow[c] - net.land[c]);
+          else if (cs) { lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]); tclaims.push_back({net.area[c], lake_cell_lacks(net, c, inflow[c])}); }
         });
         const double Rg = R + gas;
+        const double ts = Rg > 0.0 ? lake_sheet_rate(Rg, room, tclaims) : 0.0;
         std::fprintf(f, "GIVELAKE k=%d regime=%d mg=%zu gs=%zu ng=%zu ground_z=%.17g sill=%.17g level=%.17g W=%.17g cap=%.17g "
                      "R_wo_ground=%.17g gas=%.17g R=%.17g lack=%.17g room_area=%.17g s=%.17g giving=%.17g R_at=%.17g in=%.17g to_ocean=%.17g\n",
                      k, static_cast<int>(r.regime), r.mg, r.gs, r.ng, zg(k, r.mg), net.nodes[k].sill,
                      r.mg > 0 ? level_at(k, std::max(0.0, std::min(r.W, cap_of(k))), r.mg) : NaN, r.W, cap_of(k), R, gas, Rg, lack, room,
-                     room > 0.0 ? (Rg - lack) / room : NaN, r.giving, r.R_at, r.in, r.to_ocean);
+                     ts, r.giving, r.R_at, r.in, r.to_ocean);
         group(k, r.mg, [&](const std::size_t c) {
           const LakeCellState* cs = cells.made(c);
           const LandRate       lr = land_rate(net.land[c], net.precip[c]);
