@@ -109,7 +109,7 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
            -e 's|^    error_tol: 0.5.*|    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs|' \
            -e '/^    max_retries:/d' -e '/^    norm:/d' "$WORK/$1.yaml"
   fi
-  grep -q "^model: integrated" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" && grep -q "^  rank_cut: work" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
+  grep -q "^model: fully_coupled" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" && grep -q "^  rank_cut: work" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   if [ "$5" -gt 1 ]; then $MPIRUN -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi
   echo $? > "$WORK/$1.rc"

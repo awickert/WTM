@@ -16,8 +16,8 @@ if [ "$METHOD" = shipped ] || [ "$METHOD" = shipped_line ]; then
       surface_water.remove_after_step=false \
       surface_water.infiltration_during_flow=false surface_water.collection.method=active_set \
       surface_water.coupling.tolerance=0.01 solver.method=anderson solver.time_integration=tr-bdf2 \
-      dev.storage_form=volume "${LINE[@]}" < "$WORK/$STEM.yaml" > "$WORK/$STEM.separate" \
-    && mv "$WORK/$STEM.separate" "$WORK/$STEM.yaml" || { echo "red_lakes: the separate model's config was not written"; exit 1; }
+      dev.storage_form=volume "${LINE[@]}" < "$WORK/$STEM.yaml" > "$WORK/$STEM.sequentially_coupled" \
+    && mv "$WORK/$STEM.sequentially_coupled" "$WORK/$STEM.yaml" || { echo "red_lakes: the sequentially coupled model's config was not written"; exit 1; }
 fi
 export OMP_NUM_THREADS=1
 /usr/bin/time -f "%e" -o "$WORK/$STEM.wall" mpirun -n "$RANKS" "$WTM" "$WORK/$STEM.yaml" > "$WORK/$STEM.out" 2> "$WORK/$STEM.err"
