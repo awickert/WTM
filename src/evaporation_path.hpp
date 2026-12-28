@@ -1,7 +1,7 @@
 #ifndef WTM_EVAPORATION_PATH_HPP
 #define WTM_EVAPORATION_PATH_HPP
 
-// EVAPORATION ALONG THE PATH A CELL TAKES THROUGH A STAGE (model: integrated; built
+// EVAPORATION ALONG THE PATH A CELL TAKES THROUGH A STAGE (model: fully_coupled; built
 // 2026-12-19; benchmark/marginal_lake_evaporation/crossing/README.md).
 //
 // A cell evaporates at the open-water rate while it holds standing water and at the land rate,
@@ -68,7 +68,7 @@ struct LineRamp {
 };
 
 // THE LAND RATE BELOW GROUND: THE RAMP GATES ONLY THE DEFICIT (Andy, July 2026: awickert/WTM#4, commit 896ab5cb,
-// benchmark/SURFACE_SINK_DESIGN.md sec 14e and 14f; restored in the integrated model 2026-12-26). The extinction
+// benchmark/SURFACE_SINK_DESIGN.md sec 14e and 14f; restored in the fully coupled model 2026-12-26). The extinction
 // depth was built for cells where evaporation exceeds precipitation. Evaporation that the cell's precipitation can
 // meet is taken at any depth; only the rest, the deficit, needs the water table and tapers to nothing at the
 // extinction depth:
@@ -76,7 +76,7 @@ struct LineRamp {
 // with L the land rate, P the precipitation the land evaporation is met from (wtm::split_rain's `met`,
 // src/runoff_split.hpp: under surface_water.runoff_ratio_of: precipitation the (1 - r) P that reaches the ground,
 // decided 2026-12-26; under surplus all of P), and A the depth ramp. At and above the surface A = 1 and the rate is L, so the rate
-// is continuous there whatever P is. From 2026-12-19 to 2026-12-26 the integrated model ramped ALL of L
+// is continuous there whatever P is. From 2026-12-19 to 2026-12-26 the fully coupled model ramped ALL of L
 // (dV/dt = q - L A), so a humid cell with its table below the extinction depth lost no evaporation and recharged all
 // of P. Andy, 2026-12-26: "The 19th December version was never my intention."
 // ONE DEFINITION: every consumer (the cell's path, the extended FSM's cells, steady_evaporation and the BVP, the

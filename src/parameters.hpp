@@ -30,9 +30,10 @@ struct Parameters {
   bool    report_interval_is_time = false;   // true if the user gave a time (so report_steps is derived via deltat)
   double  report_interval_time    = std::numeric_limits<double>::signaling_NaN();  // the user's time value (s), if any
 
-  // model: integrated | separate, the first line of every config (Andy, 2026-12-24). `integrated` is the lakes
-  // and the groundwater in one solve; `separate` is groundwater solves with FillSpillMerge between them (WTM
-  // v2.0.1 and its relatives). Each takes its own settings (model_keys, below).
+  // model: fully_coupled | sequentially_coupled, the first line of every config (Andy, 2026-12-24; named by how each
+  // solves since 2026-12-27). `fully_coupled` is the lakes and the groundwater in one simultaneous solve;
+  // `sequentially_coupled` is groundwater, then surface water by FillSpillMerge, in turn (WTM v2.0.1 and its
+  // relatives). Each takes its own settings (model_keys, below).
   std::string model;
 
   std::string outfile_prefix = UNINIT_STR;
@@ -64,19 +65,19 @@ struct Parameters {
   // evaporation.extinction_depth (both models): the depth below which evaporation cannot reach the table [m].
   double extinction_depth = 8.0;
 
-  // THE SEPARATE MODEL'S EVAPORATION (2026-12-27): three questions, three keys, read in parameters.cpp.
+  // THE SEQUENTIALLY COUPLED MODEL'S EVAPORATION (2026-12-27): three questions, three keys, read in parameters.cpp.
   //   evaporation.method              WHERE phreatic ET is taken: iterated | implicit_sink | netted
   //   evaporation.extinction          HOW it tapers with depth to extinction_depth: shape (line | curve) and
   //                                   acts_on (all | deficit | none)
   //   evaporation.surface_transition  the land-to-open-water blend across the ground surface (implicit_sink only):
   //                                   wtd_center, logistic_width
   // The members below are the INTERNAL FORM the solver and the recharge build read, set from those keys and
-  // nowhere else; evaporation_method() and extinction_acts_on() give the keys back from them. The integrated
+  // nowhere else; evaporation_method() and extinction_acts_on() give the keys back from them. The fully coupled
   // model takes none of the three keys (model_keys): its evaporation follows each cell's path in the solve, and
   // resolve_defaults.cpp sets the switches it needs.
   //
   // extinction.shape: `line`, THE DEFAULT SINCE 2026-12-21 (Andy's decision), is straight in stored water: the
-  // shape model: integrated always uses because its cell paths are then exact, so the FillSpillMerge coupling and
+  // shape model: fully_coupled always uses because its cell paths are then exact, so the FillSpillMerge coupling and
   // the single solve evaporate from ground by the same rule and can be compared. `curve` is the smooth quintic that
   // was the only shape until then; method: implicit_sink is built on it, takes it by default and refuses a stated line
   // (the shape's default depends on the method, parameters.cpp). Read only under
@@ -87,7 +88,7 @@ struct Parameters {
   // charges the full ET to the water table AFTER runoff has taken its share of gross rain, which put Corsica inside
   // the band where the model has a limit cycle (benchmark/ET_EFF_DESIGN.md sec 9).
   bool taper_surface_transition = false;  // method: implicit_sink
-  // model: integrated (2026-12-24; model: integrated before, from 2026-12-21). THE LAKES AND THE
+  // model: fully_coupled (2026-12-24; model: fully_coupled before, from 2026-12-21). THE LAKES AND THE
   // GROUNDWATER ARE ONE SOLVE: evaporation is taken inside the solve along the path each cell follows through a
   // stage (src/evaporation_path.hpp: open water, sitting at the surface, land with the depth ramp, the crossing
   // found and not sampled), and every lake of the depression hierarchy is followed through the stage event by
@@ -96,14 +97,14 @@ struct Parameters {
   // With surface_water.routing: off (2026-12-25) it is the groundwater alone: the first flag on, the second off.
   bool evaporation_path = false;   // evaporation along each cell's path, inside the solve
   bool lake_path        = false;   // each lake followed inside the solve
-  // dev.scaled_residual: under model: integrated, divide each cell's residual by the diagonal of its
+  // dev.scaled_residual: under model: fully_coupled, divide each cell's residual by the diagonal of its
   // own linearization as well as by its specific yield (transient_groundwater.cpp, g_scaled_residual).
   // The answer is the same; the solver reaches it at steps where it otherwise cannot. On by default
   // there, and a key so that a test can turn it off and compare. Not built for the FillSpillMerge
-  // coupling: the separate model does not take the key.
+  // coupling: the sequentially coupled model does not take the key.
   bool scaled_residual     = true;
   // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank runs the extended FSM on each lake unit under
-  // the integrated model. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
+  // the fully coupled model. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
   // subcatchments of the overflow tree to a rank, of equal numbers of cells (src/extended_fsm_parts.hpp, build).
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
@@ -117,7 +118,7 @@ struct Parameters {
   // differ by rounding (Minneopa HUC-10: final tables at most 9.5e-10 m apart).
   long lake_clocks_from = 58;
   // dev.fill_spill_merge was REMOVED 2026-12-26 (refused by name in parameters.cpp). It brought back, under the
-  // integrated model, a serial FillSpillMerge between solves, which only moved water the solve had already placed
+  // fully coupled model, a serial FillSpillMerge between solves, which only moved water the solve had already placed
   // (benchmark/minneopa/results.txt, sections 84, 86 and 88).
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
@@ -153,7 +154,7 @@ struct Parameters {
   // Both this and taper_surface_transition false is method: netted.
   bool et_iterated              = true;
   // extinction.acts_on under method: iterated (2026-12-26). false = `all` (its DEFAULT: ET_eff = L A, as always);
-  // true = `deficit` (Andy's July rule, the integrated model's: ET_eff = min(L, P_met) + (L - P_met)_+ A, P_met
+  // true = `deficit` (Andy's July rule, the fully coupled model's: ET_eff = min(L, P_met) + (L - P_met)_+ A, P_met
   // from wtm::split_rain), built on the line. Andy, 2026-12-26: "The separate model can have the July rule as an
   // option."
   bool taper_deficit            = false;
@@ -233,7 +234,7 @@ struct Parameters {
   // AppCtx's own; dt0 keeps a _set flag because its default is DERIVED (deltat/200), not constant.
   double dtc_grow        = 1.5;
   double dtc_shrink      = 0.25;
-  int    dtc_easy_iters  = 8;   // grow_if_niter_leq: the ramp's growth gate. NOT read under mode: adaptive (2026-12-19); model: separate only
+  int    dtc_easy_iters  = 8;   // grow_if_niter_leq: the ramp's growth gate. NOT read under mode: adaptive (2026-12-19); model: sequentially_coupled only
   int    dtc_max_retries = 15;
   double dtc_dt0         = 0.0;
   bool   dtc_dt0_set     = false;
@@ -265,7 +266,7 @@ struct Parameters {
   // other manufactures a difference that is not there.
   bool write_post_groundwater = false;
 
-  // surface_water.routing, the separate model's (the integrated model sets this as `continuous` does).
+  // surface_water.routing, the sequentially coupled model's (the fully coupled model sets this as `continuous` does).
   // TRUE is `continuous`: FSM's per-cell volume change is delivered to the next step's source term rather
   // than overwriting the step baseline, which is `impulse`. The one record of the choice: resolved with the
   // config, before any step.
@@ -349,7 +350,7 @@ struct Parameters {
   std::string owner_map;   // a path; empty under rectangles, and on one rank if none was given
   bool regions() const { return layout_kind == kRegions; }
   // Does the run hold the mask's land cells as a list, and no others (cell_list.hpp)? Otherwise its cells are the whole
-  // raster's. The separate model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
+  // raster's. The sequentially coupled model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
   bool cells_in_a_list() const { return model == "fully_coupled" && regions(); }
 
   // evaporation.surface_transition (method: implicit_sink only): the soil<->open-water ET sigmoid across the ground
@@ -373,7 +374,7 @@ struct Parameters {
   // the prototype default rather than erroring (the old parser used -1 sentinels + required them all).
   int32_t infiltration_on = 0;   // surface_water.infiltration_during_flow: false
   int32_t supplied_wt     = 0;   // run.initial_water_table: omit -> saturated (wtd = 0)   [TODO: folder auto-detect]
-  int32_t fsm_on          = 1;   // surface_water.routing: continuous|impulse, or model: integrated (off -> 0)
+  int32_t fsm_on          = 1;   // surface_water.routing: continuous|impulse, or model: fully_coupled (off -> 0)
   int32_t runoff_ratio_on = 0;   // surface_water.runoff_ratio: omit -> 0 (off)
   // surface_water.coupling.iterations (#112): the CAP on how many times a step re-solves against
   // its OWN FillSpillMerge output instead of the previous step's. A step stops earlier, once the
@@ -393,14 +394,14 @@ struct Parameters {
   // surface and the ground changes, from one pass to the next, by less than this at every cell.
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
   // evaporation, including evaporation taken directly from a shallow water table.
-  // Under model: integrated the FIRST pass is measured too, against the grid the step was built
+  // Under model: fully_coupled the FIRST pass is measured too, against the grid the step was built
   // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
-  // surface_water.coupling.tolerance_share (model: integrated only): the tolerance above as a share of the
+  // surface_water.coupling.tolerance_share (model: fully_coupled only): the tolerance above as a share of the
   // accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
   // solver.convergence.residual_water_share is a share of. Resolved in InitialiseSNES into coupling_tolerance.
-  // THE ONE RULE (resolve_defaults.cpp, where it is applied): the integrated model takes the share,
-  // kDefaultCouplingToleranceShare unless stated; the separate model takes `tolerance` (default 0.01 m). Each
+  // THE ONE RULE (resolve_defaults.cpp, where it is applied): the fully coupled model takes the share,
+  // kDefaultCouplingToleranceShare unless stated; the sequentially coupled model takes `tolerance` (default 0.01 m). Each
   // refuses the other's key (model_keys). 0 here = no share in force.
   // THE DEFAULT, 0.1 (Andy, 2026-12-24; 0.01 before): on a run asking for 0.001 m it is 1e-4 m of water at one
   // cell. Against 0.01 on Minneopa: 6.5 % and 5.8 % fewer evaluations (the first 10 yr, to equilibrium), and the
@@ -427,7 +428,7 @@ struct Parameters {
   // cell among them (m of water), and reported once at the end of the run.
   int64_t coupling_cap_steps      = 0;
   int64_t coupling_iterated_steps = 0;   // steps that took more than one pass: what the count is out of
-  // model: integrated: steps accepted at their first pass (its exchange within coupling_tolerance),
+  // model: fully_coupled: steps accepted at their first pass (its exchange within coupling_tolerance),
   // and the largest such pass-1 change at one cell (m of water). Reported at the end of the run.
   int64_t coupling_one_pass_steps = 0;
   double  coupling_one_pass_worst = 0.0;
@@ -441,17 +442,17 @@ struct Parameters {
   // lagged regime. See benchmark/FSM_COUPLING_ITERATION.md (AMENDMENT 17) for the measurements.
   // (2026-12-19: it now starts TRUE and records whether the step just taken LEFT the routing
   // anything to deliver, so the first step iterates; see take_step in WTM.cpp.)
-  // (2026-12-25: under model: integrated it decides nothing; the step's own first pass does. It is
+  // (2026-12-25: under model: fully_coupled it decides nothing; the step's own first pass does. It is
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
   // surface_water.runoff_ratio_of: how the runoff ratio splits the rain (src/runoff_split.hpp). NO DEFAULT: required
   // whenever a runoff ratio acts (runoff_ratio_on), refused otherwise (Andy, 2026-12-26: "Making it required is
   // safer. Yes."). WITHOUT A RATIO it stays `surplus`, the mode under which no ratio changes nothing: no runoff in
-  // either mode, the met share all of P in the integrated model (as `precipitation` with r = 0 would give), and the
-  // separate model's ET_eff tapering all of ET as before. Not written to full_config.yaml then.
+  // either mode, the met share all of P in the fully coupled model (as `precipitation` with r = 0 would give), and the
+  // sequentially coupled model's ET_eff tapering all of ET as before. Not written to full_config.yaml then.
   wtm::RunoffOf runoff_of = wtm::RunoffOf::surplus;
-  // run.type: bvp (model: integrated; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
+  // run.type: bvp (model: fully_coupled; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
   // and the section is refused under any other.
   //   bvp.lakes             raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
@@ -552,7 +553,7 @@ const std::string& require_enum(const std::string& value, const char* key,
 
 // The keys that belong to ONE of the two models (parameters.cpp). A key absent from the table is taken by both.
 struct ModelKey {
-  std::string model;     // integrated | separate: the model that takes the key
+  std::string model;     // fully_coupled | sequentially_coupled: the model that takes the key
   std::string instead;   // what to do about it under the other model
 };
 const std::map<std::string, ModelKey>& model_keys();

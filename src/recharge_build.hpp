@@ -31,7 +31,7 @@ constexpr double RECHARGE_SECONDS_IN_A_YEAR = 31536000.;   // WTM.cpp's seconds_
 // MET (2026-12-26): the depth of precipitation that meets the land rate below ground, taken at any depth, the ramp
 // tapering only the rest (land_rate). 0 under evaporation.extinction.acts_on: all, method: iterated's default, where
 // ET_eff tapers all of ET as it always has (0 + L A is L A to the bit); split_rain's met share under acts_on: deficit (the July rule,
-// the integrated model's).
+// the fully coupled model's).
 inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
                                   const double d_ext, const double porosity, const double met) {
   if (wtd > 0) return static_cast<double>(owe_f) / RECHARGE_SECONDS_IN_A_YEAR * dt;
@@ -56,13 +56,14 @@ struct BuiltCell {
 };
 // THE SPLIT (2026-12-26): split_rain under surface_water.runoff_ratio_of, the one function both models use, with
 // the arithmetic each branch had before, operand for operand, so the mode that reproduces a config's old results does
-// so bit for bit (integrated: precipitation; separate: surplus).
-//   integrated      P bare (ET is the solve's); the split of P against the land rate L (surplus: r max(0, P - L) on
-//                   every land cell, wet or dry: option a1, confirmed by Andy 2026-12-26; precipitation: r P).
+// so bit for bit (fully coupled: precipitation; sequentially coupled: surplus).
+//   integrated      (the bool; the fully coupled model) P bare (ET is the solve's); the split of P against the land
+//                   rate L (surplus: r max(0, P - L) on every land cell, wet or dry: option a1, confirmed by Andy
+//                   2026-12-26; precipitation: r P).
 //   et_iterated     surplus: r (P - ET_eff) where positive; precipitation: r P first, ET_eff taken from the rest.
 //                   ET_eff below ground tapers ALL of the land rate with extinction.acts_on: all (the default, as
 //                   before), or only the deficit beyond the precipitation split_rain says it is met from, with deficit
-//                   (Andy's July rule, the integrated model's; Andy, 2026-12-26: "The separate model can have the July
+//                   (Andy's July rule, the fully coupled model's; Andy, 2026-12-26: "The separate model can have the July
 //                   rule as an option.").
 //   taper off       surplus: v2.0.1 exactly (r max(0, P - ET), or r (P - open-water ET) on standing water);
 //                   precipitation: r P first, then the same netting of what reaches the ground.
@@ -74,7 +75,7 @@ inline BuiltCell build_cell(const float precip_f, const float evap_f, const floa
   BuiltCell c{0.0, 0.0, 0.0};
   const bool by_rain = (mode == RunoffOf::precipitation);
   if (et_applied_elsewhere) {
-    // ET is handled elsewhere -- the solve (taper 2, or model: integrated), or ET_eff below. Feed bare precipitation.
+    // ET is handled elsewhere -- the solve (taper 2, or model: fully_coupled), or ET_eff below. Feed bare precipitation.
     const double P = precip_f / RECHARGE_SECONDS_IN_A_YEAR * dt;
     if (!land) { c.rech = P; return c; }
     if (et_iter) {

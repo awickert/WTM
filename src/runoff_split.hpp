@@ -5,8 +5,8 @@
 // for how runoff ratio operates"; required whenever a runoff ratio is set: "Making it required is safer. Yes.").
 //
 // ONE FUNCTION decides, for a cell, what runs off, what reaches the ground, and what precipitation the land
-// evaporation below ground is met from, so the three cannot disagree. Both models call it (the integrated model's
-// build, cell path, extended FSM and BVP; the separate model's build and its per-pass update). Pure arithmetic: rates
+// evaporation below ground is met from, so the three cannot disagree. Both models call it (the fully coupled model's
+// build, cell path, extended FSM and BVP; the sequentially coupled model's build and its per-pass update). Pure arithmetic: rates
 // or depths, as long as P and E are in the same units.
 //
 //   precipitation   the ratio takes its share of the rain first: runoff r P (where P > 0), and evaporation is met
@@ -16,10 +16,10 @@
 //   surplus         v2.0.1's rule (irf.cpp 361-374 at the tag): the ratio takes its share of what precipitation leaves
 //                   after evaporation, runoff r max(0, P - E), and evaporation is met from all of P. A runoff-ratio
 //                   raster made for v2.0.1 means the same here. E is the evaporation the model nets: in the
-//                   integrated model the land rate L on every land cell, wet or dry (no step-start wet/dry decision;
+//                   fully coupled model the land rate L on every land cell, wet or dry (no step-start wet/dry decision;
 //                   option a1, CONFIRMED by Andy 2026-12-26: against v2.0.1's open-water rate on cells wet at the step's
 //                   start, a2, it ends in the same state to 1.9e-13 m of water, shoreline included, Agate job
-//                   11318895); in the separate model its ET_eff (the
+//                   11318895); in the sequentially coupled model its ET_eff (the
 //                   tapered one under et_iterated) or, with the tapers off, max(0, P - ET) / P - open-water ET as
 //                   v2.0.1 netted it.
 //

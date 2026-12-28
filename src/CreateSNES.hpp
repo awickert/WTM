@@ -331,7 +331,7 @@ struct AppCtx {
                                      // ratio ω = Δt_n/Δt_{n-1} (ω=1 when Δt is constant, i.e.
                                      // fixed-step BDF2). Set to the initial deltat at init.
   Vec    starting_wtd_prev = nullptr;  // h^{n-1} carrier (wtd), owned-range
-  // model: integrated with TR-BDF2: the first stage's solve starts from a line through the starts of
+  // model: fully_coupled with TR-BDF2: the first stage's solve starts from a line through the starts of
   // the last two steps (first_stage_from_line in transient_groundwater.cpp). It reads the same
   // h^{n-1} carrier and bdf2_prev_dt, which are kept for it too.
   bool   first_stage_from_line = false;
@@ -412,7 +412,7 @@ struct AppCtx {
   // Zero at the start of every step, written by take_step after each pass; nullptr until a step
   // with more than one pass has run under TR-BDF2 with the active set.
   Vec  tr_stage_shift  = nullptr;
-  // model: integrated: what the last residual evaluation charged each cell as evaporation along
+  // model: fully_coupled: what the last residual evaluation charged each cell as evaporation along
   // its path through the stage (m), and stage 1's value at its accepted state, parked for stage 2
   // and for the booking exactly as tr_exfil_stage1 is. nullptr unless the key is on.
   Vec  evap_path_vec   = nullptr;
@@ -421,10 +421,10 @@ struct AppCtx {
   // evaluation from the same path, parked for the booking the same way. Not water: the books report it, in no balance.
   Vec  unmet_path_vec  = nullptr;
   Vec  tr_unmet_stage1 = nullptr;
-  // model: integrated: each cell's own stage-1 inflow (lake_q_vec) at the accepted Y_gamma, parked for stage 2:
+  // model: fully_coupled: each cell's own stage-1 inflow (lake_q_vec) at the accepted Y_gamma, parked for stage 2:
   // what a cell a lake answers for carries over (trbdf2::lake_stage2_carried). nullptr unless the lakes are on.
   Vec  tr_lake_q_stage1 = nullptr;
-  // model: integrated: the lakes (rank 0; built with the depression hierarchy in WTM.cpp), and the
+  // model: fully_coupled: the lakes (rank 0; built with the depression hierarchy in WTM.cpp), and the
   // scratch the residual uses to hand each cell's stage inflow and starting stored water to the
   // lake paths on rank 0 and to take their answers back. All nullptr unless the key is on.
   const wtm::ExtendedFsm* lakes = nullptr;
@@ -449,7 +449,7 @@ struct AppCtx {
   // each network cell's own path through the stage (wtm::lake_cell_own_path), computed where the cell lives
   Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr, lake_own_unmet_vec = nullptr;
   long lakes_version = 0, lake_member_version = -1;
-  // model: integrated with a runoff split: the rate (m/s) at which water runs off each cell without
+  // model: fully_coupled with a runoff split: the rate (m/s) at which water runs off each cell without
   // entering its ground, on rank 0 for the extended FSM; empty when there is no split. Constant
   // through a solve, so it is gathered once before it.
   std::vector<double> lake_direct_full;
@@ -458,7 +458,7 @@ struct AppCtx {
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)
   double lake_dropped = 0.0;   // water a call of the extended FSM found above a lake's top at the end of a stage (m^3); must stay 0
-  // model: integrated: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
+  // model: fully_coupled: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
   // src/lake_link_tally.hpp). link_eval is the last residual evaluation's, reset at the start of each; link_stage[0]
   // and [1] are each stage's at its accepted state, parked where that stage's exfiltration is (update()).
   // take_step composes the step from them as the step's exfiltration is composed and books it (WTM.cpp).
@@ -485,7 +485,7 @@ struct AppCtx {
   double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
   // output.trace.timing: THIS RANK'S clock time in each part of the residual, summed over the run's
   // evaluations (transient_groundwater.cpp, FormFunctionLocal), reported rank by rank at the end of the
-  // run as RANKTIME (WTM.cpp). The parts under model: integrated: the lake fields brought to the extended FSM
+  // run as RANKTIME (WTM.cpp). The parts under model: fully_coupled: the lake fields brought to the extended FSM
   // (lake_in), the extended FSM on this rank's own lake units (efsm), the exchanges with other ranks inside the
   // extended FSM, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
   // (lake_out). `cells` is the pass over this rank's cells, from the entry into the evaluation to the end of

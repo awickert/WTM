@@ -4,7 +4,7 @@
 // caller says, or none. A full raster is the list that holds every cell.
 //
 // What is WTM's, and kept here: the exits by kind (coast, catchment_boundary, outlet), that an ocean cell counts as the
-// coast, and model: separate's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
+// coast, and model: sequentially_coupled's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
 // network, written into the raster's arrays as any hierarchy of the raster's cells is (write_hierarchy_to_raster).
 #pragma once
 
@@ -96,7 +96,7 @@ inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::
   }
 }
 
-// MODEL: SEPARATE'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
+// MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
 // weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). On entry `label` holds OCEAN
 // where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those outside the study
 // area with the sea, and the map's own edge is closed.

@@ -63,7 +63,7 @@ static void           finish_lake_fields(AppCtx& uc);      // defined beside For
 // residual, each of which is a pass over the cells and a call of the extended FSM on the lakes
 // (benchmark/red_lakes/results_profile.txt): Corsica, 100 yr, 2,623 -> 2,472 at 1-yr steps,
 // 1,631 -> 1,559 at 5-yr and 1,631 -> 1,545 at 10-yr; Red Lakes, 20 yr, 470 -> 441; the errors
-// against a finely stepped run the same to three figures. Under model: integrated only: the shipped
+// against a finely stepped run the same to three figures. Under model: fully_coupled only: the shipped
 // method gained nothing from it (677 -> 689). The SECOND stage started from a line through the
 // step's start and its first stage was tried too and costs more everywhere, so it starts from
 // the first stage's answer as before.
@@ -901,7 +901,7 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, bool e
   const auto topo       = layout.read_own(user_context.topo_vec);
   const auto prev =
       user_context.use_bdf2 ? layout.read_own(user_context.starting_wtd_prev) : wtm::OwnView<const double>();
-  // model: integrated with a runoff split: the runoff of the network's cells enters the solved system
+  // model: fully_coupled with a runoff split: the runoff of the network's cells enters the solved system
   // (their lakes) inside the solve, so it is part of this identity's source.
   const auto member = user_context.lake_direct_on && user_context.lake_member_vec
                           ? layout.read_own(user_context.lake_member_vec)
@@ -1892,7 +1892,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // The check does not exclude the b=0 integrators (bdf2 / tr-bdf2): on those the storage branch is never
   // reached, so an explicit `secant` would be silently void rather than honoured, which is the same
   // failure by a quieter route.
-  // surface_water.routing is stated by every config of the separate model, and what `continuous` cannot run
+  // surface_water.routing is stated by every config of the sequentially coupled model, and what `continuous` cannot run
   // with (the explicit collector, infiltration_during_flow) is refused before the run starts, in
   // resolve_defaults.cpp, and there only.
   if (g_active_set && !g_volume_storage)
@@ -2240,7 +2240,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         ledger_stage_trace(user_context, 1);   // WTM_LEDGER_TRACE only
         user_context.lake_fields.read("stage 1's exfiltration and evaporation, taken for stage 2");
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
-        // model: integrated: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
+        // model: fully_coupled: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
         if (g_evap_path) VecCopy(user_context.unmet_path_vec, user_context.tr_unmet_stage1);   // and its unmet ET
         // ...and counted stage 1's water across rank links (src/lake_link_tally.hpp).
@@ -2374,13 +2374,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     static long       estdump_call = 0;
     std::FILE* const  estdump      = estimate_dump();
     ++estdump_call;
-    // THE CELLS THE EXTENDED FSM ANSWERS FOR GO IN THE SECOND PART (model: integrated; 2026-12-24). The extended
+    // THE CELLS THE EXTENDED FSM ANSWERS FOR GO IN THE SECOND PART (model: fully_coupled; 2026-12-24). The extended
     // FSM sets their stored water itself, event by event through the stage (src/extended_fsm.hpp), and the
     // solve's residual there is its target, so the line through h^n and Y_gamma measures how the
     // extended FSM's path bends within the step (a lake reaching new ground, its sill, a merge), not an error of
     // the two stages. Read at the last evaluation, which after stage 2 is at the accepted w^{n+1} (the
     // explicit evaluation above), so the set is a function of the solution.
-    // UNTIL THEN THE SPLIT IN THE INTEGRATED MODEL WAS MADE BY THE COUPLING'S HISTORY, and it was not the same on
+    // UNTIL THEN THE SPLIT IN THE FULLY COUPLED MODEL WAS MADE BY THE COUPLING'S HISTORY, and it was not the same on
     // every rank count. Measured on tests/lake_in_solve_adaptive's fixture (results.txt, 55): at the pass
     // a step ended on, the whole placement the grid carried was 2.8e-10 m at most at any cell, but the
     // running total over the step's passes (WTM.cpp, coupling_touched) still put 200 cells in the
@@ -2388,7 +2388,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // counts by up to 0.138 m, had placed 7.06e-09 m at 56 lake cells on 1 rank and 2.26e-10 m on 4,
     // either side of the 1e-9 m bound (routing_touched). Those cells carried a deviation of 0.097 m each,
     // so the integrator part was 2.02e-02 on 1 rank and 2.63e-02 on 4, with the solution and every
-    // cell's deviation the same to 2e-10. Under the integrated model the coupling's values fill every decade from
+    // cell's deviation the same to 2e-10. Under the fully coupled model the coupling's values fill every decade from
     // 1e-10 m to 1e-1 m, so no bound separates them, and the extended FSM's set does not need one.
     // With FillSpillMerge's coupling the extended FSM follows no cell, and this changes nothing there.
     const auto efsm_target = g_lake_path && user_context.lake_target_vec ? layout.read_own(user_context.lake_target_vec)
@@ -2742,7 +2742,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const auto start_wtd  = layout.write_own(user_context.starting_wtd);
     const auto lake_stage = layout.write_own(user_context.lake_stage);
     const auto sat_excess = layout.write_own(user_context.saturation_excess_dist_vec);
-    // model: integrated: what a cell sheds in the solve leaves the model, and is booked by the way that cell drains.
+    // model: fully_coupled: what a cell sheds in the solve leaves the model, and is booked by the way that cell drains.
     const auto over_boundary =
         user_context.over_boundary_vec ? layout.read_own(user_context.over_boundary_vec) : wtm::OwnView<const double>();
     const auto book_shed = [&](const wtm::OwnCell c, const double depth) {
@@ -2751,7 +2751,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // -wtm_active_set: captured exfiltration depth from the converged residual eval
     user_context.lake_fields.read("the step's books (exfiltration and evaporation along the path)");
     const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
-    // model: integrated: which cells the lake path answered for
+    // model: fully_coupled: which cells the lake path answered for
     const auto lake_target = g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec
                                  ? layout.read_own(user_context.lake_target_vec)
                                  : wtm::OwnView<const double>();
@@ -2787,7 +2787,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // tolerance leaves more, and what the projection takes is booked: see "WHAT THE PROJECTION TOOK"
       // below.)
       // min() is the projection, not a tolerance: a free cell already satisfies w < stage and is untouched.
-      // model: integrated: a cell the lake path answered for has the lake's own sill as its ceiling, inside
+      // model: fully_coupled: a cell the lake path answered for has the lake's own sill as its ceiling, inside
       // that path. The routing's stage is the LAST pass's level; projecting onto it here cut the
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
@@ -2874,7 +2874,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         const double exfil_depth = exfiltration[c];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * face_table.area(c);
-          // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER OUT OF THE MODEL. Every cell of a
+          // model: fully_coupled: THE SOLVE HAS ALREADY TAKEN THIS WATER OUT OF THE MODEL. Every cell of a
           // depression is followed by the lake network, which carries overflow from lake to lake
           // and over the last sill inside the stage; a cell the network does not follow lies in
           // no depression, so what it sheds runs out too, to the sea or over a catchment boundary.
@@ -2885,7 +2885,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           else             sat_excess[c] += exfil_depth;
         }
       }
-      // model: integrated: the step's evaporation is the two parts' sum, each at its accepted state.
+      // model: fully_coupled: the step's evaporation is the two parts' sum, each at its accepted state.
       if (evap_path) arp.total_evap_removed += (evap_stage1[c] + evap_path[c]) * face_table.area(c);
       // ...and the unmet ET beside it, the two parts' sum the same way (not water: in no balance).
       if (evap_path) arp.total_et_not_applied_in_local_water_deficit += (unmet_stage1[c] + unmet_path[c]) * face_table.area(c);
@@ -3047,7 +3047,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
   // starts (take_step, WTM.cpp), so the first pass routes everything and a later pass routes only a
   // RISE in the level. The level never falls within a step (update_et_eff_for_next_pass holds it),
   // so `fresh` is never negative.
-  // model: integrated: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
+  // model: fully_coupled: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
   // (update(), lake_direct_full), so it is not handed to FillSpillMerge; the runoff of a cell in no
   // depression leaves the model and is booked by the way it goes. The input channel is booked as always.
   std::vector<char> in_network;
@@ -3134,11 +3134,11 @@ bool evap_path_on() { return g_evap_path; }
 bool extinction_on() { return g_extinction; }
 
 // WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED (under
-// model: integrated, as under taper 3, only the part of it that precipitation does not meet, since 2026-12-26:
+// model: fully_coupled, as under taper 3, only the part of it that precipitation does not meet, since 2026-12-26:
 // wtm::land_rate; under method: iterated all of it, unless extinction.acts_on: deficit). The key that reads as this
 // choice (evaporation.extinction.acts_on) makes it for one of the four ways the model evaporates, so the key is
 // not the answer:
-//   model: integrated                        always: the depth ramp is part of each cell's path (deficit only)
+//   model: fully_coupled                        always: the depth ramp is part of each cell's path (deficit only)
 //   evaporation.method: iterated             always: ET * A(water table depth)
 //   evaporation.method: implicit_sink             only with extinction.acts_on: deficit (its default)
 //   evaporation.method: netted               never: evaporation is taken out of precipitation where the
@@ -3214,7 +3214,7 @@ void warn_taper_configuration(const Parameters& params) {
   // DEFAULT configuration: "evap_mode 0 with the taper on ... evap_mode 0 and 1 coincide" told a user
   // about a setting they could not set, on every single run.
   const bool removes = params.remove_after_step;
-  // model: integrated takes evaporation inside the solve, along each cell's path, and uses none of the three
+  // model: fully_coupled takes evaporation inside the solve, along each cell's path, and uses none of the three
   // mechanisms below. resolve_defaults.cpp has said what it does to the shape of the ramp and to et_iterated.
   // Until 2026-12-24 such a run fell through to the last branch, because
   // resolve_defaults switches et_iterated off for it, and was told that its evaporation was taken out of
@@ -3337,7 +3337,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
 /*
    FormFunctionLocal - Evaluates nonlinear function, F(x).
  */
-// THE RESIDUAL SCALED BY EACH CELL'S OWN DIAGONAL (model: integrated; dev.scaled_residual, on by default
+// THE RESIDUAL SCALED BY EACH CELL'S OWN DIAGONAL (model: fully_coupled; dev.scaled_residual, on by default
 // there). 2026-12-21; record: benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt.
 //
 // The solver has no matrix: every iteration moves each cell's head by a part of its residual, and
@@ -3354,7 +3354,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
 // only the path of the iteration to it changes. A lake cell's residual, written after this loop
 // from the extended FSM, is divided by that cell's own number as well.
 //
-// It is built for the integrated model only, with its lakes or without. With the shipped method's coupling passes a solve of a
+// It is built for the fully coupled model only, with its lakes or without. With the shipped method's coupling passes a solve of a
 // later pass was measured to stall (same record), which is not understood yet.
 //
 // THE DAMPING GOES WITH IT (derivation: the README of that directory, "How much of each correction
@@ -3483,7 +3483,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   const double tr_c1 = trbdf2::C1;
   const double tr_c2 = trbdf2::C2;
   const double tr_c3 = trbdf2::C3;
-  // model: integrated: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
+  // model: fully_coupled: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
   const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
   const double  path_dext = g_evap_path_dext;
   // dev.scaled_residual: each cell's scaling is kept for the lake cells, whose residual is written
@@ -3493,9 +3493,9 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   if (scaled) cell_scale.assign(static_cast<std::size_t>(layout.own()), 1.0);
   double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_u.data()) : nullptr;
   double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_cls.data()) : nullptr;
-  // model: integrated: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
+  // model: fully_coupled: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
   const bool    lakes_on = path_on && g_lake_path && user_context->extended_fsm_parts != nullptr && user_context->lake_q_vec != nullptr;
-  // model: integrated, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
+  // model: fully_coupled, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
   // (trbdf2::lake_stage2_carried).
   const bool    lake_carried = lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1;
 
@@ -3636,7 +3636,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       residual[c] = storage + 0.5 * TR_G * (impl + tr_expl[c]) / Sy
                     - trbdf2::stage1_source(rech[c], shift) / Sy;
       if (path_on) {
-        // model: integrated: the stage's inflow (everything but evaporation) as a rate, and
+        // model: fully_coupled: the stage's inflow (everything but evaporation) as a rate, and
         // where that inflow would have taken the cell from w^n. The residual is the trial
         // minus that; without evaporation it is the line above, term for term.
         const double tau    = TR_G * user_context->deltat;
@@ -3670,7 +3670,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
                     + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
                     - trbdf2::stage2_source(rech[c], stage_shift ? stage_shift[c] : 0.0) / Sy;
       if (path_on) {
-        // model: integrated: the second part of the step, (1 - gamma) dt, starting from
+        // model: fully_coupled: the second part of the step, (1 - gamma) dt, starting from
         // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
         // stage 1's change with its evaporation added back) plus this stage's own. With
         // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
@@ -3808,7 +3808,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       residual[c] /= jac;
     }
   }
-  // model: integrated, SECOND PART. The loop above treated every cell on its own. A lake is one level,
+  // model: fully_coupled, SECOND PART. The loop above treated every cell on its own. A lake is one level,
   // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
   // stage together, with its spills, merges and splits (src/extended_fsm.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what

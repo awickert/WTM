@@ -37,11 +37,11 @@ void resolve_defaults(Parameters& params) {
                 "operator/RHS. Defaults are solver-dependent; set the key explicitly to override.\n");
   }
 
-  // ---- model: integrated -----------------------------------------------------------------------
+  // ---- model: fully_coupled -----------------------------------------------------------------------
   // The lakes followed inside the groundwater solve, or, with surface_water.routing: off, no lakes: the same
   // solve of the groundwater alone. What it runs on is fixed: Anderson, TR-BDF2 and the
   // active-set collector, which are what the absent keys resolve to, and a config that states any of them is
-  // refused at parse, because they are the separate model's to choose (model_keys, parameters.cpp). It
+  // refused at parse, because they are the sequentially coupled model's to choose (model_keys, parameters.cpp). It
   // evaporates from ground by the LINE, because its cell paths are then exact (evaporation_path.hpp), and it
   // finds evaporation inside the solve, which is the job et_iterated does between coupling passes.
   if (params.model == "fully_coupled") {
@@ -59,7 +59,7 @@ void resolve_defaults(Parameters& params) {
           params.runoff_collector + "). A setting of the sequentially coupled model reached it: see model_keys in "
           "src/parameters.cpp.");
     // THE COUPLING TOLERANCE is a share of the accuracy the run asks for, the default share unless one is stated.
-    // The separate model's is `tolerance`, 0.01 m unless stated.
+    // The sequentially coupled model's is `tolerance`, 0.01 m unless stated.
     if (!(params.coupling_tolerance_share > 0.0))
       params.coupling_tolerance_share = Parameters::kDefaultCouplingToleranceShare;
   }
@@ -67,7 +67,7 @@ void resolve_defaults(Parameters& params) {
   // ---- surface_water.routing (the coupling half) ---------------------------------------------
   // With FSM off there is no coupling at all. With FSM on, two settings make `continuous` unreachable, and
   // both are REFUSED: a key that reads as honoured and is not is the defect class of #27, #28 and #49. The
-  // key itself is required under model: separate (parameters.cpp), and absent under model: integrated it means
+  // key itself is required under model: sequentially_coupled (parameters.cpp), and absent under model: fully_coupled it means
   // that the lakes are followed, so nothing here resolves an absent one.
   if (params.fsm_on && params.fsm_coupling_continuous) {
     // (1) The explicit collector clamps above-surface water AFTER the solve while `continuous` feeds
@@ -144,7 +144,7 @@ void resolve_defaults(Parameters& params) {
   // full_config.yaml PRINTS these rather than re-deriving them; resolved_or_die() throws if a key was
   // never recorded, so the writer cannot fall back on a second implementation of this policy.
   resolved_config::record("surface_water.collection.method", params.runoff_collector);
-  // Under model: integrated only `off` is a value of the key; with the lakes on it is absent.
+  // Under model: fully_coupled only `off` is a value of the key; with the lakes on it is absent.
   if (params.model == "sequentially_coupled" || !params.fsm_on)
     resolved_config::record("surface_water.routing",
                             !params.fsm_on ? "off" : params.fsm_coupling_continuous ? "continuous" : "impulse");

@@ -50,7 +50,7 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
   const auto  outlets    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), OUTLET_MARK);
   long        other      = 0;
   for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;
-  // Both models take outlets (model: separate since 2026-12-27), and route the surface water to them. Without routing
+  // Both models take outlets (model: sequentially_coupled since 2026-12-27), and route the surface water to them. Without routing
   // (surface_water.routing: off) no surface water reaches them: what reaches the surface leaves the model where it is,
   // and the outline the outlets close would be open to it.
   if (outlets > 0 && !params.fsm_on)

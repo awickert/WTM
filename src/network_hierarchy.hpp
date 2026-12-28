@@ -6,7 +6,7 @@
 //
 // What is WTM's, and kept here:
 //   ExitKind           what an exit's kind means: which outflow the water that leaves by it is booked under;
-//   Depression         the vendored NetworkDepression, with what model: separate's FillSpillMerge keeps for each one;
+//   Depression         the vendored NetworkDepression, with what model: sequentially_coupled's FillSpillMerge keeps for each one;
 //   hierarchy_of_network   the vendored build with WTM's record, and WTM's hint where water has no way out.
 #pragma once
 
@@ -53,7 +53,7 @@ inline constexpr bool booked_over_boundary(const ExitKind by) {
 }
 
 // WTM'S RECORD OF A DEPRESSION: the network's (its cells, their area, the area-weighted volume, and the vendored
-// Depression's tree), and what model: separate's FillSpillMerge keeps for each one. The integrated model reads none of
+// Depression's tree), and what model: sequentially_coupled's FillSpillMerge keeps for each one. The fully coupled model reads none of
 // these three.
 struct Depression : richdem::dephier::NetworkDepression {
   // wtd_vol is the dep_vol plus any additional water which may be stored as groundwater. When groundwater is fully
@@ -68,7 +68,7 @@ struct Depression : richdem::dephier::NetworkDepression {
   bool is_full = false;
 };
 
-// WTM's depressions, as both models keep them: the integrated model's network and model: separate's raster.
+// WTM's depressions, as both models keep them: the fully coupled model's network and model: sequentially_coupled's raster.
 using DepressionHierarchy = std::vector<Depression>;
 using NetworkHierarchy    = richdem::dephier::NetworkHierarchy<Depression>;
 

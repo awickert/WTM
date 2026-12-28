@@ -1,7 +1,7 @@
 #ifndef WTM_EXTENDED_FSM_ONE_LAKE_HPP
 #define WTM_EXTENDED_FSM_ONE_LAKE_HPP
 
-// A LAKE'S PATH THROUGH A STAGE: ONE LEVEL, FOLLOWED IN TIME (model: integrated; built
+// A LAKE'S PATH THROUGH A STAGE: ONE LEVEL, FOLLOWED IN TIME (model: fully_coupled; built
 // 2026-12-19/20; benchmark/marginal_lake_evaporation/path_in_solve/README.md).
 //
 // src/evaporation_path.hpp follows ONE cell through a stage. That is right for a cell on its own

@@ -285,7 +285,7 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
   report_rank_cut(params, arp, user_context);
 }
 
-// THE RUN'S CELLS ARE THE MASK'S LAND CELLS AND NO OTHERS (parallel.layout: regions under model: integrated). The mask is
+// THE RUN'S CELLS ARE THE MASK'S LAND CELLS AND NO OTHERS (parallel.layout: regions under model: fully_coupled). The mask is
 // read and still a raster; the list is made of it and given to every rank, and from here on rank 0's fields have one value
 // for each cell of the list. An edge of the list is a coast where the mask has sea, and a catchment boundary everywhere
 // else, the raster's own border included: beyond it the inputs say nothing of the ground, and parameters.cpp takes no other
@@ -406,7 +406,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   make_layout(params, arp, user_context);   // needs the mask, which rank 0 has read by now
   InitialiseSNES(user_context, params);
 
-  // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
+  // model: fully_coupled: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_surface_taper = params.evaporation_path;
   // evaporation.extinction.shape: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
@@ -467,7 +467,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // to the sea (ArrayPack::total_loss_over_boundary, total_shed_over_boundary). APPENDED.
               "total_loss_over_boundary "
               // Column 32: the ET not applied where a cell's precipitation cannot meet it, the part of that deficit the
-              // extinction-depth taper turns off below ground (ArrayPack, same name; model: integrated). Not water and
+              // extinction-depth taper turns off below ground (ArrayPack, same name; model: fully_coupled). Not water and
               // in no balance. APPENDED. Named by Andy, 2026-12-27.
               "total_et_not_applied_in_local_water_deficit "
            << std::endl;
@@ -669,7 +669,7 @@ struct FlowPlacement {
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
   double second_pass_change = -1.0;
-  // ...and its FIRST pass (model: integrated, where pass 1 is measured; take_step). Forecasts only
+  // ...and its FIRST pass (model: fully_coupled, where pass 1 is measured; take_step). Forecasts only
   // whether the next step's first pass is solved in full; it decides nothing about passes.
   double first_pass_change = -1.0;
   // For the secant step between passes (accelerate_placement): what each cell kept through the
@@ -731,10 +731,10 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
+// model: fully_coupled: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
 // cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
-//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's,
+//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: sequentially_coupled's,
 //               but where the mask has an outlet, where it takes this same network (build_depressions).
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
 //   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
@@ -901,10 +901,10 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
   report_outlets_and_ponding(params, arp, g_drainage.hierarchy);
 }
 
-// The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
+// The depressions, of the model that runs: the raster's hierarchy in `deps`, which the fully coupled model leaves empty, or
 // g_drainage and the lakes. Rank 0.
 //
-// MODEL: SEPARATE WITH AN OUTLET (2026-12-27) takes the integrated model's network of the study area, so that its
+// MODEL: SEQUENTIALLY_COUPLED WITH AN OUTLET (2026-12-27) takes the fully coupled model's network of the study area, so that its
 // surface water meets the outline the groundwater meets: an exit at each outlet, at the outlet's own ground, and the
 // rest of the outline closed, water standing against it until it spills towards an outlet or the coast. Its hierarchy
 // is written into the raster's arrays as the raster's own is, and FillSpillMerge runs on it unchanged: a land cell whose
@@ -930,7 +930,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
   deps = std::move(h.deps);
 }
 
-// MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
+// MOVE THE SURFACE WATER BETWEEN SOLVES (model: sequentially_coupled): arp.runoff and the water standing in arp.wtd run down to
 // the depressions, fill them, spill from one to the next, and leave the model, by FillSpillMerge on the hierarchy
 // build_depressions wrote into the raster's arrays. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps only what was negative and not covered by
 // standing water, and what leaves is booked by the way it goes. The fullness census (fsm_n_*) is this call's. Where a
@@ -939,7 +939,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
 // It is the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
 // (level_table_of_record), the leveling of a supplied table (level_supplied_table) and a restart's check all come
 // through here. So its seconds are counted here, into g_fsm_seconds, and update() prints what a report added.
-// model: integrated never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
+// model: fully_coupled never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
 // supplied table is taken up by the extended FSM too (take_up_supplied_table).
 static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
 static void move_surface_water(Parameters& params, wtm::DepressionHierarchy& deps, ArrayPack& arp) {
@@ -953,7 +953,7 @@ static void move_surface_water(Parameters& params, wtm::DepressionHierarchy& dep
 // water FillSpillMerge's table has there, on rank 0. A cell with a ceiling above the ground holds a lake as far as the
 // solve is concerned, and evaporates as open water. FillSpillMerge's table can say so of a cell that no lake can stand
 // on: it moves its water down the slopes in volumes, and a rounding of one is left on the way, 9.8e-14 m deep on one
-// rank count and none on the next. With model: integrated the depressions the solve follows say where a lake may be,
+// rank count and none on the next. With model: fully_coupled the depressions the solve follows say where a lake may be,
 // so a cell that none of them holds has the ground as its ceiling. (One such cell of tests/landscapes/chain, for one
 // step: 2.3e-4 of the run's evaporation.) Collective.
 static void set_lake_ceiling(const Parameters& params, AppCtx& user_context, std::vector<double> standing) {
@@ -1481,7 +1481,7 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
 }
 
-// THE INTEGRATED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
+// THE FULLY COUPLED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
 // on the whole landscape (g_lakeset, rank 0), with nothing flowing in. A stage begins with its first phase, the
 // standing water settled by itself at t = 0 (extended_fsm_margin): each leaf's lake gathers the water standing above
 // its cells' surface and rises; what is above its sill is a lump handed to the lake it spills into or out of the model;
@@ -1491,7 +1491,7 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
 // up, the first step of tests/lake_in_solve_transient (5 m of water on each of its 196 cells) was rejected down to
 // 4.9e+03 s and the run stopped (Agate job 11230192). Water standing on a cell in no depression has the ground as its ceiling
 // (set_lake_ceiling): it leaves by the cell's way out, as the solve sheds it. What leaves is booked by that way, as the
-// leveling of the separate model books it. Rank 0.
+// leveling of the sequentially coupled model books it. Rank 0.
 static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
   const size_t n    = arp.wtd.size();
   auto*        w    = arp.wtd.data();
@@ -1533,8 +1533,8 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
 // deliberately abrupt departure from an unphysical initial condition, and it happens at time zero
 // and nowhere else. It used to be folded into the first step, which is why the first step could not
 // be iterated and needed a rule of its own.
-// model: integrated takes the table up with the extended FSM (take_up_supplied_table, above).
-// model: separate runs FillSpillMerge on it with nothing offered, which lets that water run to where it
+// model: fully_coupled takes the table up with the extended FSM (take_up_supplied_table, above).
+// model: sequentially_coupled runs FillSpillMerge on it with nothing offered, which lets that water run to where it
 // belongs and to the ocean. Each cell FillSpillMerge moves is written through the solve's count of
 // stored water, as under impulse routing, and what it sends to the ocean is booked there, so the
 // budget sees it.
@@ -1645,7 +1645,7 @@ static void dump_placement(const long long step, const int pass) {
 // answer, with the change from the pass before it under the tolerance. So it is called only when
 // another pass will follow. Collective. Returns whether any cell took more than the plain step.
 //
-// NOT UNDER model: integrated (Andy, 2026-12-24). There the solve levels a lake itself, so FillSpillMerge places
+// NOT UNDER model: fully_coupled (Andy, 2026-12-24). There the solve levels a lake itself, so FillSpillMerge places
 // -P in the first pass and nothing in the second, and the slope is then this step's own bound of -2 EXACTLY:
 // rounding decided whether the cell was given half its placement, and 1 and 4 ranks parted
 // (benchmark/minneopa/results.txt, 69 and 70). Every cell it ever admitted there was such a cell.
@@ -1890,7 +1890,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // input, so the booking must already be done before it lands. It used to be added FIRST, and the comment here
   // claimed the opposite of what the code did.
   //
-  // ON EVERY PATH (2026-12-24). Only the continuous coupling and the integrated model write a hand-off, but a
+  // ON EVERY PATH (2026-12-24). Only the continuous coupling and the fully coupled model write a hand-off, but a
   // snapshot carries one into a run under any routing (coupling_handoff is the row `owed`). It used to be delivered
   // only where the recharge is distributed, so impulse with infiltration_during_flow: true lost it. A run started
   // from no such snapshot has zeros here.
@@ -2590,7 +2590,7 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
   p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e; p_b = s.b;
 }
 
-// THE WATER HANDED ACROSS RANK LINKS IN A STEP (model: integrated; src/lake_link_tally.hpp). Each stage's tally is
+// THE WATER HANDED ACROSS RANK LINKS IN A STEP (model: fully_coupled; src/lake_link_tally.hpp). Each stage's tally is
 // taken at its accepted state (AppCtx::link_stage), in m^3 over that stage. The step is composed from them as the
 // water one lake moves to another enters the lakes' step balance: the plain sum of the two stages
 // (trbdf2::lake_moved_step). NOT as the step's shed to the ocean, C1*E1 + E2: stage 2 carries C2 x stage 1's shed
@@ -2711,7 +2711,7 @@ static double recharge_grid_residual(AppCtx& user_context,
 // gradient, so a cell can only be a low point if something takes water out of it. A cell at the surface sheds
 // water, and one within reach of evaporation loses it; those are passed over (on Minneopa Creek at 30 m some
 // 250 land cells are such low points at any time, rightly). A cell whose water table is below
-// evaporation.extinction_depth has no sink (under model: integrated since 2026-12-26 it evaporates there what its
+// evaporation.extinction_depth has no sink (under model: fully_coupled since 2026-12-26 it evaporates there what its
 // precipitation meets, min(L, P), so it has no net sink unless a runoff ratio takes part of that precipitation
 // first: wtm::land_rate), and there the count is zero in every run that was checked except
 // the ones known to be wrong: long FIXED steps from a saturated start, where a steep cell was left 32 m under
@@ -2721,7 +2721,7 @@ static double recharge_grid_residual(AppCtx& user_context,
 // flux at a steep saturated cell, held for the stage, takes out more water than the cell can lose (results.txt,
 // 30: with that stage taken at its end, no such cell). The scheme stays as it is; this says when it happened.
 // Counted wherever evaporation in the run as resolved stops at that depth (FanDarcyGroundwater::depth_ramp_applied),
-// which is not what evaporation.extinction.acts_on says alone: under model: integrated and under method: iterated
+// which is not what evaporation.extinction.acts_on says alone: under model: fully_coupled and under method: iterated
 // the depth always tapers (until 2026-12-24 stating the old tapers.depth_extinction: false there only silenced this
 // count). Not counted under method: implicit_sink with acts_on: none, where evaporation reaches any depth, nor under
 // method: netted, where evaporation is taken out of precipitation and does not draw on the table at all (the depth
@@ -2824,7 +2824,7 @@ static double budget_trace_before(AppCtx& user_context) {
 // collectors put it in saturation_excess_dist_vec and book it in total_surface_removed, the solve's hand-over to the
 // routing, which the model's books count as an internal transfer: FillSpillMerge keeps it or sends it to the ocean.
 // With no routing nothing does either; the carrier is zeroed before the next pass and the water is gone. So it is
-// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where model: integrated books what ground
+// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where model: fully_coupled books what ground
 // in no depression sheds), as the infiltration excess already is under routing: off (couple_surface_and_recharge,
 // "it leaves"). Before, budget_residual grew by all of it: 2.746838157e+10 m3 a 4-yr report, 6.81e-01 of the
 // recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
@@ -2836,7 +2836,7 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context) {
   for (int n = 0; n < layout.own(); n++) arp.total_shed_to_ocean += excess[wtm::OwnCell{n}] * faces.area(wtm::OwnCell{n});
 }
 
-// THE HAND-OFF A STEP HAS DELIVERED IS SPENT (2026-12-24). The continuous coupling and the integrated model write the
+// THE HAND-OFF A STEP HAS DELIVERED IS SPENT (2026-12-24). The continuous coupling and the fully coupled model write the
 // next step's hand-off over the last one, and the water in transit with it, in every pass. Under impulse, and with
 // the routing off, nothing writes either; but a run started from a snapshot of a run that does holds both. The
 // build of its first step delivers the hand-off (build_step_recharge), so when that step is ACCEPTED both are
@@ -2849,11 +2849,11 @@ static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context) {
   arp.water_in_transit = 0.0;
 }
 
-// THE INTEGRATED COUPLING (model: integrated). Called in place of couple_surface_and_recharge after every pass.
+// THE COUPLING OF THE FULLY COUPLED MODEL (model: fully_coupled). Called in place of couple_surface_and_recharge after every pass.
 // Collective. Since 2026-12-25 the default (dev.fill_spill_merge: false), and since 2026-12-26 the only one: the serial
 // FillSpillMerge the key brought back is gone, with the key (CHANGELOG, Removed).
 //
-// WHY IT CAN GO. In the integrated model FillSpillMerge is offered nothing: the solve books what any cell sheds as
+// WHY IT CAN GO. In the fully coupled model FillSpillMerge is offered nothing: the solve books what any cell sheds as
 // leaving (transient_groundwater.cpp, book_shed), and the runoff split reaches a depression's lake inside the solve
 // or is booked as leaving (gather_infiltration_excess_to_zero). Every cell of every depression is a lake member that
 // the extended FSM answers for, and every other cell has the ground as its ceiling (set_lake_ceiling). So all
@@ -3000,9 +3000,9 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
 //
 // output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK): the table of record is made again from the snapshot's
 // solve table and owed water with the coupling's own functions, and must give band 1 and the water in transit bit for
-// bit. Under model: integrated that is record_cell alone (couple_from_the_solve does not level the table of record);
+// bit. Under model: fully_coupled that is record_cell alone (couple_from_the_solve does not level the table of record);
 // under routing: continuous it is record_cell and level_table_of_record, at the cost of one FillSpillMerge call on rank
-// 0. Defined only where the coupling makes a table of record: model: integrated or routing: continuous, with the
+// 0. Defined only where the coupling makes a table of record: model: fully_coupled or routing: continuous, with the
 // recharge distributed, and not under remove_after_step, which deletes standing water from the table AFTER the
 // leveling (so band 1 is not the leveled table there); elsewhere the line says it was not made and why. A mismatch is
 // reported, not refused: the run continues from what the file carries.
@@ -3040,7 +3040,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::vector<double> record(n);
   for (size_t k = 0; k < n; k++) record[k] = record_cell((*st)[k], (*ow)[k], por[k], arp.land_mask.data()[k] != 0);
   const int    nd = arp.fsm_n_depressions, nf = arp.fsm_n_full_depressions;   // the census is a diagnostic: put back
-  // The integrated model does not level the table of record (couple_from_the_solve), and has nothing in transit.
+  // The fully coupled model does not level the table of record (couple_from_the_solve), and has nothing in transit.
   const bool   level = !params.lake_path;
   const double spill = level ? level_table_of_record(params, deps, arp, record) : 0.0;
   arp.fsm_n_depressions = nd; arp.fsm_n_full_depressions = nf;
@@ -3315,7 +3315,7 @@ void update(
     // rank and 4 ranks took 16 and 18 passes because 16 cells held 1.42e-14 m owed on one and none on
     // the other (benchmark/minneopa/results.txt, 55). And owed water is not what a further pass would
     // change: where the pit first moves, the step before owed 1.42e-14 m, and the second pass then
-    // moved the grid by 1.18e-02 m at one cell. So under the integrated model the passes are not cut here; pass 1
+    // moved the grid by 1.18e-02 m at one cell. So under the fully coupled model the passes are not cut here; pass 1
     // is measured like every later pass, against the grid the step was built with, and the stop below
     // accepts it at one pass when its exchange has settled (exchange_settled). A run with no surface
     // water makes no exchange, so its first pass changes nothing and is accepted. What the step before
@@ -3344,7 +3344,7 @@ void update(
           g_flow.stage_acc      = g_flow.stage;
         }
         g_flow.guess.resize(n, 0.0);
-        // The integrated model routes nothing between solves, so there is no placement to guess: the solve places all
+        // The fully coupled model routes nothing between solves, so there is no placement to guess: the solve places all
         // water (couple_from_the_solve). A guess read from a snapshot of a run that routed is not delivered either.
         if (params.lake_path) g_flow.guess.assign(n, 0.0);
         const double rate_scale = g_flow.guess_dt > 0.0 ? user_context.deltat / g_flow.guess_dt : 0.0;
@@ -3437,7 +3437,7 @@ void update(
     user_context.pass_loose_factor = 0.0;
     user_context.pass_wants_full   = false;
     std::vector<double> wprev, wnow;
-    // PASS 1 IS MEASURED under the integrated model (see above): the grid as the step was built (R_0, the owed
+    // PASS 1 IS MEASURED under the fully coupled model (see above): the grid as the step was built (R_0, the owed
     // water handed over, the starting guess) is where its change is measured from, by the same
     // function and in the same units as every later pass's.
     const bool measure_first = params.lake_path && passes > 1;
@@ -3811,7 +3811,7 @@ void update(
       if (converged) break;
       timed_part.to(wtm::SolveTiming::GRID);
       // Another pass follows: give it the secant step where a cell is creeping, and measure the
-      // next pass's change from the grid as it now stands. Under model: integrated the next pass
+      // next pass's change from the grid as it now stands. Under model: fully_coupled the next pass
       // takes the placement as it is (see accelerate_placement).
       if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge
           && accelerate_placement(arp, user_context, COUPLING_CELL_TOL, mpi_rank)) {
@@ -3860,10 +3860,10 @@ void update(
     // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
     // a step that ran out of passes arrives here without it, with change_prev its last pass's
     // largest change at one cell.
-    // Under the integrated model passes > 1 on every step and pass 1 can be the accepted one, so a step is
+    // Under the fully coupled model passes > 1 on every step and pass 1 can be the accepted one, so a step is
     // counted as iterated by the passes it took; elsewhere the two tests are the same.
     if (passes_taken > 1) params.coupling_iterated_steps++;
-    // WHAT A STEP ACCEPTS WITHOUT ITERATING (model: integrated): its pass-1 change, within the
+    // WHAT A STEP ACCEPTS WITHOUT ITERATING (model: fully_coupled): its pass-1 change, within the
     // tolerance. Counted with the largest such change, and said at the end of the run: the run
     // stating the exchange it left unresolved.
     if (measure_first && passes_taken == 1 && converged) {
@@ -4127,7 +4127,7 @@ void update(
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
     couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
-  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time. model: integrated
+  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time. model: fully_coupled
   // runs no FillSpillMerge, so its line has the GW time alone, and no fullness census.
   if (mpi_rank == 0 && params.lake_path)
     std::cerr << "t GW time (report) = " << gw_seconds << " s" << std::endl;
@@ -4253,7 +4253,7 @@ void update(
 // THE LEVEL OF EACH HELD CELL, on rank 0 (NaN where a cell is not held):
 //   raster   the raster's level, where it is at or above the cell's ground
 //   ground   none held
-//   spill    a land cell under its leaf depression's spill level, out_elev of label[c] in the integrated model's
+//   spill    a land cell under its leaf depression's spill level, out_elev of label[c] in the fully coupled model's
 //            hierarchy (g_drainage, the one the extended FSM is read from), is held at that level
 //   full     every depression full: a land cell is held at the spill level of the largest depression it lies in
 //            that is not the ocean's (label[c]'s chain of parents up to the depression that spills to the ocean or
@@ -4390,7 +4390,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // domain, so WTM could not run a closed basin at all even with the surface-water model switched off.
   // That is a legitimate configuration (and the only way to test the lateral flux operator's
   // conservation in isolation -- see tests/local_ledger arm B).
-  // The integrated model's hierarchy throws there too, but not where the study area has a catchment boundary: water has
+  // The fully coupled model's hierarchy throws there too, but not where the study area has a catchment boundary: water has
   // its way out over that.
   if (deps_rank == 0 && params.fsm_on) build_depressions(params, arp, deps, user_context);
   // The solve's lake part is collective (it gathers to rank 0), so every rank must know it is on.
@@ -4642,7 +4642,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           }
     }
   }
-  // model: integrated: what the calls of the extended FSM met, summed over every solver trial of the run (rank 0),
+  // model: fully_coupled: what the calls of the extended FSM met, summed over every solver trial of the run (rank 0),
   // and above all whether any call ended on its guard and not at the end of its stage. That must never
   // happen in silence: such a call's answer is not the lakes' answer.
   // Every rank runs the extended FSM on its own units, so the counts are summed over the ranks (the calls are
@@ -4754,7 +4754,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                 "steps rejected for cells crossing their neighbors: %ld (at most %ld cells in one, by up to %.3g m); each was "
                 "retried shorter.\n",
                 user_context.crossing_rejects, user_context.crossing_cells_most, user_context.crossing_worst);
-  // model: integrated: the steps accepted at one pass, and the largest exchange one of them left.
+  // model: fully_coupled: the steps accepted at one pass, and the largest exchange one of them left.
   if (params.lake_path && params.fsm_on && params.coupling_iterations > 1)
     PetscPrintf(PETSC_COMM_WORLD,
                 "coupling, first pass: %lld step(s) accepted at one pass and %lld iterated; the largest exchange "
@@ -4944,7 +4944,7 @@ void apply_config_petsc_options(const std::string& config_file) {
 
 
 
-  // evaporation (extinction_depth; under the separate model method, extinction, surface_transition) is read into
+  // evaporation (extinction_depth; under the sequentially coupled model method, extinction, surface_transition) is read into
   // Parameters directly (parameters.cpp); the -wtm_evap_taper / -wtm_extinction toggles are gone.
 
   // solver
@@ -5278,10 +5278,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\nevaporation:\n";
   f << "  extinction_depth: " << params.extinction_depth << "\n";
-  // THE SEPARATE MODEL'S EVAPORATION (2026-12-27), READ BACK from Parameters through the two functions that invert
+  // THE SEQUENTIALLY COUPLED MODEL'S EVAPORATION (2026-12-27), READ BACK from Parameters through the two functions that invert
   // its parse (parameters.cpp), so the names live in one place. Written are the keys the run's method READS, and only
   // those, because the parse refuses the others under that method and this file must load as it is:
-  //   method      every run of the separate model: a reader must be able to see which ET mechanism ran
+  //   method      every run of the sequentially coupled model: a reader must be able to see which ET mechanism ran
   //   extinction  under iterated and implicit_sink: its shape, and what it acts on, whose default depends on the method,
   //               so the value it resolved to is recorded rather than left to be worked out
   //   surface_transition  under implicit_sink only, the one method that blends at the surface
@@ -5313,7 +5313,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // 72 of the harvested test configs are FSM-off, and every one of them would have had to write down a
   // mechanism it never used.
   //
-  // Under model: integrated the line is written for a run without lakes and only for it: `off` is the one value that
+  // Under model: fully_coupled the line is written for a run without lakes and only for it: `off` is the one value that
   // model takes, and an absent key is a run with lakes.
   if (params.model == "sequentially_coupled" || !params.fsm_on)
     f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
@@ -5323,7 +5323,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (params.runoff_ratio_on) f << "  runoff_ratio_of: " << wtm::runoff_of_name(params.runoff_of) << "\n";
   if (own("surface_water.infiltration_during_flow")) f << "  infiltration_during_flow: " << (params.infiltration_on != 0) << "\n";
   // remove_after_step: whether anything left above the surface is deleted at the END of the step.
-  // Printed for EVERY run of the separate model, like the iteration count below, because it is what separates the three
+  // Printed for EVERY run of the sequentially coupled model, like the iteration count below, because it is what separates the three
   // surface-water modes: routing off + this on is Fan-Reinfelder/Miguez-Macho, routing on + this off
   // is full FSM with lakes, and routing on + this on is iterate-then-remove. A reader cannot tell
   // which of the three a finished run was without this line. Echoed from the parsed value rather than

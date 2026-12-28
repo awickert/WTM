@@ -35,7 +35,7 @@ TEST_CASE("runoff_ratio_of: what runs off and what reaches the ground add up to 
 }
 
 TEST_CASE("runoff_ratio_of: fully coupled model, one cell with r > 0: each mode's runoff and met share") {
-  // model: integrated, the build: bare P, the split against the land rate L (surplus), ET in the solve.
+  // model: fully_coupled, the build: bare P, the split against the land rate L (surplus), ET in the solve.
   for (const auto mode : {BY_RAIN, SURPLUS}) {
     const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, mode, false);
     CHECK(c.ie + c.rech == doctest::Approx(0.5).epsilon(1e-15));   // IDENTITY: runoff + infiltration = P
@@ -45,7 +45,7 @@ TEST_CASE("runoff_ratio_of: fully coupled model, one cell with r > 0: each mode'
   const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, SURPLUS, false);
   CHECK(rain.ie == doctest::Approx(0.125).epsilon(1e-15));    // precipitation: r P = 0.25 x 0.5
   CHECK(surp.ie == doctest::Approx(0.0625).epsilon(1e-15));   // surplus: r (P - L) = 0.25 x 0.25
-  // the same on a cell wet at the step's start: no wet/dry decision in the integrated model (a1, confirmed 2026-12-26)
+  // the same on a cell wet at the step's start: no wet/dry decision in the fully coupled model (a1, confirmed 2026-12-26)
   CHECK(wtm::build_cell(P, L, OWE, R, 0.7, true, true, false, DEXT, DT, POR, true, SURPLUS, false).ie == surp.ie);
   // the met share the cell path and the extended FSM take below ground
   CHECK(wtm::split_rain(0.5, 0.25, 0.25, BY_RAIN).met == doctest::Approx(0.375).epsilon(1e-15));   // (1 - r) P
@@ -87,9 +87,9 @@ TEST_CASE("runoff_ratio_of: sequentially coupled model with the tapers off, one 
   for (const auto& c : {surp, rain}) CHECK(c.ie + c.rech + 0.25 == doctest::Approx(0.5).epsilon(1e-15));
 }
 
-// ---- evaporation.extinction.acts_on: deficit, the July rule in the separate model (Andy, 2026-12-26: "The separate model can have
+// ---- evaporation.extinction.acts_on: deficit, the July rule in the sequentially coupled model (Andy, 2026-12-26: "The separate model can have
 // the July rule as an option."), where ET_eff is built: build_cell under et_iterated. Below ground ET_eff is
-// min(L, P_met) + (L - P_met)_+ A with P_met wtm::split_rain's met share, through the integrated model's own
+// min(L, P_met) + (L - P_met)_+ A with P_met wtm::split_rain's met share, through the fully coupled model's own
 // wtm::land_rate (et_eff_depth); standing water keeps open-water ET. Under acts_on: all (the default) ET_eff is L A, and
 // every CHECK on the July numbers below fails.
 TEST_CASE("evaporation.extinction.acts_on: deficit (the July rule), sequentially coupled model under method: iterated: what ET_eff is below ground") {
@@ -109,7 +109,7 @@ TEST_CASE("evaporation.extinction.acts_on: deficit (the July rule), sequentially
   const wtm::BuiltCell s = wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, SURPLUS, true);
   CHECK(s.et_eff == doctest::Approx(0.375).epsilon(1e-15));
   CHECK(s.ie + s.rech + s.et_eff == doctest::Approx(0.5).epsilon(1e-15));
-  // standing water keeps the separate model's open-water ET
+  // standing water keeps the sequentially coupled model's open-water ET
   CHECK(wtm::build_cell(Pj, Lj, OWE, Rj, 0.3, true, true, true, DEXT, DT, POR, false, BY_RAIN, true).et_eff == 1.0);
   // and the default, acts_on: all, is what it was: L A, nothing below the extinction depth
   CHECK(wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, BY_RAIN, false).et_eff == 0.0);

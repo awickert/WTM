@@ -1,7 +1,7 @@
 #ifndef WTM_EXTENDED_FSM_HPP
 #define WTM_EXTENDED_FSM_HPP
 
-// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: integrated; built 2026-12-20;
+// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: fully_coupled; built 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md).
 //
 // src/extended_fsm_one_lake.hpp follows ONE depression. A landscape's lakes are not independent: a lake that

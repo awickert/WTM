@@ -2,7 +2,7 @@
 
 The seven headers in this folder are a copy, byte for byte, of the depression hierarchy repository's
 `include/dephier/` at one commit. WTM builds every depression hierarchy it makes with them: the network of the
-integrated model's cells, and the raster of `model: separate` as a network of its cells (`src/network_of_cells.hpp`).
+fully coupled model's cells, and the raster of `model: sequentially_coupled` as a network of its cells (`src/network_of_cells.hpp`).
 
 | | |
 |---|---|

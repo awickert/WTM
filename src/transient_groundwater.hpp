@@ -34,7 +34,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
 // Whether the implicit sub-surface sink is configured this run (taper 1).
 // Whether the direct-to-runoff (exfiltration) removal is configured this run (-wtm_direct_to_runoff).
 bool direct_to_runoff_on();
-// model: integrated: what AppCtx::lake_target_vec holds at a cell the extended FSM does not follow (it writes
+// model: fully_coupled: what AppCtx::lake_target_vec holds at a cell the extended FSM does not follow (it writes
 // the stored water it sets at every cell it follows, and this everywhere else), and the one test of it.
 inline constexpr double NOT_A_LAKE = -1.0e300;
 inline bool extended_fsm_follows(const double lake_target) { return lake_target > 0.5 * NOT_A_LAKE; }
@@ -55,7 +55,7 @@ bool surface_exfiltration_to_runoff_on();
 // Whether the demand-identity evaporation taper is on (taper 2). The explicit-recharge sites feed
 // just precip when this is set -- the smooth implicit E_eff carries the ET->open-water transition.
 bool evap_taper_on();
-bool evap_path_on();   // model: integrated
+bool evap_path_on();   // model: fully_coupled
 
 // The two ksat smoothing widths as RESOLVED for this run [m]. They are file-scope in
 // transient_groundwater.cpp; full_config.yaml has to report the value actually in force, and a
@@ -66,7 +66,7 @@ double ksat_soilbottom_smoothing_width();
 // Whether the accessibility / extinction-depth clamp is on (taper 3, awickert/WTM#4). Gates taper 2's
 // sub-surface deficit so an arid table draws down only within the extinction depth; inert on its own.
 bool extinction_on();
-// Whether evaporation (or, as under model: integrated, its part that precipitation does not meet) falls to
+// Whether evaporation (or, as under model: fully_coupled, its part that precipitation does not meet) falls to
 // nothing at evaporation.extinction_depth in the run as resolved, whatever
 // extinction.acts_on says: that key chooses it only under method: implicit_sink (see the definition).
 bool depth_ramp_applied(const Parameters& params);

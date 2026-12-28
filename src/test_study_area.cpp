@@ -73,7 +73,7 @@ TEST_CASE("study area: ground that goes on beyond the raster's edge needs ground
 
 // WHICH RUNS TAKE AN OUTLET (2026-12-27). (1) The quantity the code touches: take_mask's refusal of a mask with an outlet.
 // (2) The quantity read here: whether take_mask throws. (3) The same object. Both models take one where they route their
-// surface water: model: separate is lake_path false with fsm_on 1, the case refused until 2026-12-27, so this case fails
+// surface water: model: sequentially_coupled is lake_path false with fsm_on 1, the case refused until 2026-12-27, so this case fails
 // on fork-master 359c3580 (the refusal was `!params.lake_path`). Neither takes one with surface_water.routing: off
 // (fsm_on 0), whatever lake_path says.
 TEST_CASE("study area: both models take an outlet where they route surface water, and neither with routing off") {
