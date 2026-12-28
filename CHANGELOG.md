@@ -272,7 +272,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   surface water by FillSpillMerge, in turn) covers every mode. A file that states `model: integrated` or
   `model: separate` stops the run, naming the new value (`tests/lake_in_solve_settings`, OLD NAMES); nothing else in a
   file changes, and the runs are the same. `tests/to_model.py` takes the new values, and the array of settings in
-  `tests/lib.sh` is `SEQUENTIALLY_COUPLED_FOR_LAKES` (was `SEPARATE_FOR_LAKES`). Not yet compiled or run.
+  `tests/lib.sh` is `SEQUENTIALLY_COUPLED_FOR_LAKES` (was `SEPARATE_FOR_LAKES`). The test selections follow
+  (2026-12-28): `tests/check.sh --model new | old` is `--model fully_coupled | sequentially_coupled`, the model
+  column of `tests/AREAS.tsv` says `fully_coupled` and `sequentially_coupled` where it said `in-solve` and
+  `old-coupling`, and the old words are refused by name; the suite `tests/separate_outlet` is
+  `tests/sequential_outlet`.
 
 - **The sequentially coupled model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
   approved by Andy; `implicit_sink` named by Andy, as `in_solve` already names the fully coupled model's evaporation along
@@ -2090,7 +2094,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/ghost_cell`'s saturated strip is not a case, because the default model cannot take its first adaptive
   step (the error estimate stays near 1.8e-03 m against 1e-03 as the step falls from 7.6e5 to 1.7e5 s, and the
   retries run out). No fixture has a lake that splits. A reference now also records the command that wrote it.
-  `tests/check.sh` runs both golden suites with every area; `--model new` keeps this one.
+  `tests/check.sh` runs both golden suites with every area; `--model fully_coupled` keeps this one.
 
 - **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
   in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each
@@ -2106,9 +2110,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   together at every step (2.1e-16 at worst) and arms with the same links to the same water (4.5e-13), and fails
   on every arm when a tenth of what crosses is lost on the way, including the arms where the water table did not
   show it. On Minneopa it found water lost on the way (see "Known limitations").
-- **`tests/check.sh --model new | old`: the suites are sorted by the model they test.** Each suite has one
-  of `in-solve`, `old-coupling`, `subsurface` and `tools` in `tests/AREAS.tsv`; `new` runs the first, third
-  and fourth, `old` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
+- **`tests/check.sh --model fully_coupled | sequentially_coupled`: the suites are sorted by the model they test.**
+  (`--model new | old`, and the column values `in-solve` and `old-coupling`, until 2026-12-28.) Each suite has one
+  of `fully_coupled`, `sequentially_coupled`, `subsurface` and `tools` in `tests/AREAS.tsv`; `fully_coupled` runs
+  the first, third and fourth, `sequentially_coupled` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
   `default_lakes`, `default_runoff`, `default_transient` and `default_arid`, which pin `routing: continuous`
   with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
   below keep the old names.

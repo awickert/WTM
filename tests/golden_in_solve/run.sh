@@ -10,7 +10,7 @@
 #                                                        (re)generate them; review the diff!
 #   tests/golden_in_solve/run.sh --spread [wtm.x]        the measurement behind the tolerance (below)
 #
-# WHY THIS SUITE EXISTS. tests/golden pins the FillSpillMerge coupling (filed old-coupling) and none of its
+# WHY THIS SUITE EXISTS. tests/golden pins the FillSpillMerge coupling (filed sequentially_coupled) and none of its
 # eleven references was made under the fully coupled model, the default since 2026-12-21. Andy, 2026-12-24: the old suite
 # stays whole in its own category, and the new model gets its own suites, with references made once the extended
 # FSM's arithmetic had stopped changing. It had: the whole suite passed on master (71 of 71) on 2026-12-24.

@@ -42,11 +42,11 @@ a cell and not what is computed, so answers move by rounding; with adaptive step
 send the step controller down another path (`benchmark/minneopa/results.txt`, 47g). So the rule is by the
 suite's model (the model column of `tests/AREAS.tsv`):
 
-- **`in-solve`: the default, `work`.** These suites are about the model as it runs, and the model runs under
+- **`fully_coupled`: the default, `work`.** These suites are about the model as it runs, and the model runs under
   its default cut: `lake_in_solve`, `_budget`, `_evaporation` state it, and the suites built on their
   configs (`_settings`, `_sills`) take it from there; `_adaptive`, `_restart` and `_transient` write it into
   the configs they make.
-- **`old-coupling` and `subsurface`: `equal`, pinned.** Their references and bounds were made under the equal
+- **`sequentially_coupled` and `subsurface`: `equal`, pinned.** Their references and bounds were made under the equal
   cut, and they pin the old behavior; the cut is not their subject. Their configs keep `rank_cut: equal` with
   the marker pointing here.
 - **Where the cut IS the subject, the suite states its own cut, whatever its model.** `tests/lake_in_solve_ranks`
@@ -63,15 +63,15 @@ run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`),
 `tolerance`, by default 0.01 m of water. Each model has only its own form and refuses the other. On most fixtures the accuracy asked for is
 0.1 m, so the default share makes their tolerance 0.01 m; on four (the transient arms at `error_tol: 0.5`) 0.05 m. The rule is by the suite's model and subject:
 
-- **`in-solve` suites whose subject is not the tolerance: the default share.** `tests/golden_in_solve` (the default
+- **`fully_coupled` suites whose subject is not the tolerance: the default share.** `tests/golden_in_solve` (the default
   model, stated key by key; DEFAULTS checks it is what a user gets) and `tests/lake_in_solve_transient` (its arms
   are written from `tests/transient_fixed_inputs`' config, whose `tolerance: 0.01` it turns into the share).
-- **`in-solve` suites that ask for 1e-6 m keep it**, as the share that gives it (`tolerance_share: 1e-5` at
+- **`fully_coupled` suites that ask for 1e-6 m keep it**, as the share that gives it (`tolerance_share: 1e-5` at
   `error_tol: 0.1`; an arm that changes `error_tol` changes the share with it). `tests/lake_in_solve`, `_evaporation`, `_ranks`
   and `_budget` state a coupling tolerance far below either default so that the
   coupling's own stop does not enter what they measure; their header lines say "NOT the default". The suites built
   on their configs (`_restart`, `_settings`, `_sills`, `_adaptive`) take it from there.
-- **`old-coupling` and `subsurface` suites: untouched.** They state `tolerance` in meters, as they were measured.
+- **`sequentially_coupled` and `subsurface` suites: untouched.** They state `tolerance` in meters, as they were measured.
 
 ## NOT baseline -- these stay marked until a suite owns them
 

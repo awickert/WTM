@@ -146,8 +146,8 @@ tests/check.sh <area>
 
 The suites are also sorted by the model they test. To run those for the fully coupled model, or those for the sequentially coupled model, use:
 ```sh
-tests/check.sh --model new
-tests/check.sh --model old
+tests/check.sh --model fully_coupled
+tests/check.sh --model sequentially_coupled
 ```
 `tests/README.md` says which to run for which change.
 
