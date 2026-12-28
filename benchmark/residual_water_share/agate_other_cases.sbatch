@@ -28,10 +28,10 @@ echo "SHARECASE node $(hostname), commit $(git -C "$WTM_ROOT" rev-parse --short 
 set_keys() { # $1 config, $2 evaporation.method under the separate model: the share and the model, each checked to have arrived
   local model want
   if [ "$ROUTING" = in_solve ]; then
-    model=(integrated surface_water.coupling.tolerance_share=1)   # x error_tol (0.01 m) = 0.01 m, as below
-    want="^model: integrated"
+    model=(fully_coupled surface_water.coupling.tolerance_share=1)   # x error_tol (0.01 m) = 0.01 m, as below
+    want="^model: fully_coupled"
   else
-    model=(separate "surface_water.routing=$ROUTING" surface_water.remove_after_step=false surface_water.infiltration_during_flow=false
+    model=(sequentially_coupled "surface_water.routing=$ROUTING" surface_water.remove_after_step=false surface_water.infiltration_during_flow=false
            surface_water.collection.method=active_set surface_water.coupling.tolerance=0.01 "evaporation.method=$2"
            solver.method=anderson solver.time_integration=tr-bdf2)
     want="^  routing: $ROUTING"

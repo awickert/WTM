@@ -12,7 +12,7 @@ sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$
 # shipped_line: the same with the integrated model's depth ramp (evaporation.extinction.shape: line), like for like
 if [ "$METHOD" = shipped ] || [ "$METHOD" = shipped_line ]; then
   LINE=(); [ "$METHOD" = shipped_line ] && LINE=(evaporation.extinction.shape=line)
-  python3 ../../tests/to_model.py separate surface_water.routing=continuous evaporation.method=iterated \
+  python3 ../../tests/to_model.py sequentially_coupled surface_water.routing=continuous evaporation.method=iterated \
       surface_water.remove_after_step=false \
       surface_water.infiltration_during_flow=false surface_water.collection.method=active_set \
       surface_water.coupling.tolerance=0.01 solver.method=anderson solver.time_integration=tr-bdf2 \

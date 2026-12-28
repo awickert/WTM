@@ -8,9 +8,9 @@ sed -e "s|@INPUTS@|$T/inputs|g" -e "s|@WORK@|$W|g" -e "s|@STEM@|$stem|g" -e "s|@
     -e "s|^    tolerance_share: .*|    tolerance_share: $(python3 -c "print(f'{1e-6/$tol:g}')")   # 1e-6 m of water at every error_tol|" $T/config.yaml > $W/$stem.yaml
 [ "$mode" = adaptive ] && sed -i 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|' $W/$stem.yaml
 [ "$routing" = continuous ] && {
-  python3 $T/../to_model.py separate surface_water.routing=continuous surface_water.remove_after_step=false \
+  python3 $T/../to_model.py sequentially_coupled surface_water.routing=continuous surface_water.remove_after_step=false \
       surface_water.infiltration_during_flow=false surface_water.collection.method=active_set surface_water.coupling.tolerance=1e-6 \
       evaporation.method=iterated evaporation.extinction.shape=line \
-      solver.method=anderson solver.time_integration=tr-bdf2 dev.storage_form=volume < $W/$stem.yaml > $W/$stem.separate \
-    && mv $W/$stem.separate $W/$stem.yaml || exit 1; }
+      solver.method=anderson solver.time_integration=tr-bdf2 dev.storage_form=volume < $W/$stem.yaml > $W/$stem.sequentially_coupled \
+    && mv $W/$stem.sequentially_coupled $W/$stem.yaml || exit 1; }
 OMP_NUM_THREADS=1 ${WTM:-/home/awickert/models/WTM/build/wtm.x} $W/$stem.yaml > $W/$stem.err 2>&1 || echo "RUN FAILED $stem: $(grep -a ERROR $W/$stem.err | head -1 | cut -c1-160)"

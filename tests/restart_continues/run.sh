@@ -190,7 +190,7 @@ shp() {
   sed -e "s|@INPUTS@|$LS/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|16|" \
       -e "s|@RATIO@|0|" -e "s|@START@|$3|" -e "s|total: \"40yr\"|total: \"$2\"|" \
       -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" "$LS/config.yaml" \
-    | python3 ../to_model.py separate "${SEPARATE_FOR_LAKES[@]}" \
+    | python3 ../to_model.py sequentially_coupled "${SEPARATE_FOR_LAKES[@]}" \
         "surface_water.routing=${8:-continuous}   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm), or this arm's" \
         "surface_water.infiltration_during_flow=${9:-false}   # this arm's" \
         "surface_water.remove_after_step=$7   # this arm's" > "$WORK/$1.yaml" || exit 2

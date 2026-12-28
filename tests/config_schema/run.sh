@@ -134,8 +134,8 @@ fi
 for arm in absent wrong; do
     python3 -c "import sys,yaml; c=yaml.safe_load(open('$REF')); c.pop('model'); c.update({'model':'both'} if '$arm'=='wrong' else {}); yaml.safe_dump(c,open('$WORK/model.yaml','w'),default_flow_style=False)"
     OUT=$(msg "$WORK/model.yaml")
-    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be integrated | separate, got 'both'"
-    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "integrated" && echo "$OUT" | grep -q "separate"; then
+    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be fully_coupled | sequentially_coupled, got 'both'"
+    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "fully_coupled" && echo "$OUT" | grep -q "sequentially_coupled"; then
         echo "  PASS  MODEL      model: $arm aborts and names both choices"
     else
         echo "  FAIL  MODEL      model: $arm was not refused by name, so a file can run a model its owner did not choose"
@@ -389,7 +389,7 @@ schema = {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
           for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
 leaves = {(p + "." if p else "") + k for p, ks in schema.items() for k in ks} - set(schema)
 own, bad = ownership(), 0
-for model in ("integrated", "separate"):
+for model in ("fully_coupled", "sequentially_coupled"):
     text = open(f"{root}/config_{model}.yaml").read()
     stated = set()
     def walk(n, p=""):
@@ -494,8 +494,8 @@ while IFS='|' read -r f key model other; do
         echo "  FAIL  SHARE      $key was not refused by its model, with $other named"; fail=1
     fi
 done <<'EOF'
-share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.tolerance_share
-share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
+share_int|surface_water.coupling.tolerance|sequentially_coupled|surface_water.coupling.tolerance_share
+share_sep|surface_water.coupling.tolerance_share|fully_coupled|surface_water.coupling.tolerance
 EOF
 
 # ---- LAYOUT: an owner map is for regions, and what is about the raster is refused beside them --------------------

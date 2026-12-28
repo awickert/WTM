@@ -79,24 +79,24 @@ make_work sepoutlet
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 YR=31536000
 
-run_arm() { # $1 stem, $2 model (separate|integrated), $3 region, $4 type, $5 end time, $6 total, $7 dt (s), $8 report (steps)
+run_arm() { # $1 stem, $2 model (sequentially_coupled|fully_coupled), $3 region, $4 type, $5 end time, $6 total, $7 dt (s), $8 report (steps)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@REGION@|$3|" \
       -e "s|@TYPE@|$4|" -e "s|@END@|$5|" -e "s|@TOTAL@|$6|" -e "s|@DT@|$7|" -e "s|@REPORT@|$8|" config.yaml > "$WORK/$1.yaml"
   grep -q '@' "$WORK/$1.yaml" && { echo "SETUP FAILED: $1: unsubstituted token in config"; exit 2; }
-  if [ "$2" = separate ]; then
-    mv "$WORK/$1.yaml" "$WORK/$1.integrated"
-    python3 ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
-      < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
+  if [ "$2" = sequentially_coupled ]; then
+    mv "$WORK/$1.yaml" "$WORK/$1.fully_coupled"
+    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
+      < "$WORK/$1.fully_coupled" > "$WORK/$1.yaml" || exit 2
   fi
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 }
 echo "=== an outlet under model: separate ==="
-run_arm sep_slope separate   soslope equilibrium t0 100yr $((YR / 4)) 40
-run_arm int_slope integrated soslope equilibrium t0 100yr $((YR / 4)) 40
-run_arm sep_pond  separate   sopond  equilibrium t0 100yr $((YR / 4)) 40
-run_arm int_pond  integrated sopond  equilibrium t0 100yr $((YR / 4)) 40
-run_arm sep_fill  separate   sopond  equilibrium t0 0.3yr $((YR / 200)) 1
-run_arm sep_rise  separate   sopond  transient   t1 100yr $((YR / 4)) 40
+run_arm sep_slope sequentially_coupled soslope equilibrium t0 100yr $((YR / 4)) 40
+run_arm int_slope fully_coupled        soslope equilibrium t0 100yr $((YR / 4)) 40
+run_arm sep_pond  sequentially_coupled sopond  equilibrium t0 100yr $((YR / 4)) 40
+run_arm int_pond  fully_coupled        sopond  equilibrium t0 100yr $((YR / 4)) 40
+run_arm sep_fill  sequentially_coupled sopond  equilibrium t0 0.3yr $((YR / 200)) 1
+run_arm sep_rise  sequentially_coupled sopond  transient   t1 100yr $((YR / 4)) 40
 
 export LEVEL_TOL=1e-6 CLOSES_TOL=1e-8 SAME_TOL=1e-6 BOOK_TOL=1e-6
 WORK="$WORK" "$PY" - <<'PY'

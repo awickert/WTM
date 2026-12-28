@@ -100,7 +100,7 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^  rank_cut: equal.*|  rank_cut: work   # the default, as in every suite of the lakes in the solve (tests/CONFIG_BASELINE.md)|" \
       -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" \
       -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" \
-    | python3 ../to_model.py integrated \
+    | python3 ../to_model.py fully_coupled \
         "surface_water.coupling.tolerance_share=0.1   # the default (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for" \
         "dev.lake_owners=cells   # the default" "dev.lake_clocks_from=58   # the default" "dev.scaled_residual=true   # the default" > "$WORK/$1.yaml" || exit 2
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller

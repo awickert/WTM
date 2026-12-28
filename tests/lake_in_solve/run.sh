@@ -113,9 +113,9 @@ run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "$(ratio_of_sed "${6:-0}" "$( [ "${5:-lake}" = shipped ] && echo surplus || echo precipitation )")" \
       -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the separate model: surplus)
   if [ "${5:-lake}" = shipped ]; then
-    mv "$WORK/$1.yaml" "$WORK/$1.integrated"
-    python3 ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
-      < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
+    mv "$WORK/$1.yaml" "$WORK/$1.fully_coupled"
+    python3 ../to_model.py sequentially_coupled "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
+      < "$WORK/$1.fully_coupled" > "$WORK/$1.yaml" || exit 2
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
