@@ -100,7 +100,7 @@ with `surface_water.routing: off`, which has no lakes and no directions of flow:
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`
 / `transmissivity` / `evaporation` / `surface_water` / `solver` / `parallel` / `dev` – see the
-annotated `config_integrated.yaml` and `config_separate.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
+annotated `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
 `grid` block is deprecated). Solver and numerics choices are now config keys. Seventeen
 settings that were previously reachable only through a `-wtm_*` flag are now config-owned and the
 flags are **removed**; the flags that remain still override the config when passed. The

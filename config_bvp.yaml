@@ -8,7 +8,7 @@
 #     0 = div(T grad h) + (1 - runoff ratio) x precipitation - evaporation(depth)
 # on every land cell that is not a lake, the table capped at the ground with what it sheds seeping out, each lake cell
 # held at its level, and the boundaries of any other run (the sea at 0, an outlet at its own ground, a catchment
-# boundary closed). The physics is the integrated model's own (config_integrated.yaml): the same transmissivity, the
+# boundary closed). The physics is the integrated model's own (config_fully_coupled.yaml): the same transmissivity, the
 # same faces, and its evaporation where the stored water stands still.
 #
 # WHAT IT WRITES, beside each other (outfile_prefix):
@@ -71,7 +71,7 @@ output:
 
 boundaries:
   land: neumann_toposlope      # neumann_toposlope | dirichlet_sea_level | catchment_boundary, as in
-                               # config_integrated.yaml. An outlet in the mask (2) is a fixed head at its own ground.
+                               # config_fully_coupled.yaml. An outlet in the mask (2) is a fixed head at its own ground.
 
 transmissivity:
   fdepth:                      # REQUIRED: e-folding-depth parameters (Fan/Ying)
@@ -89,11 +89,11 @@ surface_water:
   # runoff_ratio: 0.0          # a number in [0,1], "raster", or omit (off): the share of precipitation that runs off
                                # before it reaches the ground
   # runoff_ratio_of: precipitation   # required with a ratio: precipitation (r P) or surplus (v2.0.1's r max(0, P - L)),
-                               # as in config_integrated.yaml
+                               # as in config_fully_coupled.yaml
   # routing: off               # no lakes in the model; then only bvp.lakes: ground is taken
 
 solver:
-  smoothing:                   # the only solver keys a BVP run reads (config_integrated.yaml has what they do)
+  smoothing:                   # the only solver keys a BVP run reads (config_fully_coupled.yaml has what they do)
     ksat_surface: 0
     ksat_soilbottom: 0
     storativity_surface: 0.01

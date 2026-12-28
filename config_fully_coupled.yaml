@@ -9,7 +9,7 @@
 # THE INTEGRATED MODEL: the lakes and the groundwater are ONE SOLVE. Every lake of the depression hierarchy is
 # followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows. It holds
 # its answer at long steps where the separate model does not (Corsica: about 1 cm at 10-yr steps), and costs about
-# 1.5 times as much per step. The other model has its own reference file, config_separate.yaml.
+# 1.5 times as much per step. The other model has its own reference file, config_sequentially_coupled.yaml.
 #
 # IT RUNS ONE WAY, so these are not settings here, and a file that states them is refused: the Anderson solver,
 # TR-BDF2 time integration, storage in its volume form, active-set collection of the water that reaches the
@@ -232,7 +232,7 @@ evaporation:
   #     With it each cell's path through a stage is solved exactly, its corners at the surface and at extinction_depth
   #     met as switches in time, and the solver sees only where the path ends, so it needs no smooth slope.
   # (3) The separate model's legacy evaporation.method: implicit_sink evaluates the rate and its slope at every trial table
-  #     inside the solver, where a corner would be a kink; it keeps the smooth quintic curve (config_separate.yaml).
+  #     inside the solver, where a corner would be a kink; it keeps the smooth quintic curve (config_sequentially_coupled.yaml).
   # The separate model's evaporation.method, .extinction and .surface_transition are not this model's, and are refused.
   extinction_depth: 8          # depth below which the deficit (L - (1 - r) P) can no longer draw on the water table [m]:
                                # the ramp reaches zero here.
@@ -274,7 +274,7 @@ surface_water:
                                # runs the same. `1`: every step is one full solve. That is all the key does here.
                                # There is no 0: it is refused.
                                # (Under model: separate a pass re-solves the step against its own FillSpillMerge
-                               # output, and the passes are the iteration: see config_separate.yaml.)
+                               # output, and the passes are the iteration: see config_sequentially_coupled.yaml.)
     tolerance_share: 0.1       # The coupling tolerance (the default share): the passes of a step stop when the
                                # recharge grid changes, from one pass to the next, by less than this share of
                                # the accuracy the run asks for (solver.time_step.error_tol, or the equilibrium

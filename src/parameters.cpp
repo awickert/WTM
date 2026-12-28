@@ -37,8 +37,8 @@ namespace {
 // apply_config_config_petsc_options (the YAML->PetscOptions bridge in WTM.cpp, which owns solver / dev /
 // parallel / boundaries / evaporation / run.equilibrium_stop / surface_water.collection.sink /
 // output.verbosity). Both are covered here, so a key that only the bridge reads still validates.
-// tests/config_schema asserts that this table and the two reference files (config_integrated.yaml,
-// config_separate.yaml) agree in both directions, which is what catches a key added to one and not the other.
+// tests/config_schema asserts that this table and the two reference files (config_fully_coupled.yaml,
+// config_sequentially_coupled.yaml) agree in both directions, which is what catches a key added to one and not the other.
 // Which keys belong to ONE of the two models is the table below it, model_keys().
 const std::map<std::string, std::set<std::string>>& config_schema() {
   static const std::map<std::string, std::set<std::string>> schema = {
@@ -364,7 +364,7 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
   if (!refused.empty()) {
     std::string msg = "config: run.type: bvp does not read these, so they are refused rather than ignored:\n";
     for (const auto& r : refused) msg += "  " + r + "\n";
-    msg += "See the bvp section of config_integrated.yaml and benchmark/BVP_DESIGN.md.";
+    msg += "See the bvp section of config_fully_coupled.yaml and benchmark/BVP_DESIGN.md.";
     throw std::runtime_error(msg);
   }
   p.bvp_run = true;
@@ -517,8 +517,8 @@ Parameters::Parameters(const std::string& config_file) {
   if (!root.IsMap()) {
     throw std::runtime_error("config file '" + config_file + "' is not a YAML mapping. The config format is "
                              "nested YAML: a `model:` line and sections (run / time / io / output / "
-                             "transmissivity / surface_water / solver / ...) -- see config_integrated.yaml and "
-                             "config_separate.yaml. (A legacy 'key value' .cfg "
+                             "transmissivity / surface_water / solver / ...) -- see config_fully_coupled.yaml and "
+                             "config_sequentially_coupled.yaml. (A legacy 'key value' .cfg "
                              "will trip this.)");
   }
   // WHICH MODEL, required in every file (Andy, 2026-12-24: "to keep it specific"). It decides which keys the
@@ -531,7 +531,7 @@ Parameters::Parameters(const std::string& config_file) {
         "A file written before this line existed (2026-12-24) translates so:\n"
         "    surface_water.routing: in_solve, or no routing stated  ->  model: integrated, and remove routing\n"
         "    surface_water.routing: continuous | impulse | off      ->  model: separate, and keep routing\n"
-        "Each model takes its own settings: config_integrated.yaml and config_separate.yaml list them.");
+        "Each model takes its own settings: config_fully_coupled.yaml and config_sequentially_coupled.yaml list them.");
   // The two values were RENAMED by how each model solves (Andy, 2026-12-27). Refused by name: "unknown value"
   // would not say which new value is the same run.
   {
@@ -619,7 +619,7 @@ Parameters::Parameters(const std::string& config_file) {
           "surface_transition section. A file that stated tapers.surface_transition: false had to state\n"
           "surface_water.remove_after_step with it (#130), because that taper-off once deleted standing water: keep that\n"
           "line as it is. No method deletes standing water; only remove_after_step: true does.\n"
-          "Under model: integrated remove all of these keys: they are the separate model's. config_separate.yaml shows\n"
+          "Under model: integrated remove all of these keys: they are the separate model's. config_sequentially_coupled.yaml shows\n"
           "the new keys.");
   }
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of

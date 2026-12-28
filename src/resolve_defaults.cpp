@@ -26,7 +26,7 @@ void resolve_defaults(Parameters& params) {
   // active-set pin is absent from the operator and RHS: selecting it there would leave the constraint
   // UNENFORCED (measured: water piles over 1440 of ~1444 land cells with FSM off), so a default must
   // not choose it. That is a solver-dependent DEFAULT, not a downgrade -- an omitted key always means
-  // "the default", and which default applies follows from the solver. The table is in config_separate.yaml.
+  // "the default", and which default applies follows from the solver. The table is in config_sequentially_coupled.yaml.
   // An EXPLICIT method is always honoured; this only ever decides what an unspecified config does.
   if (params.runoff_collector.empty()) params.runoff_collector = "active_set";
   if (params.runoff_collector == "active_set" && !params.runoff_collector_set && use_picard) {

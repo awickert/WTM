@@ -79,7 +79,7 @@ constexpr double seconds_in_a_year = 31536000.;
 // It used to be `cycles_done * report_seconds`, which asserts that every report spans exactly the
 // nominal report duration. That holds under `fixed` by construction, and under `adaptive`, which is
 // CLAMPED to the report span -- there the controller varies the sub-step, not the report. It does NOT
-// hold under `mode: ramp`, the Newton path's pseudo-transient continuation, which config_separate.yaml
+// hold under `mode: ramp`, the Newton path's pseudo-transient continuation, which config_sequentially_coupled.yaml
 // documents as UNCLAMPED: it grows the step on solve-ease and nothing holds it to a report boundary.
 //
 // MEASURED (examples/island_equilibrium, newton/ramp, spectral, run to equilibrium): the derived
@@ -4924,8 +4924,8 @@ static void check_unconsumed_wtm_options() {
                     + (stale.size() == 1 ? " -wtm_ flag that nothing read:\n" : " -wtm_ flags that nothing read:\n");
   for (const auto& s : stale) msg += s + "\n";
   msg += "\nTHE -wtm_ NAMESPACE IS RETIRED. Every setting is a config key; nothing in the model reads a\n"
-         "-wtm_ option any more, so ANY -wtm_ on the command line lands here. See config_integrated.yaml and\n"
-         "config_separate.yaml for the key that replaces it, and benchmark/CONFIG_FLAG_COVERAGE.md for the mapping. This aborts\n"
+         "-wtm_ option any more, so ANY -wtm_ on the command line lands here. See config_fully_coupled.yaml and\n"
+         "config_sequentially_coupled.yaml for the key that replaces it, and benchmark/CONFIG_FLAG_COVERAGE.md for the mapping. This aborts\n"
          "rather than warns so that a swept parameter can never be silently doing nothing.\n"
          "(PETSc's own options -- -snes_*, -ksp_*, -pc_* -- are unaffected and still work.)";
   throw std::runtime_error(msg);

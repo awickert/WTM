@@ -26,7 +26,7 @@ import numpy as np
 import rasterio
 from rasterio.windows import from_bounds
 
-A, B, FMIN = 200.0, 150.0, 2.0          # WTM's configured constants (config_integrated.yaml; the Minneopa runs)
+A, B, FMIN = 200.0, 150.0, 2.0          # WTM's configured constants (config_fully_coupled.yaml; the Minneopa runs)
 DEPTHS = (1.5, 5.0, 10.0, 20.0, 50.0)   # water-table depths [m] at which T/K is reported
 R_EARTH = 6371000.0                     # the sphere of make_inputs.py
 LOGBINS = np.linspace(-7.0, 1.0, 8001)  # log10(slope) histogram for streamed statistics (0.001 decade bins)

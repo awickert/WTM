@@ -236,7 +236,7 @@ transient ones, so that T, the faces and the boundary rules have one definition)
 `src/evaporation_path.hpp` (the path's stationary rate as a function, and its identity test in
 `src/test_evaporation_path.cpp`), `src/WTM.cpp` (the dispatch in `run()`, the run-type check in `initialise()`,
 the lake levels on rank 0, the output), `src/parameters.{hpp,cpp}` (the keys, the refusals, the defaults),
-`config_integrated.yaml` (the section, commented, with every option and default), `CHANGELOG.md`, and two new
+`config_fully_coupled.yaml` (the section, commented, with every option and default), `CHANGELOG.md`, and two new
 suites: `tests/bvp_analytic` (a 1-D strip with uniform recharge between two coasts, the parabola; and with a
 plateau that the parabola would rise above, the seepage face) and `tests/bvp_start` (a lake fixture: an
 equilibrium run from the BVP answer with `lakes: spill` against one from saturated, in residual evaluations).

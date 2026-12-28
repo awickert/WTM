@@ -85,7 +85,7 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
 - `neighbor_crossing`: a step in which a cell goes from above or between its neighbors to below all of them is
   refused under adaptive steps and retried at a quarter of its length, the final table holds no such cell, and a
   fixed step that makes them reports as many as its raster holds; the same on 1 and 4 ranks (Corsica, one 4-yr step).
-- `config_defaults`: `config_integrated.yaml` and `config_separate.yaml` as shipped each resolve, key by key, to
+- `config_defaults`: `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml` as shipped each resolve, key by key, to
   what a config of that model stating only the required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
   resolves to (2026-12-24).
 - `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
@@ -216,7 +216,7 @@ and likewise `tests/golden/run.sh --generate`. Each reference records its commit
 reason and command; review the diff, and commit the references on their own.
 
 `golden_in_solve` pins the model as a user gets it, so it is regenerated also when a default changes on
-purpose: its DEFAULTS check fails first and names the keys, `config_integrated.yaml` follows the new default, and
+purpose: its DEFAULTS check fails first and names the keys, `config_fully_coupled.yaml` follows the new default, and
 the references are made again with that as the reason.
 
 ### Remakes, recorded

@@ -1747,7 +1747,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // crash a supported path, so the PICARD DEFAULT is `explicit` -- the post-solve clamp, which is
   // robust on every solver. This is a solver-dependent DEFAULT, not a downgrade: an omitted key means
   // "the default", and which default applies follows from the solver, exactly as it does for
-  // solver.time_integration and solver.time_step.mode. The full set is tabulated in config_separate.yaml.
+  // solver.time_integration and solver.time_step.mode. The full set is tabulated in config_sequentially_coupled.yaml.
   // An EXPLICIT surface_water.collection.method is always honoured, so this only ever decides what an
   // unspecified config does.
   if (rc == "active_set" && !params.runoff_collector_set && user_context.use_picard) {
@@ -1758,7 +1758,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // NOT a downgrade: this IS the Picard default. Defaults are solver-dependent by design -- an
       // omitted key always means "the default", and which default applies follows from the solver,
       // because the solvers do not support the same machinery. See the default-set table in
-      // config_separate.yaml. Saying "downgrade" made an ordinary default read like a silent substitution.
+      // config_sequentially_coupled.yaml. Saying "downgrade" made an ordinary default read like a silent substitution.
       PetscPrintf(PETSC_COMM_WORLD,
                   "NOTE: surface_water.collection.method defaults to `explicit` on the Picard solver "
                   "(the post-solve clamp), because the active_set pin is absent from the Picard "

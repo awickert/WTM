@@ -13,7 +13,7 @@
 # results at every setting because the flag it varied was parsed on a different code path.
 #
 # WHAT IT ASSERTS
-#   REFERENCE  config_integrated.yaml and config_separate.yaml pass the schema -- the check must not reject
+#   REFERENCE  config_fully_coupled.yaml and config_sequentially_coupled.yaml pass the schema -- the check must not reject
 #              valid configs. This is the arm that fails if a key is added to a reader and not to the dictionary.
 #   MODEL      a file must say which model it runs: no `model:` line, or a value that is neither model,
 #              aborts and names the two choices.
@@ -40,7 +40,7 @@ cd "$(dirname "$0")"
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
 ROOT=$(readlink -f ../..)
-REF_INT="$ROOT/config_integrated.yaml"; REF_SEP="$ROOT/config_separate.yaml"
+REF_INT="$ROOT/config_fully_coupled.yaml"; REF_SEP="$ROOT/config_sequentially_coupled.yaml"
 for ref in "$REF_INT" "$REF_SEP"; do
     [ -f "$ref" ] || { echo "ERROR: reference config not found at $ref"; exit 1; }
 done
@@ -539,7 +539,7 @@ EOF
 # ---- EVAPORATION: the separate model's three keys, each method's refusals, and the old keys -------------------
 # (2026-12-27.) evaporation.method (iterated | implicit_sink | netted), .extinction (shape, acts_on) and
 # .surface_transition replaced et_iterated, depth_ramp, taper, tapers.* and et_sigmoid.*. Each arm below is
-# config_separate.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
+# config_sequentially_coupled.yaml with its evaporation section REPLACED by the arm's (and, for two arms, one surface_water
 # key), and the arm passes on the refusal it names, or, with no refusal named, when the file is read through
 # with no `config: ` message at all. The accepted arms are what keeps the refusals SPECIFIC: a check that refused
 # every method but iterated would pass every refused arm. implicit_sink with no shape is read through: the shape

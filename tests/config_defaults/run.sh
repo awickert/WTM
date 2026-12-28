@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# CONFIG DEFAULTS: are config_integrated.yaml and config_separate.yaml, the annotated configurations every user
+# CONFIG DEFAULTS: are config_fully_coupled.yaml and config_sequentially_coupled.yaml, the annotated configurations every user
 # copies, still what the model does when a key is left out? And is the separate model's table of
 # solver-dependent defaults still what the model resolves?
 #
@@ -17,7 +17,7 @@
 #             resolves key by key to what a config stating only those keys resolves to; the one difference
 #             allowed is ALLOWED's. (1) the settings each run used; (2) the full_config.yaml each run writes
 #             from them, at the decision sites (src/resolve_defaults.cpp records the resolved ones); (3) yes.
-#   TABLE   : every cell of config_separate.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
+#   TABLE   : every cell of config_sequentially_coupled.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
 #             the required keys and that column's solver.method resolves to. (1), (2) and (3) as SHIPPED. The
 #             routing is a required key: `continuous`, and `impulse` for picard, whose default collector
 #             cannot take `continuous`.
@@ -54,8 +54,8 @@ echo "=== the reference files' values and defaults table against what the model 
 
 # Every run goes in $WORK/runs, not $WORK: their configs leave keys out on purpose, which is the subject, so
 # the suite-wide check that a config states everything its run resolved to (tests/lib.sh) must not read them.
-CONFIG_INTEGRATED="$(readlink -f "${CONFIG_INTEGRATED:-../../config_integrated.yaml}")"
-CONFIG_SEPARATE="$(readlink -f "${CONFIG_SEPARATE:-../../config_separate.yaml}")"
+CONFIG_INTEGRATED="$(readlink -f "${CONFIG_INTEGRATED:-../../config_fully_coupled.yaml}")"
+CONFIG_SEPARATE="$(readlink -f "${CONFIG_SEPARATE:-../../config_sequentially_coupled.yaml}")"
 echo "integrated: $CONFIG_INTEGRATED"; echo "separate:   $CONFIG_SEPARATE"
 WORK="$WORK" FIX="$FIX" WTM="$WTM" CONFIG_INTEGRATED="$CONFIG_INTEGRATED" CONFIG_SEPARATE="$CONFIG_SEPARATE" python3 - <<'PY'
 import os, re, subprocess, sys

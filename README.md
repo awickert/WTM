@@ -40,7 +40,7 @@ The first line of every configuration file chooses between two models:
 * `model: integrated` follows the lakes of that same hierarchy inside the groundwater solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
 * `model: separate` runs Fill-Spill-Merge between groundwater solves, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
 
-Each model has its own reference file, [`config_integrated.yaml`](config_integrated.yaml) and [`config_separate.yaml`](config_separate.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
+Each model has its own reference file, [`config_fully_coupled.yaml`](config_fully_coupled.yaml) and [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
 
 ## Required data inputs
 
@@ -111,7 +111,7 @@ For building on HPC clusters (e.g. MSI) with module- or conda-based toolchains, 
 
 ## Running the code
 
-Ensure that all of the data files are located together in a folder. Then copy [`config_integrated.yaml`](config_integrated.yaml), or [`config_separate.yaml`](config_separate.yaml) for Fill-Spill-Merge between solves, and edit your copy. Each lists every setting of its model, with its options and its default.
+Ensure that all of the data files are located together in a folder. Then copy [`config_fully_coupled.yaml`](config_fully_coupled.yaml), or [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml) for Fill-Spill-Merge between solves, and edit your copy. Each lists every setting of its model, with its options and its default.
 
 Two run types are possible: equilibrium and transient. An equilibrium run assumes that the topography and climate are not changing, and runs until the water table settles. A transient run starts from a water table that you supply and runs for a set length of time, during which topography and climate may change.
 
@@ -156,7 +156,7 @@ tests/check.sh --model old
 | | |
 |---|---|
 | `src/` | the model |
-| `config_integrated.yaml`, `config_separate.yaml` | every setting of each model |
+| `config_fully_coupled.yaml`, `config_sequentially_coupled.yaml` | every setting of each model |
 | `tests/` | the test suites |
 | `benchmark/` | measurements and the records behind them; `benchmark/minneopa/` is the most recent |
 | `examples/` | a run on an island, with figures (written for an earlier solver) |

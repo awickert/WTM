@@ -3,7 +3,7 @@
 // THE ET ACCESSIBILITY RAMP A(wtd), in ONE place.
 //
 // A(wtd) is 1 at and above the land surface, falls as a C2 quintic smootherstep, and reaches exactly 0
-// at the extinction depth wtd = -d_ext. It expresses the physical statement in config_separate.yaml's own words:
+// at the extinction depth wtd = -d_ext. It expresses the physical statement in config_sequentially_coupled.yaml's own words:
 // "roots and capillarity cannot reach the table there, so an arid cell stops drawing down instead of
 // running away."
 //
