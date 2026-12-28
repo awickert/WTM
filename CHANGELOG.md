@@ -7,18 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one solve**
-(`model: integrated`), and **configuration is now
+Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one simultaneous solve**
+(`model: fully_coupled`), and **configuration is now
 nested YAML, with one set of settings for each of the two models**. Entries below that were written before
-2026-12-24 say `routing: in_solve` for what is now `model: integrated`, and `config.yaml` for what is now
-`config_integrated.yaml` and `config_separate.yaml`. (This paragraph said until 2026-12-21 that the surface-transition tapers were the
-default evaporation model. They have been off by default since 2026-12-10; see "Changed".)
+2026-12-27 say `model: integrated` and `model: separate` (the integrated and the separate model) for what are now
+`model: fully_coupled` and `model: sequentially_coupled`, and `config_integrated.yaml` and `config_separate.yaml` for
+what are now `config_fully_coupled.yaml` and `config_sequentially_coupled.yaml`; entries written before 2026-12-24 say
+`routing: in_solve` for what is now `model: fully_coupled`, and `config.yaml` for the two reference files. (This
+paragraph said until 2026-12-21 that the surface-transition tapers were the default evaporation model. They have been off by default since 2026-12-10; see "Changed".)
 
 **The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
 followed inside the groundwater solve, through each stage of a step, event by event, and each
 cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
 moved surface water between solves, is not used by this model; its coupling remains
-as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
+as `model: sequentially_coupled`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
 built for Anderson with TR-BDF2 and the active set, and offers no other solver. With
@@ -26,13 +28,13 @@ built for Anderson with TR-BDF2 and the active set, and offers no other solver. 
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
 not yet run.)
 
-**The serial FillSpillMerge is out of the integrated coupling** (2026-12-25; `dev.fill_spill_merge: false`, now the
+**The serial FillSpillMerge is out of the fully coupled model's coupling** (2026-12-25; `dev.fill_spill_merge: false`, now the
 default). The paragraph above said FillSpillMerge is not used by this model; until 2026-12-25 that was not true of the
 code: the coupling still ran it twice a pass on rank 0 (the step's water, then the leveling of the table of record),
 handed no water, re-leveling lakes the solve had already leveled. On Minneopa at 30 m it cost about 20 s a run at every
 rank count and made 463 coupling passes against 123. Without it the same equilibrium is reached to 1.3e-04 m, in about
 40 % less wall time at 16 ranks (`benchmark/minneopa/results.txt`, sections 84, 86 and 88). How it outlived the plan is
-in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the integrated model altogether, with
+in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the fully coupled model altogether, with
 `dev.fill_spill_merge`, and a supplied starting table is taken up by the extended FSM itself (see "Removed").
 
 **A step rejection for cells that cross their neighbors is now a setting, off** (`solver.time_step.crossing_rule`,
@@ -50,9 +52,9 @@ rectangular cells in a list, so that ocean and land outside the study area need 
 exit, to the coast or over a catchment boundary, and the result says which. (Added 2026-12-25; compiled, and not
 yet run.)
 
-**The integrated model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
+**The fully coupled model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
 full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Between solves its surface water is moved by
-`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the separate model's alone.
+`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the sequentially coupled model's alone.
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
@@ -67,7 +69,7 @@ first, and that depended on the size of the box the ground was cut with. Cells o
 order (`flood_order.hpp`): exits, then cells the flood has reached, those reached from the higher ground first (as the
 old queue did, and as Andy confirmed), then ocean cells, then pits it has not reached, by cell number among what is
 still equal; so no depression is without depth, and land at sea level beside the sea drains to it (confirmed too).
-`model: separate` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
+`model: sequentially_coupled` builds its hierarchy as the network of its raster (`wtm::hierarchy_of_raster`), so the two models
 share one flood and one rule. Depression labels are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as
 UInt32). What changed in answers, all at exact ties:
 - The Minneopa Creek DEM watershed found by `watershed_of_outlet.x` on the twelve boxes of the patch-flip census is the
@@ -90,10 +92,10 @@ UInt32). What changed in answers, all at exact ties:
   regenerated with their fixed-step truths, which moved with them (by up to 6.8 and 6.9 m); the largest distance from
   truth went from 0.919 to 0.821 m and from 1.030e-03 to 6.583e-04 m, and Andy accepted the new truths.
 
-**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
-model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
+**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (fully
+coupled model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
 amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
-that flows to the ocean. The separate model still books all of it as loss to the ocean, and so does the integrated one
+that flows to the ocean. The sequentially coupled model still books all of it as loss to the ocean, and so does the fully coupled one
 with `surface_water.routing: off`, which has no lakes and no directions of flow: column 31 is 0 there. (Added
 2026-12-25; compiled, and not yet run.)
 
@@ -255,6 +257,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **The two models are named by how they solve** (2026-12-27; Andy's decision). The values of the `model:` line and
+  the reference files are renamed:
+  ```
+  model: integrated       -> model: fully_coupled
+  model: separate         -> model: sequentially_coupled
+  config_integrated.yaml  -> config_fully_coupled.yaml
+  config_separate.yaml    -> config_sequentially_coupled.yaml
+  ```
+  Andy: "fully coupled" is the field's term for one simultaneous solve of the lakes and the groundwater, and
+  "iteratively coupled" would be wrong for the other model, which with `routing: impulse` or `off`, or with
+  `surface_water.coupling.iterations: 1`, hands off without iterating; "sequentially coupled" (the groundwater, then the
+  surface water by FillSpillMerge, in turn) covers every mode. A file that states `model: integrated` or
+  `model: separate` stops the run, naming the new value (`tests/lake_in_solve_settings`, OLD NAMES); nothing else in a
+  file changes, and the runs are the same. `tests/to_model.py` takes the new values, and the array of settings in
+  `tests/lib.sh` is `SEQUENTIALLY_COUPLED_FOR_LAKES` (was `SEPARATE_FOR_LAKES`). Not yet compiled or run.
 
 - **The separate model's evaporation is three keys, one per question** (2026-12-27, branch et-config-tidy; task
   approved by Andy; `implicit_sink` named by Andy, as `in_solve` already names the integrated model's evaporation along
