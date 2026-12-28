@@ -54,13 +54,23 @@ and full arms stay apart from it (3.438e-01 m of water). Against the base build 
 runs of `check.sh --model fully_coupled required`, `--model sequentially_coupled required` and
 `tests/bvp_equals_equilibrium` is bit-identical; `lake_in_solve` moves (its stiff transient arms k3, two 20-yr steps
 onto their grounds, by up to 5.029e-01 m at 72 cells, all its assertions passing) and the settled lake cases of
-`bvp_equals_equilibrium` by at most 3.229e-09 m.
+`bvp_equals_equilibrium` by at most 3.229e-09 m. Checked before the merge (2026-12-28,
+`benchmark/flat_at_level_checks`): the move in `lake_in_solve` is how a lake that has less than its ground's losing
+cells lack shares it out, pro rata to each cell's lack before (0.054 to 0.245 m/yr on four cells of one ground in one
+stage) and one sheet now (0.15855 m/yr on each). With the 40 yr taken in 2 to 320 steps each build converges on its
+own table, 3.600e-01 m apart, and both settle on the same one (3.876e-11 m apart at 2000 yr; Agate jobs 11504712,
+11504717). On Minneopa Creek at 30 m from saturation the settled table moves by at most 4.690e-05 m, no cell by 1 mm,
+in the same 26 steps and 3757 residual evaluations against 3742 (job 11505861). The BVP given that lake's level AND
+its give agrees with the time run to 1.075e-08 m of water (`bowl_spilling_flat_sill_atground_sheet`, a proposed arm
+of `tests/bvp_equals_equilibrium`; spill and full stay expected failures until Andy decides).
 
 **A sill cell can no longer flip the solve** (2026-12-25). A losing cell on the ground at a lake's level now has what
 it lacks made up whether it sits at its surface or just below it, so its water no longer jumps when the lake's rate
 crosses what its cells lack. That jump had stopped a solve at the 10000-iteration cap on two Minneopa cuts (14208
 evaluations against 3974). (Replaced 2026-12-28 by the sheet over the whole ground, above, which keeps the gift the
-same at a cell's surface and just below it where the sheet does not cover the cell; not yet measured on Minneopa.)
+same at a cell's surface and just below it where the sheet does not cover the cell. Measured on that cut, with its
+owner map and step path, 2026-12-28: no solve stops, 4638 evaluations against 4643 with the rule of 2026-12-25, the
+settled tables 7.165e-07 m apart at most; Agate job 11505863.)
 
 **A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
 ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
