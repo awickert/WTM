@@ -1,15 +1,16 @@
-####################################################################
-## CONFIGURATION OF THE WATER TABLE MODEL (WTM), INTEGRATED MODEL ##
-####################################################################
+#######################################################################
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM), FULLY COUPLED MODEL ##
+#######################################################################
 #
 # Nested YAML: sections group related settings. Booleans are true/false. Times take an explicit unit
 # ("500yr" / "1000s"); a bare number is read as years (with a warning). Every key is checked: one that this
 # model does not take ends the run with a message naming it.
 #
-# THE INTEGRATED MODEL: the lakes and the groundwater are ONE SOLVE. Every lake of the depression hierarchy is
-# followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows. It holds
-# its answer at long steps where the separate model does not (Corsica: about 1 cm at 10-yr steps), and costs about
-# 1.5 times as much per step. The other model has its own reference file, config_sequentially_coupled.yaml.
+# THE FULLY COUPLED MODEL: the lakes and the groundwater are ONE SIMULTANEOUS SOLVE. Every lake of the depression
+# hierarchy is followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows.
+# It holds its answer at long steps where the sequentially coupled model does not (Corsica: about 1 cm at 10-yr
+# steps), and costs about 1.5 times as much per step. The other model has its own reference file,
+# config_sequentially_coupled.yaml.
 #
 # IT RUNS ONE WAY, so these are not settings here, and a file that states them is refused: the Anderson solver,
 # TR-BDF2 time integration, storage in its volume form, active-set collection of the water that reaches the
@@ -126,8 +127,8 @@ output:
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
                                # IN THIS MODEL IT PRINTS NOTHING: no FillSpillMerge runs (since 2026-12-26;
-                               # the lakes are the extended FSM's, in the solve). The lines are the separate
-                               # model's. Here output.trace.timing's EFSMTIME and LAKEREACH say what the
+                               # the lakes are the extended FSM's, in the solve). The lines are the
+                               # sequentially coupled model's. Here output.trace.timing's EFSMTIME and LAKEREACH say what the
                                # extended FSM did, and the run's lake report counts its calls and events.
     budget: false              # BUDGETTRACE: the per-step water-budget terms. Also
                                # LINKTRACE after every accepted step: the water (m3) the lake units handed
@@ -187,7 +188,7 @@ output:
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.
     post_groundwater: false    # the solve's own table, as <outfile_prefix>postgw_<n>_<T>yr.tif, beside the
-                               # ordinary snapshot. Under model: separate the two answer different questions
+                               # ordinary snapshot. Under model: sequentially_coupled the two answer different questions
                                # (the solve's answer, and the model's after FillSpillMerge has routed). IN
                                # THIS MODEL THEY ARE THE SAME TABLE: the lakes are placed inside the solve,
                                # nothing routes after it, and the snapshot is the solve's table with nothing
@@ -226,14 +227,14 @@ evaporation:
   # A humid cell (P >= L) therefore evaporates L at any depth, and an arid cell stops drawing its table down
   # once it is deeper than roots can reach: below extinction_depth it evaporates exactly the rain that reaches it.
   # (1) The taper acts on NET evaporation only: the part of land ET beyond the precipitation that reaches the ground
-  #     (Andy's rule of July 2026, issue #4, 896ab5cb; restored here 2026-12-26 after the integrated model had tapered
+  #     (Andy's rule of July 2026, issue #4, 896ab5cb; restored here 2026-12-26 after the fully coupled model had tapered
   #     all of it since 2026-12-19; July's rule met ET from all of P, before the runoff ratio's share).
   # (2) Its shape here is a straight line in stored water (the default since 2026-12-21, 0ac19f4b, Andy's decision).
   #     With it each cell's path through a stage is solved exactly, its corners at the surface and at extinction_depth
   #     met as switches in time, and the solver sees only where the path ends, so it needs no smooth slope.
-  # (3) The separate model's legacy evaporation.method: implicit_sink evaluates the rate and its slope at every trial table
+  # (3) The sequentially coupled model's legacy evaporation.method: implicit_sink evaluates the rate and its slope at every trial table
   #     inside the solver, where a corner would be a kink; it keeps the smooth quintic curve (config_sequentially_coupled.yaml).
-  # The separate model's evaporation.method, .extinction and .surface_transition are not this model's, and are refused.
+  # The sequentially coupled model's evaporation.method, .extinction and .surface_transition are not this model's, and are refused.
   extinction_depth: 8          # depth below which the deficit (L - (1 - r) P) can no longer draw on the water table [m]:
                                # the ramp reaches zero here.
 
@@ -273,7 +274,7 @@ surface_water:
                                # once. No step takes a third pass, so no cap is ever reached, and every such value
                                # runs the same. `1`: every step is one full solve. That is all the key does here.
                                # There is no 0: it is refused.
-                               # (Under model: separate a pass re-solves the step against its own FillSpillMerge
+                               # (Under model: sequentially_coupled a pass re-solves the step against its own FillSpillMerge
                                # output, and the passes are the iteration: see config_sequentially_coupled.yaml.)
     tolerance_share: 0.1       # The coupling tolerance (the default share): the passes of a step stop when the
                                # recharge grid changes, from one pass to the next, by less than this share of

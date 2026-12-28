@@ -1,14 +1,15 @@
-##################################################################
-## CONFIGURATION OF THE WATER TABLE MODEL (WTM), SEPARATE MODEL ##
-##################################################################
+##############################################################################
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM), SEQUENTIALLY COUPLED MODEL ##
+##############################################################################
 #
 # Nested YAML: sections group related settings. Booleans are true/false. Times take an explicit unit
 # ("500yr" / "1000s"); a bare number is read as years (with a warning). Every key is checked: one that this
 # model does not take ends the run with a message naming it.
 #
-# THE SEPARATE MODEL: groundwater solves with FillSpillMerge between them to move the surface water, as in WTM
-# v2.0.1, with the methods that grew from it. The model in which the lakes and the groundwater are one solve has its
-# own reference file, config_fully_coupled.yaml.
+# THE SEQUENTIALLY COUPLED MODEL: the groundwater, then the surface water by FillSpillMerge, in turn, as in WTM
+# v2.0.1, with the methods that grew from it. Whether the turns repeat within a step is
+# surface_water.coupling.iterations' business. The model in which the lakes and the groundwater are one simultaneous
+# solve has its own reference file, config_fully_coupled.yaml.
 #
 # The values written below are the defaults, and a config that leaves a key out gets the value written here
 # (tests/config_defaults holds this file to that), with three exceptions said where they stand:
@@ -193,12 +194,12 @@ evaporation:
                                # method: implicit_sink needs `curve` and takes it by default (a stated line is
                                # refused): it puts the rate and its slope into the solver at every trial table,
                                # and the line's corners would be kinks there.
-                               # (The integrated model follows each cell's path exactly and needs no slope, so
+                               # (The fully coupled model follows each cell's path exactly and needs no slope, so
                                # it takes the line always.)
     # acts_on: all             # all | deficit | none -- WHAT THE TAPER ACTS ON BELOW GROUND. Its DEFAULT depends
                                # on the method, and full_config.yaml records the value it resolved to:
                                #   all      ET_eff = ET x taper, nothing below extinction_depth. iterated's default.
-                               #   deficit  Andy's July rule (issue #4, 896ab5cb), the integrated model's since
+                               #   deficit  Andy's July rule (issue #4, 896ab5cb), the fully coupled model's since
                                #            2026-12-26: ET met by precipitation at any depth, the taper acting only
                                #            on the rest, min(L, P) + (L - P)_+ x taper. implicit_sink's default (its own
                                #            rule, on the curve). Under iterated (Andy, 2026-12-26: "The separate
@@ -503,7 +504,7 @@ solver:
     crossing_rule: false       # whether a step is also rejected when a land cell's water table ends below all of its
                                # neighbors' heads from above or between them (by more than 1 mm). A guard for what the
                                # error estimate does not see; adaptive steps only. Off by default: on Minneopa at 30 m
-                               # (model: integrated) it cost 5044 evaluations against 3200 and moved the settled table
+                               # (model: fully_coupled) it cost 5044 evaluations against 3200 and moved the settled table
                                # by at most 3.3e-04 m (benchmark/minneopa/results.txt, section 79). true turns it on.
     dt_min: "315.36s"         # the SMALLEST step the controller may take. REQUIRED whenever you write
                                # mode: adaptive above -- there is no default, and the absence is deliberate.

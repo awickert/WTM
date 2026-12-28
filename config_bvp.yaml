@@ -8,8 +8,8 @@
 #     0 = div(T grad h) + (1 - runoff ratio) x precipitation - evaporation(depth)
 # on every land cell that is not a lake, the table capped at the ground with what it sheds seeping out, each lake cell
 # held at its level, and the boundaries of any other run (the sea at 0, an outlet at its own ground, a catchment
-# boundary closed). The physics is the integrated model's own (config_fully_coupled.yaml): the same transmissivity, the
-# same faces, and its evaporation where the stored water stands still.
+# boundary closed). The physics is the fully coupled model's own (config_fully_coupled.yaml): the same
+# transmissivity, the same faces, and its evaporation where the stored water stands still.
 #
 # WHAT IT WRITES, beside each other (outfile_prefix):
 #   <prefix>000000000_0yr.tif         THE WATER TABLE (depth below the ground, m; a lake cell's is its lake's depth).
