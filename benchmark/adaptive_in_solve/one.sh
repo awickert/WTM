@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# one.sh <stem> <in_solve|continuous: model integrated, or separate with that routing> <fixed|adaptive> <dt seconds> <error_tol> <ratio> <start: dry|sat> [report steps]
+# one.sh <stem> <in_solve|continuous: model fully_coupled, or sequentially_coupled with that routing> <fixed|adaptive> <dt seconds> <error_tol> <ratio> <start: dry|sat> [report steps]
 W=$(dirname $(readlink -f $0)); T=$(readlink -f $W/../../tests/lake_in_solve)
 stem=$1; routing=$2; mode=$3; dt=$4; tol=$5; ratio=$6; start=saturated; [ "$7" = dry ] && start="'$T/inputs/twobasin_start_3m_below.tif'"
 rep=${8:-$(python3 -c "print(max(1,int(round(4*31536000/$dt))))")}

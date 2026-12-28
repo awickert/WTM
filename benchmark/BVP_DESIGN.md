@@ -74,19 +74,19 @@ Storage is dropped: no storedVolume difference, no step length, no TR-BDF2 stage
 
 ## 2. Is this the model's own equilibrium? The recharge term by term
 
-The BVP answer is meant to be the integrated model's equilibrium for the given lake levels. What the
-integrated model adds to and takes from a land cell's ground water, and whether any of it depends on time or on
+The BVP answer is meant to be the fully coupled model's equilibrium for the given lake levels. What the
+fully coupled model adds to and takes from a land cell's ground water, and whether any of it depends on time or on
 the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_step_recharge`; and
 `src/transient_groundwater.cpp` `FormFunctionLocal`, `tr_stage` 1 and 2):
 
 | term | in the transient model | depends on the step? | in the BVP run |
 |---|---|---|---|
 | precipitation P | `precip / yr * dt`, rasters constant in an equilibrium run | the depth scales with dt; the RATE does not | the rate P |
-| runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the integrated model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
+| runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the fully coupled model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
 | land evaporation | along the cell's path through a stage of length tau (`evaporation_path`, `LineRamp`): dV/dt = inflow - E(V) below ground, E = min(L, R) + (L - R)_+ a(V) (`land_rate`, since 2026-12-26; L a(V) before); L at and above the surface on a cell no lake stands on | the stage's integral depends on tau, but only because V moves during it; with V stationary the rate is E(V) for any tau | E(V(w)), the path's own rate. A unit test holds them to each other: a path started at the V where the inflow equals E(V) stays there and evaporates inflow x tau, with and without precipitation |
 | open-water evaporation | only on a cell a lake may stand on (`pondable`) | no | lake cells are held (section 3), so it does not enter the groundwater equations |
 | skim / seepage | the active set: max(w - ceiling, R), what is discarded is shed | no | the same complementarity, ceiling = ground |
-| coupling hand-off, FillSpillMerge | not used by the integrated model since 2026-12-25 (CHANGELOG, Unreleased); the extended FSM moves surface water to depressions, i.e. to lake cells | - | none on non-lake land. INFERENCE from the code and the CHANGELOG: water routed over the surface ends where water stands, which is a lake cell, and those are held |
+| coupling hand-off, FillSpillMerge | not used by the fully coupled model since 2026-12-25 (CHANGELOG, Unreleased); the extended FSM moves surface water to depressions, i.e. to lake cells | - | none on non-lake land. INFERENCE from the code and the CHANGELOG: water routed over the surface ends where water stands, which is a lake cell, and those are held |
 | storage | (V(w) - V(w^n)) and the stage weights | yes | dropped |
 | transmissivity | instantaneous, or T-bar under `solver.t_bar` | T-bar only | instantaneous; t_bar refused |
 
@@ -113,7 +113,7 @@ HELD means a Dirichlet head (f = h - level): the lake is the boundary the ground
 is Andy's "know where the water level is in the lakes ... and solve everything as a boundary value problem". A
 held lake can therefore feed the ground around it, as a real lake at that level would.
 
-THE SPILL LEVEL, exactly: the integrated model's depression hierarchy (`g_drainage.hierarchy`, from
+THE SPILL LEVEL, exactly: the fully coupled model's depression hierarchy (`g_drainage.hierarchy`, from
 `wtm::hierarchy_of_network` on rank 0, the one the extended FSM is read from) gives each cell its leaf
 depression, `label[c]`, and each depression its spill elevation, `deps[label].out_elev`. A land cell c is held
 at `out_elev(label[c])` when `label[c]` is not the ocean, that level is finite, and it is at or above z_c.
@@ -194,7 +194,7 @@ iterations, the residual evaluations, the wall time, and the guards that acted.
 The solved table, w = h - z on every land cell (a held lake cell's w is the depth of its lake), written as the
 ordinary output raster `<outfile_prefix>000000000_0yr.tif` through `write_snapshot` with no step taken, which
 is the table-alone file (not a restart file: it carries no state, because there is none). Any normal run
-starts from it with `run.initial_water_table: <that path>`; the integrated model then takes the standing water
+starts from it with `run.initial_water_table: <that path>`; the fully coupled model then takes the standing water
 up with the extended FSM before its first step (`take_up_supplied_table`), so held lakes become lakes.
 
 It also prints the BVP budget, m3/yr: recharge in, evaporation, seepage at pinned cells, the net flow into
@@ -214,7 +214,7 @@ the sum. tests/bvp_analytic holds it to the closed form for a lake in a strip.
 
 ## 7. Configuration
 
-`run.type: bvp` under `model: integrated`. Its own section:
+`run.type: bvp` under `model: fully_coupled`. Its own section:
 
     bvp:
       lakes: ground             # raster:<path> | ground | spill | full   (config_bvp.yaml documents each)
@@ -226,8 +226,8 @@ Refused under `run.type: bvp`, by name, because nothing in a BVP run reads them:
 `run.equilibrium_stop`, `solver.*` other than `solver.smoothing` (and `solver.t_bar: true`),
 `surface_water.coupling`, `dev`, and the trace channels and extra rasters that are made per step. The `bvp`
 section is refused under any other run type. `solver.time_step.dt` is not required: a BVP run has no step.
-The `bvp` keys belong to `model: integrated` (`model_keys`), because its evaporation is the integrated
-model's.
+The `bvp` keys belong to `model: fully_coupled` (`model_keys`), because its evaporation is the fully
+coupled model's.
 
 ## 8. Cost and blast radius
 

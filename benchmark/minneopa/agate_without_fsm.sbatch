@@ -7,7 +7,7 @@
 #SBATCH --time=1:30:00
 #SBATCH --output=withoutfsm-%j.out
 #
-# MINNEOPA CREEK AT 30 m ON A LIST OF ITS OWN CELLS, 16 RANKS BY DRAINAGE REGIONS: THE INTEGRATED MODEL WITH AND WITHOUT
+# MINNEOPA CREEK AT 30 m ON A LIST OF ITS OWN CELLS, 16 RANKS BY DRAINAGE REGIONS: THE FULLY COUPLED MODEL WITH AND WITHOUT
 # FILLSPILLMERGE IN ITS COUPLING (dev.fill_spill_merge), saturated start to equilibrium, on one node. Made from
 # agate_list_scaling.sbatch (same config, same cut). Arms, in this order:
 #     with_r1, without_r1, without_r2, with_r2   timing, ABBA, output.trace.fsm off as in section 84

@@ -2,7 +2,7 @@
 # make_config.sh <work dir> <stem> <eq | tr> <total, e.g. 10000yr> <report, e.g. 50yr> [<start>]   -> <work>/<stem>.yaml
 #
 # CORSICA UNDER THE MODEL'S DEFAULTS, as a user gets them: the repository's own config_fully_coupled.yaml, with only
-# the lines that say what to run and where changed. So model: integrated, the rank cut `work`, evaporation as shipped,
+# the lines that say what to run and where changed. So model: fully_coupled, the rank cut `work`, evaporation as shipped,
 # adaptive steps from 1 yr with the floor 315.36 s, no cap on the coupling passes, residual_water_share 0.001,
 # no runoff split (the key is commented out there, which is off), and error_tol not stated, so that it
 # resolves as the model resolves it (src/CreateSNES.cpp): on an equilibrium run it tracks

@@ -2,7 +2,7 @@
 # make_config.sh <inputs folder> <work dir> <stem> [total, default 10000yr] [report interval, default 100yr]
 #   -> <work>/<stem>.yaml
 # An Australia run to equilibrium from a saturated start, on the inputs make_inputs.py writes (io.region australia,
-# io.time_start t0), at the defaults of model: integrated (config_fully_coupled.yaml, which this edits) except:
+# io.time_start t0), at the defaults of model: fully_coupled (config_fully_coupled.yaml, which this edits) except:
 #   transmissivity.fdepth  a = 100, b = 150, fmin = 2.5: the e-folding constants of Callaghan et al. (2025, E13),
 #       after Fan et al. (2013); Andy chose Callaghan et al.'s inputs on 2026-12-26. The model's defaults are
 #       a = 200, b = 150, fmin = 2. They reach the model only through these keys (src/parameters.cpp), which set

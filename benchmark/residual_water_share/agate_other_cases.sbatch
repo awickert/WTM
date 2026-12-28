@@ -8,8 +8,8 @@
 #SBATCH --output=share-cases-%j.out
 #
 # solver.convergence.residual_water_share on what it was not measured on when it became the default: steep
-# terrain (Corsica) and a small island, each under the separate model with its coupling passes
-# (ROUTING=continuous) and under the integrated model (ROUTING=in_solve, the name the recorded runs carry).
+# terrain (Corsica) and a small island, each under the sequentially coupled model with its coupling passes
+# (ROUTING=continuous) and under the fully coupled model (ROUTING=in_solve, the name the recorded runs carry).
 #   corsica  benchmark/corsica_transient/run.sh whole: 100 yr to settle, then two 300-yr legs of changing
 #            precipitation in three arms (fixed 1-yr steps, fixed 5-yr steps, adaptive), 4 ranks each
 #   island   benchmark/island/v201_vs_in_solve/current_default.yaml: 100 yr from saturated, adaptive, 4 ranks
@@ -25,7 +25,7 @@ export OMP_NUM_THREADS=1
 W="$OUT/${ROUTING}_$SHARE"; rm -rf "$W"; mkdir -p "$W"
 WTM="$WTM_ROOT/build/wtm.x"
 echo "SHARECASE node $(hostname), commit $(git -C "$WTM_ROOT" rev-parse --short HEAD), ROUTING=$ROUTING SHARE=$SHARE"
-set_keys() { # $1 config, $2 evaporation.method under the separate model: the share and the model, each checked to have arrived
+set_keys() { # $1 config, $2 evaporation.method under the sequentially coupled model: the share and the model, each checked to have arrived
   local model want
   if [ "$ROUTING" = in_solve ]; then
     model=(fully_coupled surface_water.coupling.tolerance_share=1)   # x error_tol (0.01 m) = 0.01 m, as below

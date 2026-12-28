@@ -1,6 +1,6 @@
 # Minneopa Creek
 
-The updated model (`model: integrated`) on the Minneopa Creek watershed (Blue Earth County, Minnesota), from the 1 m
+The updated model (`model: fully_coupled`) on the Minneopa Creek watershed (Blue Earth County, Minnesota), from the 1 m
 lidar, to equilibrium. Set up 2026-12-22 as a test useful for Uma Ashrani's doctoral work.
 
 **The watershed is the DEM's, not the HUC-10 (Andy, 2026-12-25).** The study area is the outlet's watershed taken from

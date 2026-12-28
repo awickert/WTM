@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make_config.sh <cells per degree> <work dir> <stem> <total, e.g. 5000yr> <report, e.g. 50yr> [regions [owner map]]
 #   -> <work>/<stem>.yaml
-# The Minneopa Creek HUC-10 to equilibrium from a saturated start, at the defaults of model: integrated,
+# The Minneopa Creek HUC-10 to equilibrium from a saturated start, at the defaults of model: fully_coupled,
 # adaptive steps. From benchmark/red_lakes/config.yaml, with what differs stated here. The step path is the one
 # section 95 of results.txt measured for equilibrium runs (2026-12-26): grow 2, a first step of 60 days, and
 # solver.time_step.error_tol left out (0.5 m). Until then: grow 1.5, a 1-yr first step, error_tol 0.01 (and in the

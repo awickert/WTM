@@ -8,8 +8,8 @@ WTM="${WTM:-$(readlink -f ../../build/wtm.x)}"
 mkdir -p "$WORK"
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" -e "s|@DT@|$DT|" -e "s|@REPORT@|$REPORT|" \
     -e "s|@RATIO@|0|" -e "s|@START@|saturated|" -e "s|@TOTAL@|$TOTAL|" config.yaml > "$WORK/$STEM.yaml"
-# shipped: the separate model, FillSpillMerge between the groundwater solves.
-# shipped_line: the same with the integrated model's depth ramp (evaporation.extinction.shape: line), like for like
+# shipped: the sequentially coupled model, FillSpillMerge between the groundwater solves.
+# shipped_line: the same with the fully coupled model's depth ramp (evaporation.extinction.shape: line), like for like
 if [ "$METHOD" = shipped ] || [ "$METHOD" = shipped_line ]; then
   LINE=(); [ "$METHOD" = shipped_line ] && LINE=(evaporation.extinction.shape=line)
   python3 ../../tests/to_model.py sequentially_coupled surface_water.routing=continuous evaporation.method=iterated \

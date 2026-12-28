@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """perf_regions.py <perf script output, .gz or plain> <binary>
 
-The samples of `perf record -g` of one wtm.x run, by part of the residual evaluation of model: integrated, read from
+The samples of `perf record -g` of one wtm.x run, by part of the residual evaluation of model: fully_coupled, read from
 the call chain (addr2line -i on every frame, as perf_lines.py does):
   the model's lines of FormFunctionLocal (src/transient_groundwater.cpp) around the walk's call, and inside the walk's
   call the line of lake_network_margin (src/lake_network.hpp) and, under the walk (its line 3178), the line of the walk's
