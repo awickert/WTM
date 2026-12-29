@@ -2836,12 +2836,13 @@ wtm::ExtendedFsm network_of(const test_shapes::Shape& s) {
       else { label(i, j) = dh::OCEAN; final_label(i, j) = dh::OCEAN; }
     }
   const std::vector<double> cell_area(static_cast<std::size_t>(ny), 1.0);
-  const auto deps = wtm::hierarchy_of_raster(topo, cell_area, label, final_label, flowdirs);
+  const auto hierarchy = wtm::hierarchy_of_raster(topo, cell_area, label, final_label, flowdirs);
   wtm::ExtendedFsm net;
   net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND); net.precip.assign(n, 0.0);
   for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
   wtm::lakes_from_hierarchy(
-      deps, label.data(), [&](const std::size_t c) { return s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx); }, net);
+      hierarchy.deps, hierarchy.filling_order, label.data(),
+      [&](const std::size_t c) { return s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx); }, net);
   return net;
 }
 

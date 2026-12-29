@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
   wtm::ExtendedFsm net;
   net.z.assign(ground.begin(), ground.end());
   net.area.assign(nc, 1.0); net.porosity.assign(nc, 1.0); net.open.assign(nc, 0.0); net.land.assign(nc, 0.0); net.precip.assign(nc, 0.0);
-  const auto made = wtm::lakes_from_hierarchy(h.deps, h.label.data(), [](const size_t) { return true; }, net);
+  const auto made = wtm::lakes_from_hierarchy(h.deps, h.filling_order, h.label.data(), [](const size_t) { return true; }, net);
   std::printf("%s\n", made.said().c_str());
 
   // ---- the units, and their sizes as ExtendedFsmParts::build counts them (src/extended_fsm_parts.hpp:110-123, 175) ----

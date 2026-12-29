@@ -1,5 +1,5 @@
 // THE SURFACE NETWORK OF RECTANGULAR CELLS IN A LIST, WITH WTM'S KINDS OF EXIT. The networks themselves are made by the
-// vendored builders (src/dephier/network_of_cells.hpp): a cell's neighbors are those of its eight that are in the list,
+// depression hierarchy's builders (dephier/network_of_cells.hpp, in common/dephier): a cell's neighbors are those of its eight that are in the list,
 // in the order the raster code visits them, and a place beside a cell with no cell is an exit of the kind and level the
 // caller says, or none. A full raster is the list that holds every cell.
 //
@@ -9,7 +9,7 @@
 #pragma once
 
 #include "network_hierarchy.hpp"
-#include "dephier/network_of_cells.hpp"
+#include <dephier/network_of_cells.hpp>
 
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/constants.hpp>
@@ -97,7 +97,8 @@ inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::
 }
 
 // MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
-// weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). On entry `label` holds OCEAN
+// weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). What comes back is the
+// records and, with them, each leaf's cells in filling order by raster index (wtm::DepressionHierarchy). On entry `label` holds OCEAN
 // where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those outside the study
 // area with the sea, and the map's own edge is closed.
 inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& dem, const std::vector<double>& row_area,
@@ -114,7 +115,7 @@ inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& de
   NetworkHierarchy h = hierarchy_of_network(network_of_raster(dem.width(), dem.height(), dem.data(), row_area,
                                                               [&](const std::size_t c) { return label(c) == dh::OCEAN; }));
   write_hierarchy_to_raster(h, dem, label, final_label, flowdirs);
-  return std::move(h.deps);
+  return records_and_order(std::move(h));
 }
 
 }  // namespace wtm

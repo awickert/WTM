@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     else if (!(topo(c) > UNDEF)) topo(c) = 0;
   }
 #if VENDORED
-  const auto deps = wtm::hierarchy_of_raster(topo, area, label, final_label, flowdirs);
+  const auto deps = wtm::hierarchy_of_raster(topo, area, label, final_label, flowdirs).deps;
 #else
   const auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, area, label, final_label, flowdirs);
 #endif

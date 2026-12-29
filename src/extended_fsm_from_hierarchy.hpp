@@ -1,8 +1,8 @@
 // THE LAKE NETWORK, FROM THE DEPRESSION HIERARCHY. One node per depression of the hierarchy, with the same index
 // (node 0 is the ocean and holds nothing):
-//   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, each once (the
-//          hierarchy's lists can name a cell twice: 127 entries for 124 cells on tests/marginal_lake,
-//          which left 3.9% of recharge unaccounted until they were dropped);
+//   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, in the hierarchy's
+//          filling order (dephier/filling_order.hpp: the lowest first, cells of one elevation by cell
+//          number, each cell once);
 //   sill        the depression's outlet elevation;
 //   neighbor    the depression it overflows into as a whole (the hierarchy's odep);
 //   spill_leaf  the leaf an overflow first runs into (geolink), or the ocean;
@@ -16,8 +16,8 @@
 #include "network_hierarchy.hpp"
 #include "extended_fsm.hpp"
 
-#include <algorithm>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -28,25 +28,26 @@ struct HierarchyCounts {
   std::size_t leaves = 0, cells_in_lakes = 0;
   std::size_t inner = 0;       // depressions formed by merging
   std::size_t through = 0;     // depressions that drain through another
-  std::size_t repeated = 0;    // repeated entries in the hierarchy's lists, dropped
   std::size_t tag_differs = 0; // land cells whose leaf differs from the hierarchy's label array
 
   std::string said() const {
     return "lakes in the solve: " + std::to_string(leaves) + " leaf depressions with " + std::to_string(cells_in_lakes) +
            " cells, " + std::to_string(inner) + " depressions formed by merging, " + std::to_string(through) +
-           " that drain through another (" + std::to_string(repeated) +
-           " repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label "
-           "array: " + std::to_string(tag_differs);
+           " that drain through another; land cells whose leaf differs from the hierarchy's label array: " +
+           std::to_string(tag_differs);
   }
 };
 
 // Makes the nodes of `net` and finishes it. The cell arrays of `net` (z, area, porosity, open, land) are the
-// caller's, filled before the call. `label` is the hierarchy's label array and `is_land(c)` says whether grid
-// cell c is land, both by row-major index.
+// caller's, filled before the call. `deps` and `order` are the hierarchy's records and its leaves' cells in filling
+// order (wtm::NetworkHierarchy, or wtm::DepressionHierarchy of a raster), `label` is its label array, and `is_land(c)`
+// says whether cell c is land, all by the hierarchy's cell number.
 template <class Label, class IsLand>
-HierarchyCounts lakes_from_hierarchy(const DepressionHierarchy& deps, const Label* label,
+HierarchyCounts lakes_from_hierarchy(const Depressions& deps, const FillingOrder& order, const Label* label,
                                      const IsLand& is_land, ExtendedFsm& net) {
   namespace dh = richdem::dephier;
+  if (order.first.size() != deps.size() + 1)
+    throw std::logic_error("lakes_from_hierarchy: the filling order is not of these depressions");
   const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
   HierarchyCounts count;
   net.nodes.assign(deps.size(), LakeNode{});
@@ -64,13 +65,8 @@ HierarchyCounts lakes_from_hierarchy(const DepressionHierarchy& deps, const Labe
     if (dep.ocean_parent) count.through++;
     if (nd.lchild >= 0 || nd.rchild >= 0) { count.inner++; continue; }
     count.leaves++;
-    for (const auto c : dep.my_cells)
-      if (is_land(c)) nd.cells.push_back(c);
-    std::sort(nd.cells.begin(), nd.cells.end(),
-              [&](const std::size_t a, const std::size_t b) { return net.z[a] < net.z[b] || (net.z[a] == net.z[b] && a < b); });
-    const std::size_t listed = nd.cells.size();
-    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
-    count.repeated += listed - nd.cells.size();
+    for (std::size_t i = order.first[d]; i < order.first[d + 1]; i++)
+      if (is_land(order.cell[i])) nd.cells.push_back(order.cell[i]);
     count.cells_in_lakes += nd.cells.size();
   }
   net.finish();

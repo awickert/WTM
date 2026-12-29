@@ -891,8 +891,8 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
                                             static_cast<double>(arp.runoff_ratio.data()[k]), params.runoff_of).met;
   }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
-      g_drainage.hierarchy.deps, g_drainage.hierarchy.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; },
-      g_lakeset);
+      g_drainage.hierarchy.deps, g_drainage.hierarchy.filling_order, g_drainage.hierarchy.label.data(),
+      [&](const size_t c) { return arp.land_mask.data()[c] != 0; }, g_lakeset);
   user_context.lakes     = &g_lakeset;
   user_context.leaves_by = &g_drainage.leaves_by;
   user_context.lakes_version++;
@@ -927,7 +927,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
   wtm::write_hierarchy_to_raster(h, raster.topo, raster.label, raster.final_label, raster.flowdirs);
   report_ways_out(arp, wtm::cells_leave_by(h), "with the loss to the ocean (model: sequentially_coupled books all its surface water that leaves there)");
   report_outlets_and_ponding(params, arp, h);
-  deps = std::move(h.deps);
+  deps = wtm::records_and_order(std::move(h));
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: sequentially_coupled): arp.runoff and the water standing in arp.wtd run down to

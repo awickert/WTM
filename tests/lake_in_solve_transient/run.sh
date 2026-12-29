@@ -24,7 +24,7 @@
 #             hierarchy it is built from is not the same at every build (the line differs), with the inputs fixed it
 #             is; and the moving arm ends far from the fixed one. (1) the network built from the hierarchy; (2) the
 #             line printed from it; (3) yes. The line counts leaves and cells, which this fixture's moving pit keeps,
-#             so it is the whole line that is compared (it also counts the hierarchy's repeated entries).
+#             so it is the whole line that is compared (it also counts the depressions that drain through another).
 #   CLOSES  : the budget closes on the transient arms, per report and at the end (with the pit moving to
 #             tests/transient_fixed_inputs' bound, which is set for the moving pit); every step's ledger closes;
 #             nothing DROPPED; no call of the extended FSM ran out.

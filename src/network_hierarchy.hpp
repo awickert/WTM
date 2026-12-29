@@ -1,32 +1,40 @@
-// WTM'S ADAPTER TO THE DEPRESSION HIERARCHY (issue #23). The hierarchy itself is the vendored copy in src/dephier/
-// (VENDORED.md): GetNetworkDepressionHierarchy floods any network of cells from its pits, its ocean cells and its exits
-// upward, joins depressions where their waters meet, and weights the volumes by each cell's area. A full depression
-// spills over its lowest sill and, where sills tie, toward the lower ground beyond, then by cell number, whatever box
-// the terrain was cut out with (src/dephier/sill.hpp).
+// WTM'S ADAPTER TO THE DEPRESSION HIERARCHY (issue #23). The hierarchy itself is the depression hierarchy repository,
+// used directly: the submodule common/dephier, whose headers are included as <dephier/...> (CMake target `dephier`).
+// GetNetworkDepressionHierarchy floods any network of cells from its pits, its ocean cells and its exits upward, joins
+// depressions where their waters meet, and weights the volumes by each cell's area. Where the ground ties, its rules
+// decide (common/dephier/RULES.md): the lowest ground beside; a flat is one place; an exit is ground at its own level;
+// and last by position, the northernmost and then the westernmost, which is the lower cell number for cells numbered
+// from north to south and along each row from west to east.
 //
 // What is WTM's, and kept here:
-//   ExitKind           what an exit's kind means: which outflow the water that leaves by it is booked under;
-//   Depression         the vendored NetworkDepression, with what model: sequentially_coupled's FillSpillMerge keeps for each one;
-//   hierarchy_of_network   the vendored build with WTM's record, and WTM's hint where water has no way out.
+//   ExitKind               what an exit's kind means: which outflow the water that leaves by it is booked under;
+//   Depression             the hierarchy's NetworkDepression, with what model: sequentially_coupled's FillSpillMerge keeps
+//                          for each one;
+//   NetworkHierarchy       the hierarchy of a network WITH each leaf's cells in filling order (dephier/filling_order.hpp),
+//                          so that the order goes wherever the hierarchy goes;
+//   DepressionHierarchy    the part of that which model: sequentially_coupled keeps beside the raster's arrays;
+//   hierarchy_of_network   the hierarchy's build with WTM's record, and WTM's hint where water has no way out.
 #pragma once
 
-#include "dephier/network_hierarchy.hpp"
+#include <dephier/network_hierarchy.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wtm {
 
 using richdem::dephier::DRAINS_OUT;
+using richdem::dephier::FillingOrder;
 using richdem::dephier::NO_RECEIVER;
 using richdem::dephier::NetworkCell;
 using richdem::dephier::SurfaceNetwork;
 using richdem::dephier::exit_kind_t;
 
-// AN EXIT is where water leaves the network at a cell, once it stands above the exit's level (src/dephier/
+// AN EXIT is where water leaves the network at a cell, once it stands above the exit's level (dephier/
 // network_hierarchy.hpp). The hierarchy carries its kind as a small number and only passes it through. Here is what the
 // number means: which outflow the water is to be booked under. Both are given with the network; the hierarchy has no
 // rule of its own.
@@ -52,7 +60,7 @@ inline constexpr bool booked_over_boundary(const ExitKind by) {
   return by == ExitKind::CATCHMENT_BOUNDARY || by == ExitKind::OUTLET;
 }
 
-// WTM'S RECORD OF A DEPRESSION: the network's (its cells, their area, the area-weighted volume, and the vendored
+// WTM'S RECORD OF A DEPRESSION: the network's (the area of its cells, the area-weighted volume, and the hierarchy's
 // Depression's tree), and what model: sequentially_coupled's FillSpillMerge keeps for each one. The fully coupled model reads none of
 // these three.
 struct Depression : richdem::dephier::NetworkDepression {
@@ -68,15 +76,37 @@ struct Depression : richdem::dephier::NetworkDepression {
   bool is_full = false;
 };
 
-// WTM's depressions, as both models keep them: the fully coupled model's network and model: sequentially_coupled's raster.
-using DepressionHierarchy = std::vector<Depression>;
-using NetworkHierarchy    = richdem::dephier::NetworkHierarchy<Depression>;
+// The records of a hierarchy's depressions: [0] is the ocean, and a child comes before its parent.
+using Depressions = std::vector<Depression>;
 
-// THE HIERARCHY OF A NETWORK, with WTM's record. Where water can reach neither an ocean cell nor an exit, the refusal
-// says what that means on WTM's study area: which exits there are, and that an outlet closes the rest of the outline.
+// THE HIERARCHY OF A NETWORK, AS WTM KEEPS IT (the fully coupled model's): the hierarchy's own, and with it
+//   filling_order   each leaf depression's cells in the order in which water covers them, the lowest first, cells of one
+//                   elevation by cell number, with `new_level` where a cell stands higher than the one before it
+//                   (dephier/filling_order.hpp). A depression's record does not list its cells; this does, each once.
+// Made by hierarchy_of_network alone, so that no hierarchy is without its order.
+struct NetworkHierarchy : richdem::dephier::NetworkHierarchy<Depression> {
+  FillingOrder filling_order;
+};
+
+// WHAT MODEL: SEQUENTIALLY_COUPLED KEEPS OF A HIERARCHY beside the raster's arrays (label, final_label, flowdirs, which
+// write_hierarchy_to_raster fills): the records, which FillSpillMerge writes the water into, and the filling order,
+// which it reads where a depression is exactly full (FillAFullDepression).
+struct DepressionHierarchy {
+  Depressions  deps;
+  FillingOrder filling_order;
+};
+inline DepressionHierarchy records_and_order(NetworkHierarchy&& h) { return {std::move(h.deps), std::move(h.filling_order)}; }
+
+// THE HIERARCHY OF A NETWORK, with WTM's record and the filling order. Where water can reach neither an ocean cell nor
+// an exit, the refusal says what that means on WTM's study area: which exits there are, and that an outlet closes the
+// rest of the outline.
 inline NetworkHierarchy hierarchy_of_network(const SurfaceNetwork& net) {
+  using Made = richdem::dephier::NetworkHierarchy<Depression>;
   try {
-    return richdem::dephier::GetNetworkDepressionHierarchy<Depression>(net);
+    NetworkHierarchy h;
+    static_cast<Made&>(h) = richdem::dephier::GetNetworkDepressionHierarchy<Depression>(net);
+    h.filling_order       = richdem::dephier::CellsInFillingOrder(net, static_cast<const Made&>(h));
+    return h;
   } catch (const std::runtime_error& e) {
     const std::string why = e.what();
     if (why.find("can reach neither an ocean cell nor an exit") == std::string::npos) throw;
