@@ -22,7 +22,9 @@ cell's evaporation is taken along the path it follows through the stage. FillSpi
 moved surface water between solves, is not used by this model; its coupling remains
 as `model: sequentially_coupled`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
-per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
+per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It also holds a
+leaking sill cell under a lake at its ground to rounding (7.1e-15 m), where the coupling leaves it millimeters
+below at a depth that depends on the time step and the surface smoothing width (see "Known limitations"). It is
 built for Anderson with TR-BDF2 and the active set, and offers no other solver. With
 `surface_water.routing: off` it solves the groundwater alone, without lakes: what reaches the
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
@@ -61,8 +63,8 @@ stage) and one sheet now (0.15855 m/yr on each). With the 40 yr taken in 2 to 32
 own table, 3.600e-01 m apart, and both settle on the same one (3.876e-11 m apart at 2000 yr; Agate jobs 11504712,
 11504717). On Minneopa Creek at 30 m from saturation the settled table moves by at most 4.690e-05 m, no cell by 1 mm,
 in the same 26 steps and 3757 residual evaluations against 3742 (job 11505861). The BVP given that lake's level AND
-its give agrees with the time run to 1.075e-08 m of water (`bowl_spilling_flat_sill_atground_sheet`, a proposed arm
-of `tests/bvp_equals_equilibrium`; spill and full stay expected failures until Andy decides).
+its give agrees with the time run to 1.075e-08 m of water (`bowl_spilling_flat_sill_atground_sheet`, since 2026-12-29
+the case of `tests/bvp_equals_equilibrium` for that lake; its spill and full arms were retired then: see "Changed").
 
 **A sill cell can no longer flip the solve** (2026-12-25). A losing cell on the ground at a lake's level now has what
 it lacks made up whether it sits at its surface or just below it, so its water no longer jumps when the lake's rate
@@ -167,6 +169,18 @@ configs built through `tests/emit_config.sh`).
   census, since it runs no FillSpillMerge.
 
 ### Known limitations
+
+- **`model: sequentially_coupled` counts a lake-edge cell's water by two laws; `model: fully_coupled` does not**
+  (measured 2026-12-29 on `tests/sequential_outlet`'s sopond, master 30094f78, Agate jobs 11553155, 11553282 to
+  11553284, 11553546, 11553709; `WTM-data/handoffs/2026-12-29_sopond_sill_trace.md`). FillSpillMerge refills a leaking
+  sill cell to its ground every step and counts the water it placed with a sharp corner at the surface; the solve
+  counts stored water with its smoothed corner, which holds 0.5 s (1 - phi) = 3.75e-03 m at the ground. The solve
+  therefore rests 7.4559e-03 m below the ground, and the two models differ by 5.371262e-03 m of stored water at that
+  cell. The difference scales with the smoothing width (5.39e-04 to 4.85e-02 m at widths from 0.001 to 0.1 m), does
+  not move with 100 times tighter tolerances, and shrinks as the step shortens. The fully coupled model holds the cell
+  at its ground to 7.1e-15 m at 1 to 200 steps a year, at every width, at both tolerances and from three starts. The
+  suite carries the difference as an expected failure. The repair, not built: one law of stored water shared by
+  FillSpillMerge and the solve, which would move the sequentially coupled references at lake margins by millimeters.
 
 - **The references the deficit ramp moves, ACCEPTED by Andy and regenerated 2026-12-26** (branch deficit-ramp; arid and
   split remade by golden_in_solve's own path, Agate job 11319377, after which the suite passes on 1 and 4 ranks with
@@ -283,6 +297,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **tests/bvp_equals_equilibrium: the two expected failures at a flat sill are retired, and the case that gives the
+  BVP the lake's give stands** (2026-12-29; Andy's decision). `bowl_spilling_flat_sill_spill` and
+  `bowl_spilling_flat_sill_full` asked the BVP to hold a column of 7 cells at the lake's level, a state the time
+  model's lake cannot supply: the two stood 3.438e-01 m of water apart at every tolerance, and started from the BVP's
+  spill answer the time run returns to its own rest (1.950040e-09 m from the run from saturation, Agate job 11504651),
+  its lake having 4.996602e+05 m3/yr where the held cells need 5.768383e+05. `bowl_spilling_flat_sill_atground_sheet`,
+  a proposal since 2026-12-28, is now the suite's case for that lake: the BVP given the lake's level and its give
+  equals the time run to 1.075e-08 m of water. The suite carries no expected failure: 21 cases, each run both ways,
+  all pass (job 11553278). `benchmark/BVP_DESIGN.md` has the record, and what was not built.
 
 - **The two models are named by how they solve** (2026-12-27; Andy's decision). The values of the `model:` line and
   the reference files are renamed:
@@ -2038,7 +2062,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   breaks of the BVP path (no evaporation, no runoff share, an arithmetic face mean, one cell's area) each fail it.
   Carried as expected failures, the gap the same at every tolerance: a spilling lake whose spill side is a row of
   cells at the lake's own level, which the time model feeds while their table stands below the ground (0.23 to 0.33
-  m of water, 0.91 to 1.30 m of head).
+  m of water, 0.91 to 1.30 m of head). (Retired 2026-12-29: see "Changed".)
 
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the

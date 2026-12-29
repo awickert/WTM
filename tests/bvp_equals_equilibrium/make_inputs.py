@@ -47,11 +47,13 @@ LAKES (model: fully_coupled with its lakes, the extended FSM):
                        dependence: at 0.01 and 0.02 m/yr the lake still spills and the starts still differ by 0.157
                        and 0.155 m (job 11330012).
   bowl_spilling_flat_sill  the same bowl with NO evaporation (bowl_land_et as it was before its land evaporation):
-                       the lake fills to its sill (12.0 m) and spills, its rim column at the lake's level. THE OPEN
-                       QUESTION: here the time model's equilibrium was not unique (four starts 1.616424e-01 m apart,
-                       job 11330012; benchmark/BVP_DESIGN.md); since 2026-12-28 (flat-at-level) it is unique (4.968133e-10
-                       m, job 11442341) and feeds the rim below its ground, where the BVP's spill and full hold it at
-                       the level. The one fixture that tests this configuration; it stays until Andy decides the physics.
+                       the lake fills to its sill (12.0 m), its rim column at the lake's level. Here the time
+                       model's equilibrium was not unique (four starts 1.616424e-01 m apart, job 11330012;
+                       benchmark/BVP_DESIGN.md); since 2026-12-28 (flat-at-level) it is unique (4.968133e-10 m, job
+                       11442341): the lake stands at the rim's ground and feeds the rim, which rests below its
+                       ground, one even sheet. The one fixture that tests a lake giving to its level ground: the
+                       BVP given the lake's level and that give must equal the time run (the case
+                       bowl_spilling_flat_sill_atground_sheet; run.sh's header).
   bowl_spilling_tilted the same bowl with NO evaporation, on a plane tilted 0.013 m a row to the north: the lake
                        spills, and one sill cell stands at the full lake's level.
   bowl_shelf           a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake
@@ -144,7 +146,7 @@ z, j, i = plane(NYL, NXL, 0.2, base=10.0)
 zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
 write("bowl_open_water_et", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
 write("bowl_land_et", zb, coast_west(NYL, NXL), evap=0.1)   # land evaporation: see bowl_land_et in the docstring
-write("bowl_spilling_flat_sill", zb, coast_west(NYL, NXL))  # the spilling lake, the open question: see the docstring
+write("bowl_spilling_flat_sill", zb, coast_west(NYL, NXL))  # the lake at its flat sill: see the docstring
 # THE SAME BOWL, SPILLING, ON A TILTED PLANE (0.013 m a row to the north, as tests/landscapes does it), with no
 # evaporation: no two neighbors stand level, so only the one sill cell has the ground at the full lake's level. On
 # bowl_spilling_flat_sill the bowl's west rim is a column of cells all at the sill's level.

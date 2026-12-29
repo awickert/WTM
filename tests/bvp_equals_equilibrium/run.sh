@@ -43,9 +43,29 @@
 #                                           4.319e-02 m; hetero's BVP solve no longer converges
 #   one cell's area for every cell          latlon 1.928e-02 m, bowl_unequal_cells_wet 2.635e-02 m, deep 5.627e-06 m
 #
-# THE LAKE CASES THAT DO NOT AGREE are carried as expected failures (XFAIL, with the gap measured each run), never
-# loosened: each carries its measured reason. The suite FAILS the day one of them agrees (XPASS), so that it is
-# promoted to an assertion. EXPECT below lists them with the reason.
+# A LAKE AT A FLAT SILL (bowl_spilling_flat_sill: the sill's side of the bowl is a column of 7 cells with the ground
+# at the full lake's level, 12.000 m). The time run's rest there: the lake stands at that ground and gives its whole
+# surplus to the 7 cells as one even sheet (4.350660 m/yr), each resting 0.76 to 1.36 m below its ground. Four starts
+# agree on it to 4.968133e-10 m (Agate job 11442341; before 2026-12-28, branch flat-at-level, they settled
+# 1.616424e-01 m apart, job 11330012). The BVP has no lake budget, so what the lake hands that ground must be GIVEN
+# to it, as the lake's level is. The case bowl_spilling_flat_sill_atground_sheet (compare.py, sheet=True) does that:
+# the BVP given the lake's level AND the lake's give (the time run's own sheet, added to the precipitation of the 7
+# cells) must equal the time run, an ordinary case held to GAP_TOL. Measured 1.262e-07, 5.785e-09 and 1.075e-08 m of
+# water at the loose, mid and tight levels (jobs 11506474, 11506851). Its floor, about 1e-8 m, is the precipitation
+# raster's float32 (the sheet rounded by up to 2.4e-07 m/yr). It asserts that the ground around a lake that feeds its
+# level ground is the BVP's ground; the size of the give it takes from the run.
+# RETIRED 2026-12-29 (Andy): bowl_spilling_flat_sill_spill and bowl_spilling_flat_sill_full, carried as expected
+# failures from 2026-12-26. They asked the BVP to hold the 7 cells at the lake's level (bvp.lakes: spill, full), a
+# state this model's lake cannot supply: 3.438e-01 m of water from the time run at every tolerance (job 11442339);
+# started FROM the BVP's spill answer the time run does not stay, and returns to its own rest (1.950040e-09 m from the
+# run from saturation, job 11504651); and by its own books the lake has 4.996602e+05 m3/yr where the held cells need
+# 5.768383e+05. (How much seepage the model sends the lake decides that, and east of the bowl it is a tie order: by
+# steepest descent the lake would have 3.21e+04 m3/yr to spare.) The whole record: benchmark/BVP_DESIGN.md and
+# benchmark/flat_at_level_checks.
+#
+# NO CASE IS CARRIED AS AN EXPECTED FAILURE NOW. EXPECT below is empty and its XFAIL / XPASS handling is kept for the
+# next one: a case listed there has its gap measured and printed each run, is never loosened, and the suite FAILS the
+# day it agrees (XPASS), so that it is promoted to an assertion.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh
@@ -63,7 +83,9 @@ GAP_TOL="$GAP_TOL" BOOK_TOL="$BOOK_TOL" python3 - "$WORK/sse.txt" "$LADDER" <<'P
 import os, sys
 gap_tol, book_tol = float(os.environ["GAP_TOL"]), float(os.environ["BOOK_TOL"])
 ladder = sys.argv[2] == "1"
-# EXPECT: the cases measured to DISAGREE, with why.
+# EXPECT: the cases measured to DISAGREE, with why. NONE NOW: the two arms of bowl_spilling_flat_sill that were here
+# (spill, full) were retired 2026-12-29, the header says why. What follows is how that fixture and bowl_land_et came
+# to be two.
 # HISTORY. bowl_land_et was first the bowl with no evaporation (the fixture now kept as bowl_spilling_flat_sill), which
 # fills to its sill and spills; its spill side is a column of cells with the ground exactly at the full lake's level
 # (12.000 m). There all three of its cases failed (in water 2.278e-01 m wet, 3.295e-01 m spill and full; job 11269139,
@@ -74,31 +96,7 @@ ladder = sys.argv[2] == "1"
 # 11330012). It keeps only that wet arm: spill and full would hold the lake at the sill, 12.0 m, against the time run's
 # 11.096 m (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not
 # resolve the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
-# THE OPEN QUESTION, on bowl_spilling_flat_sill (the same bowl, no evaporation; make_inputs.py): when a spilling lake's
-# rim cells sit at its level, the time model's equilibrium WAS NOT UNIQUE: four starts settled 1.616424e-01 m apart, all
-# at the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differed by 3.295e-01 m of water (job
-# 11330012; 11269139 on ee8103ec).
-# SINCE 2026-12-28 (branch flat-at-level: the lake gives a cell below its surface the even sheet alone) it is unique:
-# four starts agree to 4.968133e-10 m (Agate job 11442341). It is not the BVP's spill/full answer: the lake stands at its
-# sill ground and gives the 7 flat cells its whole surplus as one sheet (4.35 m/yr), each 0.76 to 1.36 m below its
-# ground, while spill and full hold them at 12.0 m; 3.438e-01 m of water apart (job 11442339). Which of the two the
-# physics wants is Andy's to decide; until then the arms stay, with that reason.
-# THE CHECKS BEFORE THE MERGE (2026-12-28, benchmark/flat_at_level_checks; Agate jobs 11504651, 11506292, 11506474):
-# started FROM the BVP's spill answer, the rim held at 12.0 m, the time run does not stay: it returns to its own rest
-# (1.950040e-09 m from the run from saturation). By its own books the lake has 4.996602e+05 m3/yr where the held rim
-# needs 5.768383e+05. So spill and full prescribe a state this model's lake cannot supply, and these two arms cannot
-# agree while that holds. (How much seepage the model sends the lake decides it, and east of the bowl that is a tie
-# order: by steepest descent the lake would have 3.21e+04 m3/yr to spare.)
-# A PROPOSAL beside them, bowl_spilling_flat_sill_atground_sheet (compare.py, sheet=True): the BVP given the lake's
-# level AND the lake's give (the time run's own sheet, 4.350660 m/yr on the 7 rim cells, added to their precipitation)
-# agrees: 1.262e-07, 5.785e-09 and 1.075e-08 m of water at the loose, mid and tight levels. It is an ordinary case,
-# held to GAP_TOL. Its floor is the precipitation raster's float32 (the sheet rounded by up to 2.4e-07 m/yr), about
-# 1e-8 m of water. Whether it REPLACES the two arms below is Andy's to decide; they stay XFAIL until he does.
-OPEN = "OPEN: the time equilibrium (unique) feeds the flat rim below the level; spill and full hold it at the level"
-EXPECT = {
-    "bowl_spilling_flat_sill_spill": OPEN,
-    "bowl_spilling_flat_sill_full":  OPEN,
-}
+EXPECT = {}
 # ET MUST ACT on the cases whose fixture is given land evaporation for what it does (bowl_land_et: make_inputs.py), or
 # they no longer test what make_inputs.py says of them. (1) the quantity the code touches: each land cell's evaporation;
 # (2) the quantity read: the BVP budget's evaporation (the sum over the cells it does not hold at a lake level) and

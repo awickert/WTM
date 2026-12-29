@@ -92,7 +92,7 @@ config_defaults	config	3.5	7	fully_coupled
 # bvp_analytic and bvp_start (filed 2026-12-26 on branch steady-vs-time; at 68cdbce1 they had no row and check.sh stopped): seconds NOT YET MEASURED, placeholders.
 bvp_analytic	solver,boundary	5	9	fully_coupled
 bvp_start	solver,coupling	20	5	fully_coupled
-# bvp_equals_equilibrium (2026-12-26): measured on Agate, job 11267750, run.sh at the tight level on a shared msismall node (load 30): 41 s, 22 cases each run both ways.
+# bvp_equals_equilibrium (2026-12-26): measured on Agate, job 11267750, run.sh at the tight level on a shared msismall node (load 30): 41 s, 22 cases each run both ways. Since 2026-12-29: 21 cases (two flat-sill arms retired), 28 s in job 11553278; the seconds below are the measurement of 2026-12-26.
 bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	fully_coupled
 # met_below_extinction (2026-12-26, branch deficit-ramp): seconds NOT YET MEASURED, a placeholder.
 met_below_extinction	et,budget	5	1	fully_coupled
