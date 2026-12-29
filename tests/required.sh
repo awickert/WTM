@@ -27,7 +27,10 @@ cd "$(dirname "$0")"
 # run-type-equivalence (2026-12-18) compares the transient and equilibrium run types on the same
 # inputs: transient runs had put the ocean cells back at raster elevation since before v2.0.1 and no
 # suite compared the two (benchmark/transient_ocean_elevation/README.md).
-CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract row-geometry run-type-equivalence"
+# model-equivalence (2026-12-29, when the BVP became model: bvp) compares two MODELS on the same inputs: the BVP and
+# the fully coupled model's equilibrium, each held to the other. With it, and with solver-invariance on the BVP's
+# three solvers, the BVP's suites are in this set by its own rule, and `check.sh --model bvp required` runs them.
+CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract row-geometry run-type-equivalence model-equivalence"
 
 in_set() {
     # strip any trailing "(note)" BEFORE splitting, or the last tag is glued to it and never matches

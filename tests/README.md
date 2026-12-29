@@ -1,35 +1,52 @@
 # Running the WTM tests
 
-WTM is two models that share a groundwater solve, and the suites are sorted by which one they test.
+WTM is three models, and the suites are sorted by which one they test. Two of the models step through time and
+share a groundwater solve; the third, the BVP, takes no step and solves the fully coupled model's cell equation once.
 Run the tests for the model and the area you changed. Run everything before a push.
 
-## The two models
+## The three models
 
-- **The new model: lakes in the solve.** `model: fully_coupled`. Every lake is followed inside the
+- **Lakes in the solve.** `model: fully_coupled`. Every lake is followed inside the
   groundwater solve.
-- **The old behavior: the FillSpillMerge coupling.** `model: sequentially_coupled`, with
+- **The FillSpillMerge coupling.** `model: sequentially_coupled`, with
   `surface_water.routing: continuous` or `impulse`. FillSpillMerge moves surface water between solves. It stays selectable, and its whole suite stays,
   so that we know it still works.
+- **The BVP.** `model: bvp` (its own model since 2026-12-29; `run.type: bvp` of the fully coupled model before).
+  Given known lake levels, the resting water table between them, solved once.
 
-Both rest on the same groundwater solve and the same helpers, so the suites that test only those
-belong to both models. Each suite has exactly one of four values in the `model` column of
-`tests/AREAS.tsv`:
+The two time-stepping models rest on the same groundwater solve, and all three on the same helpers, so the suites
+that test only those belong to more than one model. Each suite has one of five values in the `model` column of
+`tests/AREAS.tsv`, or two of them with a comma where it runs two models beside each other and holds one to the other:
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `fully_coupled` | assertions on runs with `model: fully_coupled` | 21 | 331 s |
-| `sequentially_coupled` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 38 | 455 s |
-| `subsurface` | every model run states `routing: off`: groundwater only | 19 | 122 s |
+| `fully_coupled` | assertions on runs with `model: fully_coupled` | 20 | 326 s |
+| `sequentially_coupled` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 38 | 464 s |
+| `bvp` | assertions on runs with `model: bvp` | 3 | 66 s |
+| `subsurface` | every model run states `routing: off`: groundwater only, stepped in time | 19 | 122 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model fully_coupled` runs `fully_coupled` + `subsurface` + `tools` (45 suites, 474 s one at a
+Two suites are counted twice above, under `bvp` and under `fully_coupled`: `bvp_equals_equilibrium` and `bvp_start`
+are `bvp,fully_coupled`, because each runs the BVP and the fully coupled model's time run and compares them.
+`bvp_analytic` is `bvp` alone.
+
+`tests/check.sh --model fully_coupled` runs `fully_coupled` + `subsurface` + `tools` (44 suites, 469 s one at a
 time). `tests/check.sh --model sequentially_coupled` runs `sequentially_coupled` + `subsurface` + `tools` (62 suites,
-598 s). `tests/check.sh all` runs every suite of both (83, 929 s), as it always has. (The counts and times are what
-`tests/check.sh` lists on 2026-12-28, placeholders included. The first two values were `in-solve` and `old-coupling`,
-and the selections `--model new` and `--model old`, until 2026-12-28; the old words are refused by name.)
+607 s). `tests/check.sh --model bvp` runs `bvp` + `tools` (8 suites, 87 s): the `subsurface` suites are time runs, and
+the BVP takes no step. `tests/check.sh all` runs every suite of every model (83, 938 s), as it always has. (The counts
+and times are what `tests/check.sh` lists on 2026-12-29, placeholders included. The first two values were `in-solve`
+and `old-coupling`, and the selections `--model new` and `--model old`, until 2026-12-28; the old words are refused by
+name.)
+
+`tests/check.sh --model bvp required` runs the three BVP suites after the unit level (8 suites, 72 s). They are in the
+required set by its own rule (`tests/required.sh`: a suite that compares two configurations): `bvp_analytic` holds the
+BVP's three solvers to one closed form (`solver-invariance`), and the other two hold the BVP and the time run to each
+other (`model-equivalence`). The same two therefore run under `--model fully_coupled required` as well. A change to
+the cell equation, which the BVP shares with the fully coupled model, is checked with `--model fully_coupled`; a
+change to the BVP's own solve, lakes or outputs with `--model bvp`.
 
 The model is read from the `model:` and `routing:` lines a suite's runs state, not from what the suite is about. A suite
-whose arms span two models is filed where its assertions bite:
+whose arms span two of `fully_coupled`, `sequentially_coupled` and `subsurface` is filed where its assertions bite:
 
 - `lake_in_solve` is `fully_coupled`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
@@ -39,9 +56,11 @@ whose arms span two models is filed where its assertions bite:
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test do not exist in the fully coupled model.
 
-A config runs under the other model once `tests/to_model.py` has rewritten it: it sets the `model:` line, drops
-the other model's settings, and states the values it is given. It reads which setting belongs to which model
-from the model's own table (`model_keys()` in `src/parameters.cpp`). `tests/lib.sh` holds the one list of what
+A config of one time-stepping model runs under the other once `tests/to_model.py` has rewritten it: it sets the
+`model:` line, drops the other model's settings, and states the values it is given. It reads which setting belongs to
+which model from the model's own table (`model_keys()` in `src/parameters.cpp`). The BVP's configs are written as BVP
+configs: its keys are a table of their own (`bvp_schema()`), which `tests/config_schema` holds to `config_bvp.yaml`
+and whose refusals it checks key by key. `tests/lib.sh` holds the one list of what
 a `fully_coupled` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_LAKES`).
 
 **The new-model suites.** `fully_coupled` holds these, and the lake cases of the unit binary:
@@ -95,8 +114,8 @@ a `fully_coupled` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_L
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
   4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
-- `bvp_equals_equilibrium`: the time-stepping model run to equilibrium against the boundary-value problem (BVP)
-  (`run.type: bvp`), with the same physics and the same lakes, held to each other with no stored reference: planes
+- `bvp_equals_equilibrium`: the fully coupled model run to equilibrium against the BVP
+  (`model: bvp`), with the same physics and the same lakes, held to each other with no stored reference: planes
   to a coast with seepage, evaporation and a runoff ratio, a step in ksat and fdepth, cells of unequal area, an outlet,
   4 ranks and the cell list; lakes below their sills, two lakes, a lake on unequal cells, a lake on a shelf at its own
   level, a spilling lake with one sill cell at its level, and a lake whose sill side is a row of cells at its level,
@@ -130,9 +149,10 @@ Until all this is done, a change to shared code is not certified by `--model ful
 | `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and the `golden` area (`golden`, `golden_in_solve`) |
 | `tests/check.sh --model fully_coupled` | every suite for the fully coupled model |
 | `tests/check.sh --model sequentially_coupled` | every suite for the sequentially coupled model |
-| `tests/check.sh --model fully_coupled <area>...` | those areas, only the suites for that model (likewise `sequentially_coupled`) |
+| `tests/check.sh --model bvp` | every suite for the BVP: its three and the ones that run no model |
+| `tests/check.sh --model fully_coupled <area>...` | those areas, only the suites for that model (likewise `sequentially_coupled` and `bvp`) |
 | `tests/check.sh --changed` | areas chosen from the files changed against `HEAD` |
-| `tests/check.sh required -j 8` | the cross-configuration suites (33 with the unit level and `golden`) |
+| `tests/check.sh required -j 8` | the cross-configuration suites (45 with the unit level and `golden`; with `--model bvp`, 8) |
 | `tests/check.sh all -j 8` | every suite (62) |
 | `tests/required.sh` | the cross-configuration suites, one at a time, with full MPI rank sweeps |
 | `tests/run_all.sh` | its own list of 57 suites, one at a time, and regenerates `tests/COVERAGE.md`; it does not hold `coupling_tolerance`, `lake_in_solve`, `restart_continues`, `skim_return` or `skim_stage` |
@@ -186,13 +206,14 @@ steps).
 |---|---|---|
 | the lakes in the solve (the lake network, the lake path, evaporation along the path) | `tests/check.sh --model fully_coupled coupling` | `tests/check.sh --model fully_coupled` |
 | the FillSpillMerge coupling, a collector, the sequentially coupled model's evaporation (`evaporation.method`) | `tests/check.sh --model sequentially_coupled <area>` | `tests/check.sh --model sequentially_coupled` |
+| the BVP (its solve, its lakes, its outputs, its settings) | `tests/check.sh --model bvp required` | `tests/check.sh --model bvp` |
 | the groundwater solve, the integrators, the step controller, the boundaries, input reading | `tests/check.sh <area>` | `tests/check.sh required -j 8` |
 | a test helper or the unit binary | `tests/check.sh unit` | `tests/check.sh required -j 8` |
 
-Before a push: `tests/check.sh all -j 8`. Both models share the solve, so a change aimed at one can
-move the other.
+Before a push: `tests/check.sh all -j 8`. The models share the solve and the cell equation, so a change aimed at
+one can move another.
 
-`src/WTM.cpp` and `src/transient_groundwater.cpp` each hold several areas and both models, so
+`src/WTM.cpp` and `src/transient_groundwater.cpp` each hold several areas and all three models, so
 `--changed` cannot narrow a change to them by file name; it falls back to `required` and says so.
 Name the area and the model by hand in that case.
 

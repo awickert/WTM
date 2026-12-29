@@ -9,8 +9,10 @@
 # THE FULLY COUPLED MODEL: the lakes and the groundwater are ONE SIMULTANEOUS SOLVE. Every lake of the depression
 # hierarchy is followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows.
 # It holds its answer at long steps where the sequentially coupled model does not (Corsica: about 1 cm at 10-yr
-# steps), and costs about 1.5 times as much per step. The other model has its own reference file,
-# config_sequentially_coupled.yaml.
+# steps), and costs about 1.5 times as much per step. The other two models have their own reference files:
+# config_sequentially_coupled.yaml (groundwater, then surface water by FillSpillMerge, in turn) and config_bvp.yaml
+# (the BVP: given known lake levels, the resting water table between them, solved once with this model's cell
+# equation and no time step).
 #
 # IT RUNS ONE WAY, so these are not settings here, and a file that states them is refused: the Anderson solver,
 # TR-BDF2 time integration, storage in its volume form, active-set collection of the water that reaches the
@@ -22,21 +24,13 @@
 # whose absence means literal output paths; and the keys a run must state (model, run.type, time.total, io.*,
 # output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt).
 
-model: fully_coupled           # fully_coupled | sequentially_coupled -- REQUIRED in every file
+model: fully_coupled           # fully_coupled | sequentially_coupled | bvp -- REQUIRED in every file
 
 run:
-  type: equilibrium            # test | equilibrium | transient | bvp
-                               # bvp: THE BOUNDARY-VALUE PROBLEM (BVP), a run of its own (benchmark/BVP_DESIGN.md). The lake
-                               # levels are given (bvp.lakes, below), and the groundwater is solved ONCE against
-                               # them with no storage: precipitation less the runoff ratio's share in, evaporation
-                               # out (what precipitation meets, and the rest by the depth ramp), the table capped at the ground with what it sheds seeping out,
-                               # and the same boundaries as an equilibrium run. Its answer is written as the ordinary
-                               # water-table raster, <outfile_prefix>000000000_0yr.tif, and any run starts from it
-                               # with initial_water_table: <that path>. A start, not the model's full equilibrium:
-                               # the lakes stand where they were given, whatever their own budgets say.
-                               # It reads its own section, bvp:, and REFUSES what a BVP run does not read:
-                               # time, equilibrium_stop, surface_water.coupling, dev, every solver key but
-                               # solver.smoothing, and the per-step traces and extra rasters.
+  type: equilibrium            # test | equilibrium | transient
+                               # (The BVP was `type: bvp` here until 2026-12-29. It is a model of its own now,
+                               # `model: bvp`, with its own reference file, config_bvp.yaml; its answer starts a
+                               # run of this model with initial_water_table: <its water-table raster>.)
   initial_water_table: saturated   # saturated (wtd = 0) | supplied (the input layer: starting_wt for an
                                    # equilibrium run, the wtd raster of io.time_start for a transient one) |
                                    # <path to a raster>. Honored by both run types since 2026-12-21; until
@@ -61,36 +55,6 @@ run:
                                #   is why nothing derives it. The two below derive from it.
     metric: frac               #   how the change is judged (all water-based): max | rms | frac
     frac: 0.001                #   for metric: frac -- fraction of cells still above tol (0.001 = 0.1%)
-
-# bvp:                         # run.type: bvp only, and refused under any other run type. Shown at its defaults.
-                               # config_bvp.yaml is the BVP's own reference file (its outputs, every key).
-                               # lakes also takes `full`: every depression full, merged neighbors at their parent's sill.
-#   lakes: ground              # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is
-                               # fixed there: the lake is a boundary of the groundwater.
-                               #   ground          none: every land cell, a closed depression's too, is capped at its
-                               #                   ground, and the run's own steps then fill the lakes
-                               #   spill           every land cell under its leaf depression's spill level (out_elev in
-                               #                   the depression hierarchy) is held at that level: each lake full to
-                               #                   its own sill. Not the level of two full lakes merged, which stands
-                               #                   at their parent's higher sill.
-                               #   raster:<path>   a raster of levels (m) on the inputs' grid; a land cell is held where
-                               #                   its level is at or above its ground (at it: a lake standing on that
-                               #                   ground at no depth), and capped at its ground elsewhere
-                               # With surface_water.routing: off (no lakes) only ground is taken.
-#   solver: anderson           # anderson | picard | newton. One residual for the three: each cell's equation in
-                               # head, divided by its own conductance (a Jacobi sweep's move), capped at the ground.
-                               #   anderson  Anderson mixing on it, with the model's own settings (m 10, beta 0.5,
-                               #             the history cleared every 20 iterations)
-                               #   picard    the transmissivity frozen at the iterate, a linear solve (GMRES, GAMG)
-                               #             a step, the whole step taken
-                               #   newton    with the transmissivity's derivative, and a backtracking line search
-                               # PETSc's options (-snes_*, -ksp_*, -pc_*) on the command line still override.
-#   tolerance_share: 1.0e-3    # THE SOLVE ENDS when no land cell's equation asks for more water than this share of
-                               # the mean recharge over the land (m of water per year at one cell). Every iteration
-                               # prints a BVPITER line with the largest, and the end of the run prints the BVP
-                               # budget. A PROPOSAL (2026-12-26), not a measured choice.
-#   max_iterations: 10000      # a solve that reaches it fails the run, and nothing is written. PETSc's cap for
-                               # Anderson; a proposal too.
 
 time:
   total: 1000yr                # total simulated time (an integer number of report intervals)

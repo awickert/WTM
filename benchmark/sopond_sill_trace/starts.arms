@@ -1,0 +1,8 @@
+int_from_sep fully_coupled 4 100yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/base/sep_000000010_100yr.tif
+sep_from_int sequentially_coupled 4 100yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/base/int_000000010_100yr.tif output.extra_rasters.post_groundwater=true
+int_low fully_coupled 4 100yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/starts/int_low_start.tif
+sep_low sequentially_coupled 4 100yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/starts/sep_low_start.tif output.extra_rasters.post_groundwater=true
+int_low300 fully_coupled 4 300yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/starts/int_low_start.tif
+sep_low300 sequentially_coupled 4 300yr 40 run.initial_water_table=/projects/standard/awickert/awickert/claude-wtm/runs/sopond/starts/sep_low_start.tif output.extra_rasters.post_groundwater=true
+int300 fully_coupled 4 300yr 40
+sep300 sequentially_coupled 4 300yr 40 output.extra_rasters.post_groundwater=true

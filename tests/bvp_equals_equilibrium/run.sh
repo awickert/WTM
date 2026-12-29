@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# THE TIME-STEPPING MODEL AT EQUILIBRIUM MUST EQUAL THE BVP SOLVE (Andy Wickert, 2026-12-26: "consider whether you
+# ASSUMES: model-equivalence, surface-water-routing, phreatic-et   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# THE TIME-STEPPING MODEL AT EQUILIBRIUM MUST EQUAL THE BVP (Andy Wickert, 2026-12-26: "consider whether you
 # can create special cases in which our time variable solution should go to equilibrium and therefore equal our
 # boundary value problem solution").
 #
 #   run.sh [<wtm.x>] [--ladder]
 #
 # AN IDENTITY, NOT A REFERENCE. With the same physics and the same lakes, the equilibrium of the time-stepping run
-# (run.type: equilibrium, config_eq.yaml) and the boundary-value solve (BVP) (run.type: bvp, config_bvp.yaml)
+# (model: fully_coupled, run.type: equilibrium, config_eq.yaml) and the BVP (model: bvp, config_bvp.yaml)
 # are the same mathematical object, so nothing is stored: each case is run both ways and the two answers are held to
 # each other. compare.py has the cases and the fixtures' list; make_inputs.py says what each landscape isolates.
 #

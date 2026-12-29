@@ -37,14 +37,14 @@ void resolve_defaults(Parameters& params) {
                 "operator/RHS. Defaults are solver-dependent; set the key explicitly to override.\n");
   }
 
-  // ---- model: fully_coupled -----------------------------------------------------------------------
+  // ---- model: fully_coupled, and model: bvp, which solves the same cell equation ------------------
   // The lakes followed inside the groundwater solve, or, with surface_water.routing: off, no lakes: the same
   // solve of the groundwater alone. What it runs on is fixed: Anderson, TR-BDF2 and the
   // active-set collector, which are what the absent keys resolve to, and a config that states any of them is
   // refused at parse, because they are the sequentially coupled model's to choose (model_keys, parameters.cpp). It
   // evaporates from ground by the LINE, because its cell paths are then exact (evaporation_path.hpp), and it
   // finds evaporation inside the solve, which is the job et_iterated does between coupling passes.
-  if (params.model == "fully_coupled") {
+  if (params.fully_coupled_equations()) {
     params.evaporation_path = true;
     params.lake_path        = params.fsm_on != 0;
     params.depth_ramp_line  = true;
@@ -54,7 +54,7 @@ void resolve_defaults(Parameters& params) {
         params.runoff_collector != "active_set" || !params.volume_storage || params.infiltration_on ||
         params.remove_after_step || params.taper_surface_transition)
       throw std::runtime_error(
-          "resolve_defaults: model: fully_coupled resolved to a solver or surface-water setting it does not run on "
+          "resolve_defaults: model: " + params.model + " resolved to a solver or surface-water setting it does not run on "
           "(solver " + params.solver_method + ", " + params.time_integration + ", collector " +
           params.runoff_collector + "). A setting of the sequentially coupled model reached it: see model_keys in "
           "src/parameters.cpp.");
@@ -121,10 +121,10 @@ void resolve_defaults(Parameters& params) {
                 "NOTE: surface_water.coupling.iterations defaults to 1 under surface_water.routing: %s "
                 "(%s).\n",
                 !params.fsm_on ? "off" : "impulse",
-                params.model == "fully_coupled" ? "there is no exchange with the surface to iterate"
+                params.fully_coupled_equations() ? "there is no exchange with the surface to iterate"
                                                 : "the coupling is only LAGGED, and so only worth iterating, under `continuous`");
   }
-  if (params.model == "fully_coupled" && params.coupling_iterations > 1 && !params.fsm_on)
+  if (params.fully_coupled_equations() && params.coupling_iterations > 1 && !params.fsm_on)
     throw std::runtime_error(
         "config: surface_water.coupling.iterations > 1 has nothing to iterate under surface_water.routing: off: with no "
         "lakes and no FillSpillMerge there is no exchange between the surface and the ground, and extra passes would "

@@ -372,7 +372,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   }
 
   if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test" && params.run_type != "bvp")
-    throw std::runtime_error("That was not a recognised run type! Please choose transient, equilibrium or bvp.");
+    throw std::runtime_error("That was not a recognised run type! Please choose transient or equilibrium. (The BVP is "
+                             "a model of its own: model: bvp.)");
   textfile << "Initialise " << params.run_type << std::endl;
 
   // The grid's size and geometry from the topography's raster (#124), read on rank 0 and broadcast, so that all ranks build
@@ -392,7 +393,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.cells_in_a_list()) list_the_cells(params, arp);
   if (rank == 0) {
     if (params.run_type == "transient") InitialiseTransient(params, arp);
-    else if (params.run_type == "equilibrium" || params.run_type == "bvp") InitialiseEquilibrium(params, arp);   // bvp: the same inputs
+    else if (params.run_type == "equilibrium" || params.run_type == "bvp") InitialiseEquilibrium(params, arp);   // model: bvp: the same inputs
     else InitialiseTest(params, arp);
     if (params.run_type != "test") {
       InitialiseBoth(params, arp);
@@ -2183,7 +2184,35 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         {
           // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
           part.to(ST::COUPLE_LEVEL);
+          // AN INSTRUMENT, NOT A BEHAVIOR (2026-12-29, branch sopond-sill-trace): with WTM_TRACE_PLACE_CELL=<row>,<column>
+          // set, every FillSpillMerge call of the continuous coupling prints that one cell: the solve's table (solve),
+          // the table FillSpillMerge was run on (base: the solve's less the placement the grid carries), the table
+          // FillSpillMerge left (post), the surface water offered at the cell (offer), the whole step's placement in
+          // FillSpillMerge's volume (placed = fsm_volume(post) - fsm_volume(base)), its part no solve has delivered
+          // (owed), the table of record before the leveling (record), and the solve's count of stored water at the
+          // solve's table and at the base (V_solve, V_base). It reads only; it changes no number.
+          static const char* place_cell = std::getenv("WTM_TRACE_PLACE_CELL");
+          double record_before_leveling = 0.0, post_before_leveling = 0.0;
+          long   place_k = -1;
+          if (place_cell) {
+            int prow = -1, pcol = -1;
+            if (std::sscanf(place_cell, "%d,%d", &prow, &pcol) == 2 && prow >= 0 && pcol >= 0 && prow < arp.frame.rows
+                && pcol < arp.frame.columns) {
+              place_k                = static_cast<long>(prow) * arp.frame.columns + pcol;
+              record_before_leveling = g_flow.report[place_k];
+              post_before_leveling   = w[place_k];
+            }
+          }
           const double spill = level_table_of_record(params, deps, arp, g_flow.report);
+          if (place_k >= 0) {
+            const size_t k = static_cast<size_t>(place_k);
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "PLACECELL solve_no=%lld dt=%.17g solve=%.17g base=%.17g post=%.17g offer=%.17g placed=%.17g owed=%.17g "
+                        "record=%.17g record_leveled=%.17g V_solve=%.17g V_base=%.17g\n",
+                        static_cast<long long>(params.solves_done) + 1, user_context.step.dt, wm[k], g_flow.base[k], post_before_leveling,
+                        g_flow.offer[k], g_flow.P[k], g_flow.owed[k], record_before_leveling, g_flow.report[k],
+                        storedVolume(wm[k], por[k]), storedVolume(g_flow.base[k], por[k]));
+          }
           part.to(ST::COUPLE_RANK0);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
@@ -4237,7 +4266,7 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
-// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
+// THE BVP (model: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
 // problem of its own: the lake levels are given (bvp.lakes), the groundwater is solved once against them with no
 // storage (FanDarcyGroundwater::bvp_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
 // "if I know where all the lakes are, infer what [the] groundwater table is doing between them." It writes:
@@ -4311,7 +4340,9 @@ static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const auto*  land = arp.land_mask.data();
     DoubleField  field = arp.wtd;
     for (size_t k = 0; k < n; k++) field.data()[k] = land[k] != 0 ? seepage[k] : -9999.0;
-    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_seepage.tif");
+    // (WTM_BVP_CELL_EQUATION, an instrument: the field is then F at the starting table, not the seepage, and named so)
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix +
+                     (FanDarcyGroundwater::bvp_cell_equation_only() ? "bvp_cell_equation.tif" : "bvp_seepage.tif"));
     for (size_t k = 0; k < n; k++) field.data()[k] = (land[k] != 0 && std::isfinite(exchange[k])) ? exchange[k] : -9999.0;
     wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_lake_exchange.tif");
     // THE LAKES: the held cells joined through their 8 neighbors on the raster.
@@ -4358,8 +4389,9 @@ static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     }
     PetscPrintf(PETSC_COMM_SELF,
                 "bvp: %ld lakes held; their net exchange with the groundwater %.9e m3/yr (> 0: the lakes give water to the "
-                "ground); %sbvp_lakes.csv, bvp_lake_exchange.tif and bvp_seepage.tif written beside the table\n",
-                lakes, total, params.outfile_prefix.c_str());
+                "ground); %sbvp_lakes.csv, bvp_lake_exchange.tif and %s written beside the table\n",
+                lakes, total, params.outfile_prefix.c_str(),
+                FanDarcyGroundwater::bvp_cell_equation_only() ? "bvp_cell_equation.tif" : "bvp_seepage.tif");
   }
   PetscPrintf(PETSC_COMM_WORLD, "bvp: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
               snapshot_filename(params).c_str());
@@ -5181,12 +5213,13 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "model: " << params.model << "\n\n";
 
   f << "run:\n";
-  f << "  type: " << params.run_type << "\n";
+  if (own("run.type")) f << "  type: " << params.run_type << "\n";   // not a key of model: bvp
   f << "  initial_water_table: "
     << (params.initial_wt_path.empty() ? (params.supplied_wt ? "supplied" : "saturated") : params.initial_wt_path)
     << "\n";
-  // run.type: bvp reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing) and dev, and
-  // refuses them (parameters.cpp, read_bvp_section); it has its own section, written here.
+  // model: bvp reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing), dev and the
+  // per-step output (trace, extra_rasters), and refuses them (parameters.cpp, bvp_schema and bvp_refusals); it has its
+  // own section, written here.
   const bool bvp = params.bvp_run;
   if (bvp) {
     f << "\nbvp:\n";
@@ -5248,7 +5281,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  run_log: '" << params.textfilename << "'\n";
   f << "  if_exists: " << params.if_exists << "\n";
   f << "  verbosity: " << params.verbosity << "\n";
-  {  // ALL FOUR channels output.trace accepts -- dt, water_step, budget, fsm. It listed only the first
+  if (own("output.trace")) {  // ALL FOUR channels output.trace accepts -- dt, water_step, budget, fsm. It listed only the first
     // two, so a run using the budget or FSM trace recorded that it had used NEITHER: measured on
     // tests/budget_step_ledger, whose log carries 8 BUDGETTRACE lines while this file wrote `trace: []`.
     // A provenance record that under-reports the channels a run had open is worse than no record, since
@@ -5263,8 +5296,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    fsm: "        << (uc.fsm_trace      ? "true" : "false") << "\n";
     f << "    timing: "     << (params.trace_timing ? "true" : "false") << "\n";
   }
+  if (own("output.extra_rasters")) {
   f << "  extra_rasters:\n";
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";
+  }
 
   f << "\nboundaries:\n";
   f << "  land: " << Parameters::land_edge_name(params.land_edge) << "\n";

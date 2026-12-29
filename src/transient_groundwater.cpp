@@ -4478,7 +4478,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
 
 // =====================================================================================================================
-// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
+// THE BVP (model: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
 // level is in the lakes, and then solve Laplace's equation with a precipitation minus evapotranspiration source term
 // everywhere, and so solve everything as a boundary value problem."
 //
@@ -4731,11 +4731,24 @@ static PetscErrorCode BvpConverged(SNES snes, PetscInt it, PetscReal /*xnorm*/, 
   return 0;
 }
 
+// AN INSTRUMENT, NOT A BEHAVIOR (2026-12-29, branch bvp-lakeshore-limit; benchmark/bvp_lakeshore_limit): with
+// WTM_BVP_CELL_EQUATION set, a BVP run SOLVES NOTHING. It evaluates its cell equation once, AT THE STARTING TABLE
+// (run.initial_water_table, with each held cell at its level), and writes F_c for every land cell that is not held, in
+// m/yr and with its sign, as <outfile_prefix>bvp_cell_equation.tif in place of bvp_seepage.tif: F_c > 0 is the source
+// the table would need at that cell for the BVP's equation to hold there. Given a time run's settled table, that maps
+// what the time run adds to a cell and the BVP does not (benchmark/BVP_DESIGN.md, 2026-12-29). The table it writes is
+// the start, and bvp_lake_exchange.tif is the held cells' net groundwater outflow at the start. With the variable
+// unset nothing differs.
+bool bvp_cell_equation_only() {
+  static const bool on = std::getenv("WTM_BVP_CELL_EQUATION") != nullptr;
+  return on;
+}
+
 void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec lake_exchange) {
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   set_coefficient_widths(params);
-  g_Tbar          = false;   // solver.t_bar is refused under run.type: bvp: there is no step to average over
+  g_Tbar          = false;   // solver.t_bar is refused under model: bvp: there is no step to average over
   g_extended_soil = false;
   BvpCtx sc;
   sc.uc       = &uc;
@@ -4780,7 +4793,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   MPI_Allreduce(sums, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   sc.mean_R = all[1] > 0.0 ? all[0] / all[1] : 0.0;
   if (!(sc.mean_R > 0.0))
-    throw std::runtime_error("run.type: bvp: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
+    throw std::runtime_error("model: bvp: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
                              "positive, so bvp.tolerance_share has nothing to be a share of.");
   sc.tol = params.bvp_tolerance_share * sc.mean_R;
   PetscPrintf(PETSC_COMM_WORLD,
@@ -4844,8 +4857,9 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
                 static_cast<int>(params.bvp_max_iterations));
   }
 
+  const bool   equation_only = bvp_cell_equation_only();   // the instrument above: no solve
   const double t0 = MPI_Wtime();
-  PetscCallAbort(PETSC_COMM_WORLD, SNESSolve(snes, nullptr, uc.x));
+  if (!equation_only) PetscCallAbort(PETSC_COMM_WORLD, SNESSolve(snes, nullptr, uc.x));
   const double        wall = MPI_Wtime() - t0;
   SNESConvergedReason reason;
   PetscInt            its = 0;
@@ -4860,7 +4874,12 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   // THE BVP BUDGET (design, sec. 6), m3/yr, at the answer: what the cells that are not held take in and give off,
   // and their net groundwater outflow (to the held lakes and over the coasts, outlets and edges). The closure is the
   // free cells' residuals summed, so it is near 0 only if the solve converged and the cells' fluxes add up.
-  PetscCallAbort(PETSC_COMM_WORLD, SNESComputeFunction(snes, uc.x, fvec));   // the state at the answer
+  if (equation_only) {
+    PetscPrintf(PETSC_COMM_WORLD, "bvp: WTM_BVP_CELL_EQUATION is set: NO SOLVE WAS MADE. What follows is the cell equation and "
+                                  "the budget AT THE STARTING TABLE; bvp_cell_equation.tif holds F (m/yr) of every cell not held\n");
+    PetscCallAbort(PETSC_COMM_WORLD, BvpResidual(snes, uc.x, fvec, &sc));
+  } else
+    PetscCallAbort(PETSC_COMM_WORLD, SNESComputeFunction(snes, uc.x, fvec));   // the state at the answer
   {
     layout.update_ghosts(uc.x, uc.head_local);
     const auto head     = layout.read_local(uc.head_local);
@@ -4897,6 +4916,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
         b[2] += std::max(0.0, -sc.F[k]) * A;
         seep_out[c] = std::max(0.0, -sc.F[k]) * SECONDS_IN_A_YEAR;
       }
+      if (equation_only) seep_out[c] = sc.F[k] * SECONDS_IN_A_YEAR;   // the instrument: F itself, signed, pinned or free
     }
     double t[6];
     MPI_Allreduce(b, t, 6, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -4933,8 +4953,8 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   VecDestroy(&sc.recharge);
   VecDestroy(&sc.land_et);
   VecDestroy(&sc.met);
-  if (reason <= 0)
-    throw std::runtime_error(std::string("run.type: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
+  if (reason <= 0 && !equation_only)
+    throw std::runtime_error(std::string("model: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
                              "), so no answer is written. The BVPITER lines above say where it stood.");
 }
 

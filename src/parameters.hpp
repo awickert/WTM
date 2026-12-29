@@ -30,11 +30,18 @@ struct Parameters {
   bool    report_interval_is_time = false;   // true if the user gave a time (so report_steps is derived via deltat)
   double  report_interval_time    = std::numeric_limits<double>::signaling_NaN();  // the user's time value (s), if any
 
-  // model: fully_coupled | sequentially_coupled, the first line of every config (Andy, 2026-12-24; named by how each
-  // solves since 2026-12-27). `fully_coupled` is the lakes and the groundwater in one simultaneous solve;
-  // `sequentially_coupled` is groundwater, then surface water by FillSpillMerge, in turn (WTM v2.0.1 and its
-  // relatives). Each takes its own settings (model_keys, below).
+  // model: fully_coupled | sequentially_coupled | bvp, the first line of every config (Andy, 2026-12-24; named by how
+  // each solves since 2026-12-27; the BVP a model of its own since 2026-12-29). `fully_coupled` is the lakes and the
+  // groundwater in one simultaneous solve, stepped in time; `sequentially_coupled` is groundwater, then surface water
+  // by FillSpillMerge, in turn (WTM v2.0.1 and its relatives), stepped in time; `bvp` is the boundary-value problem:
+  // given known lake levels, the resting water table between them, solved once. Each takes its own settings
+  // (key_in_model, below). This member is what the FILE says, for the messages and the record.
   std::string model;
+  // WHOSE CELL EQUATION THE RUN SOLVES. The BVP's is the fully coupled model's (benchmark/BVP_DESIGN.md: the same
+  // transmissivity, the same faces, its evaporation where the stored water stands still), and there is one
+  // definition of it in the code. So whatever in the code asks "is this the fully coupled model's solve?" asks
+  // HERE, and never compares `model` with a name: a comparison would leave the BVP out, or tempt a second copy.
+  bool fully_coupled_equations() const { return model == "fully_coupled" || model == "bvp"; }
 
   std::string outfile_prefix = UNINIT_STR;
   std::string region         = UNINIT_STR;
@@ -351,7 +358,7 @@ struct Parameters {
   bool regions() const { return layout_kind == kRegions; }
   // Does the run hold the mask's land cells as a list, and no others (cell_list.hpp)? Otherwise its cells are the whole
   // raster's. The sequentially coupled model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
-  bool cells_in_a_list() const { return model == "fully_coupled" && regions(); }
+  bool cells_in_a_list() const { return fully_coupled_equations() && regions(); }
 
   // evaporation.surface_transition (method: implicit_sink only): the soil<->open-water ET sigmoid across the ground
   // surface. Config-owned -- these were reached only through -wtm_evap_taper_wtdc / -wtm_evap_taper_s, which the
@@ -452,9 +459,9 @@ struct Parameters {
   // either mode, the met share all of P in the fully coupled model (as `precipitation` with r = 0 would give), and the
   // sequentially coupled model's ET_eff tapering all of ET as before. Not written to full_config.yaml then.
   wtm::RunoffOf runoff_of = wtm::RunoffOf::surplus;
-  // run.type: bvp (model: fully_coupled; benchmark/BVP_DESIGN.md). The boundary-value run (BVP), its lake levels prescribed:
-  // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
-  // and the section is refused under any other.
+  // model: bvp (benchmark/BVP_DESIGN.md). The boundary-value problem (BVP), its lake levels prescribed: the groundwater
+  // solved once with no storage, against lakes held at given levels. Read only under that model, and the section is
+  // refused under the two time-stepping models. bvp_run is `model == "bvp"`, set where the section is read.
   //   bvp.lakes             raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
   //   bvp.solver            anderson | picard | newton (design, sec. 4)
   //   bvp.tolerance_share   the solve ends when no cell's equation asks for more than this share of the mean
@@ -551,13 +558,16 @@ double parse_time_seconds(const std::string& v, const char* key);
 const std::string& require_enum(const std::string& value, const char* key,
                                 std::initializer_list<const char*> allowed);
 
-// The keys that belong to ONE of the two models (parameters.cpp). A key absent from the table is taken by both.
+// The keys that belong to ONE model (parameters.cpp): a key of one of the two time-stepping models, or the BVP's own
+// section. A key absent from the table is taken by both time-stepping models. The BVP's keys are stated on their
+// own (bvp_schema, parameters.cpp).
 struct ModelKey {
-  std::string model;     // fully_coupled | sequentially_coupled: the model that takes the key
-  std::string instead;   // what to do about it under the other model
+  std::string model;     // fully_coupled | sequentially_coupled | bvp: the model that takes the key
+  std::string instead;   // what to do about it under another model
 };
 const std::map<std::string, ModelKey>& model_keys();
-// Does `model` take this key (a full dotted path)? The validator and the writer of full_config.yaml both ask here.
+// Does `model` (fully_coupled | sequentially_coupled | bvp) take this key (a full dotted path)? The validator and
+// the writer of full_config.yaml both ask here.
 bool key_in_model(const std::string& key, const std::string& model);
 
 // Phase 2b: translate the CLI-flag-backed config sections (solver / dev / boundaries / equilibrium_stop /

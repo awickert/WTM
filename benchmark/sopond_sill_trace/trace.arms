@@ -1,0 +1,7 @@
+WTM_TRACE_PLACE_CELL=5,9 sep4t sequentially_coupled 4 100yr 40 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=5,9 sep1t sequentially_coupled 1 100yr 10 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=5,9 sep16t sequentially_coupled 16 100yr 160 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=5,9 sep200t sequentially_coupled 200 100yr 2000 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=5,9 sep_s001t sequentially_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.001 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=5,8 sep4t_west sequentially_coupled 4 100yr 40 output.extra_rasters.post_groundwater=true
+WTM_TRACE_PLACE_CELL=4,9 sep4t_north sequentially_coupled 4 100yr 40 output.extra_rasters.post_groundwater=true

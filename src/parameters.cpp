@@ -37,15 +37,17 @@ namespace {
 // apply_config_config_petsc_options (the YAML->PetscOptions bridge in WTM.cpp, which owns solver / dev /
 // parallel / boundaries / evaporation / run.equilibrium_stop / surface_water.collection.sink /
 // output.verbosity). Both are covered here, so a key that only the bridge reads still validates.
-// tests/config_schema asserts that this table and the two reference files (config_fully_coupled.yaml,
-// config_sequentially_coupled.yaml) agree in both directions, which is what catches a key added to one and not the other.
-// Which keys belong to ONE of the two models is the table below it, model_keys().
+// tests/config_schema asserts that this table and the reference files (config_fully_coupled.yaml,
+// config_sequentially_coupled.yaml, config_bvp.yaml) agree in both directions, which is what catches a key added to one
+// and not the other.
+// THREE MODELS READ IT (2026-12-29). Which keys belong to ONE of the two time-stepping models is model_keys(), below
+// it. The BVP's keys are stated on their own, in bvp_schema(), and what it refuses by name in bvp_refusals().
 const std::map<std::string, std::set<std::string>>& config_schema() {
   static const std::map<std::string, std::set<std::string>> schema = {
       {"", {"model", "run", "time", "transmissivity", "surface_water", "evaporation", "boundaries", "solver",
             "dev", "parallel", "io", "output", "derived", "bvp"}},
       {"run", {"type", "initial_water_table", "equilibrium_stop"}},
-      // run.type: bvp only (benchmark/BVP_DESIGN.md); refused under any other run type below.
+      // model: bvp only (benchmark/BVP_DESIGN.md); refused under the two time-stepping models (model_keys).
       {"bvp", {"lakes", "solver", "tolerance_share", "max_iterations"}},
       {"run.equilibrium_stop", {"tol", "metric", "frac"}},
       {"time", {"total", "report_interval", "save_every_n_reports"}},
@@ -118,6 +120,80 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
   return schema;
 }
 
+// THE BVP'S KEYS (model: bvp; Andy, 2026-12-29: the BVP is its own model in the configuration). Every key the BVP
+// reads, by its parent path, in the form of config_schema() above, and stated ON ITS OWN: it is not the fully coupled
+// model's table with keys taken out, because the BVP is not a time run with parts switched off. It has no step, no
+// clock, no coupling passes and no transient solver, so it reads none of their keys; what it shares with the fully
+// coupled model is the cell equation, and with it the inputs, the transmissivity, the evaporation's one depth, the
+// smoothing widths and the layout. config_bvp.yaml shows exactly these keys, and tests/config_schema holds the two to
+// each other and holds every key here to the dictionary above.
+//   run       initial_water_table only: where the solve starts (the same key, read by the same lines, as in a time
+//             run). There is NO run.type: the model line says what the run is.
+//   output    no trace and no extra_rasters: both are written per step, and the BVP takes none.
+const std::map<std::string, std::set<std::string>>& bvp_schema() {
+  static const std::map<std::string, std::set<std::string>> bvp_keys = {
+      {"", {"model", "run", "bvp", "io", "output", "derived", "boundaries", "transmissivity", "evaporation",
+            "surface_water", "solver", "parallel"}},
+      {"run", {"initial_water_table"}},
+      {"bvp", {"lakes", "solver", "tolerance_share", "max_iterations"}},
+      {"io", {"source", "region", "time_start", "time_end"}},
+      {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity"}},
+      {"derived", {"ns_deg_per_cell", "ew_deg_per_cell", "southern_edge", "cells_per_degree",
+                   "ncells_x", "ncells_y"}},
+      {"boundaries", {"land"}},
+      {"transmissivity", {"fdepth", "additive_background_transmissivity"}},
+      {"transmissivity.fdepth", {"a", "b", "fmin"}},
+      {"evaporation", {"extinction_depth"}},
+      // routing: only `off` (no lakes in the model), and then only bvp.lakes: ground (read_bvp_section).
+      {"surface_water", {"routing", "runoff_ratio", "runoff_ratio_of"}},
+      {"solver", {"smoothing"}},
+      {"solver.smoothing", {"ksat_surface", "ksat_soilbottom", "storativity_surface"}},
+      {"parallel", {"threads_per_rank", "rank_cut", Parameters::kLayoutKey, Parameters::kOwnerMapKey}},
+  };
+  return bvp_keys;
+}
+
+// WHAT THE BVP REFUSES BY NAME, with the reason: keys of the time-stepping models that a person writing a BVP file
+// is likely to carry over, each of which would read as a setting and be none. `section.*` is every key of the section
+// that bvp_schema() does not hold. A key of the dictionary that is in neither table is refused too, with the plain
+// reason (why_not_in_model).
+const std::map<std::string, std::string>& bvp_refusals() {
+  static const std::map<std::string, std::string> refusals = {
+      {"run.type", "the BVP is a model of its own and has no run type: `model: bvp` says what the run is, and it reads "
+                   "the inputs of an equilibrium run. Remove the key."},
+      {"run.equilibrium_stop", "bvp.tolerance_share ends the solve. Remove the section."},
+      {"time", "the BVP has no clock: it solves once. Remove the section."},
+      {"surface_water.coupling", "the lakes are held, and nothing is passed between solves. Remove the section."},
+      {"dev", "every key of it is about the time-stepping solve. Remove the section."},
+      {"solver.*", "bvp.solver, bvp.tolerance_share and bvp.max_iterations are the BVP solve's; of solver only smoothing "
+                   "applies. Remove the key."},
+      {"output.trace", "its channels are written per step, and the BVP takes none; it prints BVPITER every iteration "
+                       "instead. Remove the section."},
+      {"output.extra_rasters", "post_groundwater is written after the routing that follows a step's solve, and the BVP has "
+                               "neither. Remove the section."},
+  };
+  return refusals;
+}
+
+// Why `model` does not take the key `full` (key_in_model said no), for the abort's message.
+std::string why_not_in_model(const std::string& full, const std::string& model) {
+  if (model != "bvp") {
+    // Under a time-stepping model, a key it does not take is a key of one other model: its own entry in
+    // model_keys(), or the entry of the section it lies in (key_in_model).
+    std::string k = full;
+    while (!model_keys().count(k)) k = k.substr(0, k.rfind('.'));
+    const ModelKey& owner = model_keys().at(k);
+    return "  '" + k + "' belongs to model: " + owner.model + ", and this file says model: " + model + ".\n      " + owner.instead;
+  }
+  const auto& refusals = bvp_refusals();
+  auto r = refusals.find(full);
+  if (r == refusals.end() && full.find('.') != std::string::npos) r = refusals.find(full.substr(0, full.rfind('.')) + ".*");
+  if (r != refusals.end()) return "  '" + full + "' is not read by model: bvp: " + r->second;
+  if (const auto mk = model_keys().find(full); mk != model_keys().end())
+    return "  '" + full + "' belongs to model: " + mk->second.model + ", and this file says model: bvp.\n      Remove it: the BVP does not read it.";
+  return "  '" + full + "' is a key of the two time-stepping models, and this file says model: bvp.\n      Remove it: the BVP does not read it.";
+}
+
 // Levenshtein, for "did you mean". Small strings; the naive two-row version is plenty.
 int edit_distance(const std::string& a, const std::string& b) {
   std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
@@ -132,7 +208,7 @@ int edit_distance(const std::string& a, const std::string& b) {
 }
 
 // Walk the tree and collect EVERY key this model does not take, with its full dotted path: a key no model
-// knows, and a key that belongs to the other model (model_keys).
+// knows, and a key that another model takes and this one does not (key_in_model).
 void collect_unknown_keys(const YAML::Node& node, const std::string& path, const std::string& model,
                           std::vector<std::string>& errs) {
   const auto& schema = config_schema();
@@ -170,9 +246,7 @@ void collect_unknown_keys(const YAML::Node& node, const std::string& path, const
       continue;  // do not descend into an unknown section; its children would all be noise
     }
     if (!key_in_model(full, model)) {
-      const ModelKey& mk = model_keys().at(full);
-      errs.push_back("  '" + full + "' belongs to model: " + mk.model + ", and this file says model: " + model +
-                     ".\n      " + mk.instead);
+      errs.push_back(why_not_in_model(full, model));
       continue;
     }
     if (kv.second.IsMap()) collect_unknown_keys(kv.second, full, model, errs);
@@ -206,10 +280,12 @@ void validate_config_keys(const YAML::Node& root, const std::string& model, cons
 
 }  // namespace
 
-// WHICH KEYS BELONG TO ONE MODEL. A key that is not here is taken by both. This is the one place that says
-// so: the validator above refuses by it, and the writer of full_config.yaml (WTM.cpp) leaves out by it, so
-// what a run records is always a file the same model accepts. `instead` is what a person who wrote the key
-// under the other model needs to know.
+// WHICH KEYS BELONG TO ONE MODEL, of the two that step in time and of the BVP's own section. A key that is not here
+// is taken by both time-stepping models; what the BVP takes is bvp_schema(), stated on its own. key_in_model() is
+// the one place that answers for all three: the validator above refuses by it, and the writer of full_config.yaml
+// (WTM.cpp) leaves out by it, so what a run records is always a file the same model accepts. `instead` is what a
+// person who wrote the key under another model needs to know. A section named here is owned whole: its keys need no
+// entries of their own.
 const std::map<std::string, ModelKey>& model_keys() {
   static const std::map<std::string, ModelKey> keys = {
       {"surface_water.coupling.tolerance_share",
@@ -242,19 +318,24 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"solver.newton.dt0", {"sequentially_coupled", "Remove it: the fully coupled model does not use the Newton solver."}},
       {"dev.storage_form", {"sequentially_coupled", "Remove it: the fully coupled model always uses the volume form."}},
       {"bvp",
-       {"fully_coupled", "run.type: bvp belongs to model: fully_coupled: its evaporation is the fully coupled model's, taken "
-                         "where the stored water stands still. Remove the section, or state model: fully_coupled."}},
-      {"bvp.lakes", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
-      {"bvp.solver", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
-      {"bvp.tolerance_share", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
-      {"bvp.max_iterations", {"fully_coupled", "Remove it: run.type: bvp belongs to model: fully_coupled."}},
+       {"bvp", "The bvp section holds the BVP's own settings, and a time-stepping run reads none of them. Remove the "
+               "section, or state model: bvp (config_bvp.yaml)."}},
   };
   return keys;
 }
 
 bool key_in_model(const std::string& key, const std::string& model) {
-  const auto it = model_keys().find(key);
-  return it == model_keys().end() || model == it->second.model;
+  if (model == "bvp") {   // the BVP's keys are stated on their own
+    const auto dot = key.rfind('.');
+    const auto it  = bvp_schema().find(dot == std::string::npos ? std::string() : key.substr(0, dot));
+    return it != bvp_schema().end() && it->second.count(dot == std::string::npos ? key : key.substr(dot + 1)) > 0;
+  }
+  // A time-stepping model takes a key unless the key, or a section it lies in, belongs to another model.
+  for (std::string k = key;; k = k.substr(0, k.rfind('.'))) {
+    const auto it = model_keys().find(k);
+    if (it != model_keys().end() && model != it->second.model) return false;
+    if (k.find('.') == std::string::npos) return true;
+  }
 }
 
 const std::string& require_enum(const std::string& value, const char* key,
@@ -317,56 +398,18 @@ static void refuse_duplicate_keys(const std::string& config_file) {
                              "discarded without a word. Delete the duplicate and state the value once.");
 }
 
-// run.type: bvp (benchmark/BVP_DESIGN.md, sec. 7). Its own section, and the keys nothing in a BVP run
-// reads REFUSED BY NAME: a BVP run has no step, no clock, no coupling passes and no transient solver, so a key of
-// theirs written into its file would read as a setting and be none. The `bvp` section is refused under any other
-// run type for the same reason. Called before anything else is read, so the time keys a BVP run has no use for
-// are given here the values that let the rest of the parse go through: one report of one nominal year, which
-// nothing in a BVP run reads.
+// model: bvp (benchmark/BVP_DESIGN.md, sec. 7): the BVP's own section. Which keys the BVP takes, and which it refuses
+// by name, were settled before this by validate_config_keys (bvp_schema, bvp_refusals), and its section in a file of
+// a time-stepping model was refused there too. Called before anything else is read, so the time keys the BVP has
+// no use for are given here the values that let the rest of the parse go through: one report of one nominal year,
+// which nothing in the BVP reads.
 static void read_bvp_section(Parameters& p, const YAML::Node& root) {
-  const bool bvp = root["run"]["type"] && root["run"]["type"].as<std::string>() == "bvp";
-  if (!bvp) {
-    if (root["bvp"])
-      throw std::runtime_error("config: the `bvp` section is read under run.type: bvp only, and this file says run.type: " +
-                               (root["run"]["type"] ? root["run"]["type"].as<std::string>() : std::string("(none)")) +
-                               ". Remove the section, or state run.type: bvp.");
-    return;
-  }
-  if (p.model != "fully_coupled")
-    throw std::runtime_error("config: run.type: bvp belongs to model: fully_coupled (its evaporation is the fully coupled model's, "
-                             "where the stored water stands still); this file says model: " + p.model + ".");
-  std::vector<std::string> refused;
+  if (p.model != "bvp") return;
   // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
   // Absent is an UNDEFINED node, which tests false; YAML::Node() is a null node, which tests true.
   const auto child = [](const YAML::Node& n, const char* k) {
     return (n && n.IsMap()) ? n[k] : YAML::Node(YAML::NodeType::Undefined);
   };
-  const auto refuse_section = [&](const YAML::Node& n, const std::string& name) {
-    if (n) refused.push_back(name);
-  };
-  refuse_section(root["time"], "time (a BVP run has no clock: it solves once)");
-  refuse_section(child(root["run"], "equilibrium_stop"), "run.equilibrium_stop (bvp.tolerance_share ends the solve)");
-  refuse_section(child(root["surface_water"], "coupling"), "surface_water.coupling (the lakes are held, and nothing is passed between solves)");
-  refuse_section(root["dev"], "dev (every key of it is about the time-stepping solve)");
-  if (const auto s = root["solver"])
-    for (const auto& kv : s) {
-      const std::string k = kv.first.as<std::string>();
-      if (k != "smoothing")
-        refused.push_back("solver." + k + " (bvp.solver, bvp.tolerance_share and bvp.max_iterations are the BVP solve's; "
-                          "of solver only smoothing applies)");
-    }
-  for (const char* ch : {"dt", "water_step", "budget", "fsm", "timing"})
-    if (const auto t = child(child(root["output"], "trace"), ch); t && t.as<bool>())
-      refused.push_back(std::string("output.trace.") + ch + ": true (it is written per step, and a BVP run takes none; it prints "
-                        "BVPITER every iteration instead)");
-  if (const auto pg = child(child(root["output"], "extra_rasters"), "post_groundwater"); pg && pg.as<bool>())
-    refused.push_back("output.extra_rasters.post_groundwater: true (there is no routing after the solve)");
-  if (!refused.empty()) {
-    std::string msg = "config: run.type: bvp does not read these, so they are refused rather than ignored:\n";
-    for (const auto& r : refused) msg += "  " + r + "\n";
-    msg += "See the bvp section of config_fully_coupled.yaml and benchmark/BVP_DESIGN.md.";
-    throw std::runtime_error(msg);
-  }
   p.bvp_run = true;
   if (const auto s = root["bvp"]) {
     if (auto n = s["lakes"]) {
@@ -396,7 +439,10 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
   if (child(root["surface_water"], "routing") && p.bvp_lakes != "ground")
     throw std::runtime_error("config: bvp.lakes: " + p.bvp_lakes + " holds lakes, and surface_water.routing: off runs the model "
                              "without lakes, so the BVP answer would start a run that has none. Use bvp.lakes: ground there.");
-  // The clock the rest of the parse expects, which nothing in a BVP run reads (see above).
+  // What the run is, inside the code (WTM.cpp reads the inputs of an equilibrium run for it). Not a key: under
+  // model: bvp run.type is refused (bvp_refusals).
+  p.run_type = "bvp";
+  // The clock the rest of the parse expects, which nothing in the BVP reads (see above).
   p.deltat                = 31536000.0;
   p.total_time            = p.deltat;
   p.report_steps          = 1;
@@ -408,8 +454,8 @@ static void read_bvp_section(Parameters& p, const YAML::Node& root) {
 //   evaporation.extinction.shape    the taper's shape with depth    line | curve; default per method
 //   evaporation.extinction.acts_on  what the taper acts on          all | deficit | none; default per method
 //   evaporation.surface_transition  the blend at the surface        wtd_center, logistic_width (implicit_sink only)
-// Under model: fully_coupled none of them is in the file (model_keys refuses them), so this sets the defaults, which
-// resolve_defaults.cpp then replaces with the fully coupled model's own switches, as before.
+// Under model: fully_coupled and model: bvp none of them is in the file (key_in_model refuses them), so this sets the
+// defaults, which resolve_defaults.cpp then replaces with the fully coupled model's own switches, as before.
 //
 // THE NAMES are written in this function and in the two that invert it below, and nowhere else in the code.
 //
@@ -517,8 +563,8 @@ Parameters::Parameters(const std::string& config_file) {
   if (!root.IsMap()) {
     throw std::runtime_error("config file '" + config_file + "' is not a YAML mapping. The config format is "
                              "nested YAML: a `model:` line and sections (run / time / io / output / "
-                             "transmissivity / surface_water / solver / ...) -- see config_fully_coupled.yaml and "
-                             "config_sequentially_coupled.yaml. (A legacy 'key value' .cfg "
+                             "transmissivity / surface_water / solver / ...) -- see config_fully_coupled.yaml, "
+                             "config_sequentially_coupled.yaml and config_bvp.yaml. (A legacy 'key value' .cfg "
                              "will trip this.)");
   }
   // WHICH MODEL, required in every file (Andy, 2026-12-24: "to keep it specific"). It decides which keys the
@@ -528,10 +574,12 @@ Parameters::Parameters(const std::string& config_file) {
         "config file '" + config_file + "' does not say which model to run. Add ONE of these lines at the top:\n"
         "    model: fully_coupled           the lakes and the groundwater in one simultaneous solve\n"
         "    model: sequentially_coupled    groundwater, then surface water by FillSpillMerge, in turn (WTM v2.0.1 and its relatives)\n"
+        "    model: bvp                     the resting water table between known lake levels, solved once (no time stepping)\n"
         "A file written before this line existed (2026-12-24) translates so:\n"
         "    surface_water.routing: in_solve, or no routing stated  ->  model: fully_coupled, and remove routing\n"
         "    surface_water.routing: continuous | impulse | off      ->  model: sequentially_coupled, and keep routing\n"
-        "Each model takes its own settings: config_fully_coupled.yaml and config_sequentially_coupled.yaml list them.");
+        "Each model takes its own settings: config_fully_coupled.yaml, config_sequentially_coupled.yaml and config_bvp.yaml "
+        "list them.");
   // The two values were RENAMED by how each model solves (Andy, 2026-12-27). Refused by name: "unknown value"
   // would not say which new value is the same run.
   {
@@ -543,7 +591,16 @@ Parameters::Parameters(const std::string& config_file) {
           "    model: separate    ->  model: sequentially_coupled  (groundwater, then surface water by FillSpillMerge, in turn)\n"
           "Nothing else in the file changes, and the run is the same.");
   }
-  model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled"});
+  model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled", "bvp"});
+  // run.type: bvp BECAME model: bvp (Andy, 2026-12-29: the BVP is its own model in the configuration). Refused by
+  // name under every model: "unknown value" would not say where the BVP went, and under model: bvp itself the key
+  // is not one (bvp_refusals).
+  if (auto n = root["run"]["type"]; n && n.as<std::string>() == "bvp")
+    throw std::runtime_error(
+        "config: run.type: bvp became `model: bvp` (2026-12-29): the BVP is a model of its own, beside fully_coupled and "
+        "sequentially_coupled, and is no longer a run type of the fully coupled model. Write `model: bvp` as the first "
+        "line of the file and remove run.type. The bvp section and run.initial_water_table stay as they are, and the "
+        "answer is the same. config_bvp.yaml lists the BVP's settings.");
   // dev.evaporation_path and dev.lake_path became the fully coupled model (2026-12-21, 2026-12-24). Refused
   // by name: "unknown key" would not say where the method went.
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
@@ -625,7 +682,7 @@ Parameters::Parameters(const std::string& config_file) {
   // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
   // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
   validate_config_keys(root, model, config_file);
-  read_bvp_section(*this, root);   // run.type: bvp: its section, and the keys it refuses
+  read_bvp_section(*this, root);   // model: bvp: its section
 
   // Each key is read only if present; an absent key keeps the member's default, and check() below enforces
   // the ones that must be set (matching the previous parser's behavior). Chained operator[] on an absent
@@ -761,16 +818,22 @@ Parameters::Parameters(const std::string& config_file) {
   // instead of naming a coupling that never happened. REQUIRED (Andy, 2026-12-24): the three are different
   // runs, so the file says which.
   //
+  // The BVP's cell equation is the fully coupled model's (fully_coupled_equations), and so is its one value here.
+  //
   // The fully coupled model has no way of routing to choose: the lakes are followed inside the groundwater solve and
   // FillSpillMerge moves no lake water between solves. The machinery around the solve (the depression
   // hierarchy, the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
   // it; `model` is what makes the difference (resolve_defaults.cpp). The one value it takes is `off`: GROUNDWATER
   // ONLY (2026-12-25), no lakes and no FillSpillMerge, with the same solver and the same evaporation. What reaches
   // the surface then leaves the model, booked as run off to the ocean (shed_unrouted_surface_water, WTM.cpp).
-  if (model == "fully_coupled") {
+  if (fully_coupled_equations()) {
     bool lakes = true;
     if (auto n = root["surface_water"]["routing"]) {
       const std::string r = n.as<std::string>();
+      if (r != "off" && model == "bvp")
+        throw std::runtime_error(
+            "config: surface_water.routing under model: bvp may only be off (no lakes in the model, and then only "
+            "bvp.lakes: ground), got '" + r + "'. Remove the key: bvp.lakes says which lakes are held.");
       if (r != "off")
         throw std::runtime_error(
             "config: surface_water.routing under model: fully_coupled may only be off (groundwater only: no lakes), got '" + r +
@@ -1192,7 +1255,7 @@ Parameters::Parameters(const std::string& config_file) {
     for (const wtm::Across kind : kinds)
       if (asked == land_edge_name(kind)) land_edge = kind;
     if (cells_in_a_list() && land_edge != wtm::Across::CATCHMENT_BOUNDARY)
-      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: fully_coupled with parallel." +
+      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: " + model + " with parallel." +
                                kLayoutKey + ": " + kRegions + " the run has no raster, only the study area's cells: every edge of it is a coast, "
                                "where the mask has ocean, or a catchment boundary. State boundaries.land: " +
                                land_edge_name(wtm::Across::CATCHMENT_BOUNDARY) + ", or leave the key out");
@@ -1381,7 +1444,7 @@ void Parameters::print() const {
   std::cout << "c total_time (s)         = " << total_time << std::endl;
   std::cout << "c total_reports          = " << total_reports << std::endl;
   std::cout << "c save_nreport_interval  = " << save_nreport_interval << std::endl;
-  if (bvp_run) {   // run.type: bvp (benchmark/BVP_DESIGN.md); the time lines above are not read by it
+  if (bvp_run) {   // model: bvp (benchmark/BVP_DESIGN.md); the time lines above are not read by it
     std::cout << "c bvp.lakes          = " << bvp_lakes << (bvp_lakes == "raster" ? ":" + bvp_lakes_raster : std::string()) << std::endl;
     std::cout << "c bvp.solver         = " << bvp_solver << std::endl;
     std::cout << "c bvp.tolerance_share = " << bvp_tolerance_share << std::endl;
