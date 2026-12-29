@@ -11,6 +11,14 @@
 # boundary closed). The physics is the fully coupled model's own (config_fully_coupled.yaml): the same
 # transmissivity, the same faces, and its evaporation where the stored water stands still.
 #
+# ITS LIMIT, AT A LAKESHORE (benchmark/BVP_DESIGN.md, section 10; measured 2026-12-29). The BVP puts each lake's edge
+# at a cell edge: a cell is held at the lake's level or is left with its rain alone. The time-stepping model can also
+# rest with a lake stopped at the ground of a shore cell, which it keeps wetting from above; around such a cell the
+# BVP's water table is too low. On Minneopa Creek at 30 m, given a settled run's own lakes, the BVP's table is within
+# 1 mm of that run's at about 94 % of the cells between the lakes and within 1 cm at more than 99 %; it is lower by up
+# to 0.2058 m, within 26 cells of a lake. In the raster of lake levels, count as lake every cell whose ground the
+# lake's level reaches: a shore cell left out by a rounding of its level is left free, and the table falls there.
+#
 # WHAT IT WRITES, beside each other (outfile_prefix):
 #   <prefix>000000000_0yr.tif         THE WATER TABLE (depth below the ground, m; a lake cell's is its lake's depth).
 #                                     Any run starts from it with run.initial_water_table: <that path>.
