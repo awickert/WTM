@@ -48,7 +48,12 @@ message(STATUS "Found PETSc ${PETSC_VERSION}")
 # EXCLUDE_FROM_ALL leaves its apps and tiled programs unbuilt. Its own unit tests are its own to run: WITH_TESTS is ON
 # by default there, which would call enable_testing() and add its test directory to this project.
 set(WITH_TESTS OFF)
+# RichDEM looks for Boost.Serialization and, where it finds one (Agate's system Boost 1.66; not every machine), compiles
+# every user of its headers with RICHDEM_USE_BOOST_SERIALIZATION and links Boost into them. WTM serializes no Array2D,
+# so RichDEM is not let look: the build is then the same with and without a Boost on the machine.
+set(CMAKE_DISABLE_FIND_PACKAGE_Boost ON)
 add_subdirectory(common/richdem EXCLUDE_FROM_ALL)
+unset(CMAKE_DISABLE_FIND_PACKAGE_Boost)
 # The depression hierarchy (common/dephier, a submodule), taken in for its headers alone: the target `dephier`. Taken
 # in so, it builds none of its own programs and no RichDEM of its own: its headers use the `richdem` target above.
 add_subdirectory(common/dephier EXCLUDE_FROM_ALL)
