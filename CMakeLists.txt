@@ -44,6 +44,9 @@ pkg_check_modules(PETSC PETSc>=3.17.1 IMPORTED_TARGET REQUIRED)
 message(STATUS "Found PETSc ${PETSC_VERSION}")
 
 add_subdirectory(common/richdem EXCLUDE_FROM_ALL)
+# The depression hierarchy (common/dephier, a submodule), taken in for its headers alone: the target `dephier`. Taken
+# in so, it builds none of its own programs and no RichDEM of its own: its headers use the `richdem` target above.
+add_subdirectory(common/dephier EXCLUDE_FROM_ALL)
 add_subdirectory(common/fmt EXCLUDE_FROM_ALL)
 add_subdirectory(common/yaml-cpp EXCLUDE_FROM_ALL)
 
@@ -79,7 +82,7 @@ add_library(wtm
   src/update_effective_storativity.cpp
 )
 target_compile_options(wtm PRIVATE -Wfloat-conversion -Wall -Wextra -pedantic -Wshadow)
-target_link_libraries(wtm PUBLIC richdem OpenMP::OpenMP_CXX fmt::fmt PkgConfig::PETSC yaml-cpp::yaml-cpp)
+target_link_libraries(wtm PUBLIC dephier richdem OpenMP::OpenMP_CXX fmt::fmt PkgConfig::PETSC yaml-cpp::yaml-cpp)
 target_compile_features(wtm PUBLIC cxx_std_20)
 # git_version.cpp includes the generated wtm_git_version.hpp; regenerate it (and re-fire the dirty warning)
 # before wtm builds.
@@ -106,7 +109,7 @@ add_executable(dephier.x
   src/grid_geometry.cpp   # ONE copy of the cell geometry, shared with wtm.x -- see grid_geometry.hpp
 )
 target_compile_options(dephier.x PRIVATE -Wfloat-conversion -Wall -Wextra -pedantic -Wshadow)
-target_link_libraries(dephier.x PRIVATE richdem OpenMP::OpenMP_CXX fmt::fmt yaml-cpp::yaml-cpp)
+target_link_libraries(dephier.x PRIVATE dephier richdem OpenMP::OpenMP_CXX fmt::fmt yaml-cpp::yaml-cpp)
 target_compile_features(dephier.x PRIVATE cxx_std_20)
 add_sanitizers(dephier.x)
 
