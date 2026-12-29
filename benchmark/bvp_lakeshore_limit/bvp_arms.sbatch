@@ -13,12 +13,14 @@
 #   (1) the lake rasters from the settled table (lakeshore.py levels): wet, at1e-6 (the arm A3 of 2026-12-26), at1e-9
 #       (raster:atground of tests/bvp_equals_equilibrium); a BVP run for each; its answer against the settled table
 #       at the cells not held (lakeshore.py stats)
-#   (2) ceq: the BVP's cell equation evaluated AT THE SETTLED TABLE (WTM_BVP_CELL_EQUATION; lakes at1e-9), and
-#       ceqself: the same AT THE BVP's OWN ANSWER of the at1e-9 arm, which checks the instrument: there F must be within
-#       the solve's tolerance at every cell not pinned
-#   (3) F against the extended FSM's give, cell by cell, and the lakes counted (lakeshore.py residual)
-#   (4) sheet: the BVP of the at1e-9 arm with the give of the cells below their surface added to their precipitation
-#       (the switch test; tests/bvp_equals_equilibrium's bowl_spilling_flat_sill_atground_sheet does this on its fixture)
+#   (2) ceqself: the BVP's cell equation (WTM_BVP_CELL_EQUATION) AT THE BVP's OWN ANSWER of the at1e-9 arm, which checks
+#       the instrument: there F must be within the solve's tolerance at every cell not pinned. Then, for each of the two
+#       widths of "at its ground" (hold = at1e-9, at1e-6):
+#       ceq_<hold>: the cell equation evaluated AT THE SETTLED TABLE, the cells of <hold> held
+#   (3) F against the extended FSM's give, cell by cell, and the lakes counted (lakeshore.py residual -> res_<hold>/)
+#   (4) sheet_<hold>: the BVP of the <hold> arm with the give of the cells below their surface added to their
+#       precipitation (the switch test; tests/bvp_equals_equilibrium's bowl_spilling_flat_sill_atground_sheet does this
+#       on its fixture)
 #     sbatch --output=<OUT>/bvp-%j.out --export=ALL,TREE=<built tree>,OUT=<dir>,CASE=landmark bvp_arms.sbatch
 set -uo pipefail
 TREE=${TREE:?a built tree}; OUT=${OUT:?where the runs are}; CASE=${CASE:-landmark}
@@ -65,9 +67,6 @@ for arm in wet at1e-6 at1e-9; do
   run "$arm" && python3 "$S/lakeshore.py" stats "$RUNS/${arm}_000000000_0yr.tif" "$SAT" "$RUNS/$arm.tif" "$IN" "$arm"
 done
 
-config ceq "$RUNS/at1e-9.tif" "$SAT"
-WTM_BVP_CELL_EQUATION=1 run ceq
-python3 "$S/lakeshore.py" same "$RUNS/ceq_000000000_0yr.tif" "$SAT" "$IN"
 config ceqself "$RUNS/at1e-9.tif" "$RUNS/at1e-9_000000000_0yr.tif"
 WTM_BVP_CELL_EQUATION=1 run ceqself
 python3 - "$RUNS" "$IN" <<'PY'
@@ -85,8 +84,15 @@ print(f"CEQSELF the instrument at the BVP's own answer (arm at1e-9; its toleranc
       f"the others {int(below.sum())}: max |F| {np.abs(F[below]).max():.3e} m/yr, median |F| {np.median(np.abs(F[below])):.3e}, cells with |F| over 1e-4 m/yr {int((np.abs(F[below]) > 1e-4).sum())}")
 PY
 
-python3 "$S/lakeshore.py" residual "$RUNS/ceq_bvp_cell_equation.tif" "$RUNS/at1e-9.tif" "$SAT" "$IN" "$RUNS" "$RUNS"/eq.give.[0-9]* || exit 1
 
-config sheet "$RUNS/at1e-9.tif" saturated "$RUNS/sheet_inputs"
-run sheet && python3 "$S/lakeshore.py" stats "$RUNS/sheet_000000000_0yr.tif" "$SAT" "$RUNS/at1e-9.tif" "$IN" sheet
+# (2) to (4) at both widths of "at its ground": the cells a width does not hold have an equation, and are in F
+for hold in at1e-9 at1e-6; do
+  echo; echo "BVP ===== the cell equation at the settled table, the give, and the switch test, with the hold $hold ====="
+  config "ceq_$hold" "$RUNS/$hold.tif" "$SAT"
+  WTM_BVP_CELL_EQUATION=1 run "ceq_$hold"
+  python3 "$S/lakeshore.py" same "$RUNS/ceq_${hold}_000000000_0yr.tif" "$SAT" "$IN"
+  python3 "$S/lakeshore.py" residual "$RUNS/ceq_${hold}_bvp_cell_equation.tif" "$RUNS/$hold.tif" "$SAT" "$IN" "$RUNS/res_$hold" "$RUNS"/eq.give.[0-9]* || exit 1
+  config "sheet_$hold" "$RUNS/$hold.tif" saturated "$RUNS/res_$hold/sheet_inputs"
+  run "sheet_$hold" && python3 "$S/lakeshore.py" stats "$RUNS/sheet_${hold}_000000000_0yr.tif" "$SAT" "$RUNS/$hold.tif" "$IN" "sheet_$hold"
+done
 echo "BVP done"

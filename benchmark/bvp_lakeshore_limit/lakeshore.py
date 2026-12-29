@@ -228,39 +228,79 @@ def cmd_residual(feq, lvp, sat, inp, out, gives):
     has = free & (Gfree > 0)
     print(f"\n{T} THE IDENTITY UNDER TEST: F = the give at the cells given the sheet, and 0 at every other cell not held.")
     print(f"{T} (a) cells given the sheet that are not held (they have an equation): {int(has.sum())} of {len(sheet)} "
-          f"(the others are held: w >= -1e-9 m, {int((held & (Gfree > 0)).sum())})")
+          f"(the others are held: {int((held & (Gfree > 0)).sum())})")
     if has.any():
         e = (F - Gfree)[has]
         print(f"{T}     sum of F x area there {(F * area)[has].sum():.6e} m3/yr; sum of give x area {(Gfree * area)[has].sum():.6e} m3/yr; "
               f"F - give, m/yr: median {np.median(e):.3e}, median |.| {np.median(np.abs(e)):.3e}, max |.| {np.abs(e).max():.3e}; "
               f"cells with |F - give| over 1e-3 m/yr {int((np.abs(e) > 1e-3).sum())}, over 1e-2 {int((np.abs(e) > 1e-2).sum())}; "
               f"sum of |F - give| x area {(np.abs(F - Gfree) * area)[has].sum():.6e} m3/yr")
+    # THE OTHER CELLS NOT HELD, in two sets by a width of mine (EDGE, 1e-6 m; the 2026-12-26 arm's "at its ground"):
+    #   deep   more than EDGE below their ground: the BVP's equation F = 0 applies as it stands
+    #   edge   within EDGE of their ground (none when the hold is at1e-6): F < 0 there is seepage, which the BVP's cap at
+    #          the ground sheds as well (no difference); F > 0 there is a cell that loses water through the ground and is
+    #          kept at its ground all the same, so it is supplied from above
+    EDGE = 1e-6
     rest = free & ~has
-    Fr = F[rest]
-    print(f"{T} (b) the other cells not held ({int(rest.sum())}): F should be 0. median |F| {np.median(np.abs(Fr)):.3e}, 99th percentile "
-          f"{np.percentile(np.abs(Fr), 99):.3e}, max F {Fr.max():.6e}, min F {Fr.min():.6e} m/yr; sum of F x area where F > 0 "
-          f"{(F * area)[rest & (F > 0)].sum():.6e}, where F < 0 {(F * area)[rest & (F < 0)].sum():.6e} m3/yr")
+    deep, edge = rest & (w < -EDGE), rest & (w >= -EDGE)
     dist = ndimage.distance_transform_edt(~held)
-    print(f"{T} (c) HOW MUCH OF F THE GIVE ACCOUNTS FOR, at each width tau (the cells not held with |F| > tau; the widths are mine, to count):")
-    print(f"{T}     tau (m/yr)   cells   of them given the sheet   sum |F| x area (m3/yr)   of it at the cells given the sheet   left after the give: "
-          f"cells with |F - give| > tau, sum |F - give| x area (m3/yr)")
     R = F - Gfree
-    for tau in (1e-5, 1e-4, 1e-3, 1e-2, 1e-1):
-        b = free & (np.abs(F) > tau)
-        lb = free & (np.abs(R) > tau)
-        print(f"{T}     {tau:g}   {int(b.sum())}   {int((b & has).sum())}   {(np.abs(F) * area)[b].sum():.6e}   {(np.abs(F) * area)[b & has].sum():.6e}   "
-              f"{int(lb.sum())}   {(np.abs(R) * area)[lb].sum():.6e}")
-    tau = 1e-3
-    lb = free & (np.abs(R) > tau)
-    if lb.any():
-        print(f"{T} (d) THE REMAINDER, cells not held with |F - give| > {tau:g} m/yr: {int(lb.sum())}; of them given the sheet {int((lb & has).sum())}, "
-              f"positive {int((lb & (R > 0)).sum())}, negative {int((lb & (R < 0)).sum())}; settled depth: median {np.median(w[lb]):.3f} m, min {w[lb].min():.3f}; "
-              f"distance to the nearest held cell: median {np.median(dist[lb]):.1f}, max {dist[lb].max():.1f} cells; beside (8 neighbors) a cell given "
-              f"water {int((lb & ndimage.binary_dilation(G > 0, structure=np.ones((3, 3)))).sum())}")
-        print(f"{T}     the fifteen largest |F - give|: (row, col) F, give, settled w, ground, distance to a held cell")
-        for k in np.argsort(-np.where(lb, np.abs(R), 0.0).ravel())[:15]:
-            r, c = divmod(int(k), nx)
-            print(f"{T}       ({r},{c}) {F[r, c]: .6f} {Gfree[r, c]: .6f} {w[r, c]: .6f} {z[r, c]:.4f} {dist[r, c]:.1f}")
+    print(f"{T} (b) the other cells not held, MORE than {EDGE:g} m below their ground ({int(deep.sum())}): F should be 0.")
+    if deep.any():
+        Fd = F[deep]
+        print(f"{T}     median |F| {np.median(np.abs(Fd)):.3e}, 99th percentile {np.percentile(np.abs(Fd), 99):.3e}, max F {Fd.max():.6e}, min F {Fd.min():.6e} m/yr; "
+              f"sum of F x area where F > 0 {(F * area)[deep & (F > 0)].sum():.6e}, where F < 0 {(F * area)[deep & (F < 0)].sum():.6e} m3/yr; cells with |F| over "
+              f"1e-4 m/yr {int((np.abs(Fd) > 1e-4).sum())}, over 1e-3 {int((np.abs(Fd) > 1e-3).sum())}, over 1e-2 {int((np.abs(Fd) > 1e-2).sum())}")
+        lb = deep & (np.abs(F) > 1e-3)
+        if lb.any():
+            print(f"{T}     those over 1e-3 m/yr: settled depth median {np.median(w[lb]):.4f} m, shallowest {w[lb].max():.3e}, deepest {w[lb].min():.3f}; distance to the "
+                  f"nearest held cell median {np.median(dist[lb]):.1f}, max {dist[lb].max():.1f} cells; the fifteen largest: (row, col) F, settled w, ground, distance")
+            for k in np.argsort(-np.where(lb, np.abs(F), 0.0).ravel())[:15]:
+                r, c = divmod(int(k), nx)
+                print(f"{T}       ({r},{c}) {F[r, c]: .6f} {w[r, c]: .3e} {z[r, c]:.4f} {dist[r, c]:.1f}")
+    print(f"{T} (c) the other cells not held, WITHIN {EDGE:g} m of their ground ({int(edge.sum())}):")
+    if edge.any():
+        neg, pos = edge & (F < 0), edge & (F > 1e-3)
+        print(f"{T}     F < 0 (seepage; the BVP's cap sheds it too): {int(neg.sum())} cells, {(F * area)[neg].sum():.6e} m3/yr")
+        print(f"{T}     F > 1e-3 m/yr (losing water through the ground, and kept at the ground: SUPPLIED FROM ABOVE, with no give in the trace): "
+              f"{int(pos.sum())} cells, {(F * area)[pos].sum():.6e} m3/yr, F max {F[pos].max() if pos.any() else 0.0:.6f}, median {np.median(F[pos]) if pos.any() else 0.0:.6f} m/yr; "
+              f"settled depth min {w[pos].min() if pos.any() else 0.0:.3e} m; distance to the nearest held cell max {dist[pos].max() if pos.any() else 0.0:.1f} cells")
+        # what those cells are: a neighbor (of 8) with water above its ground whose level is their ground; and the lake whose ground the trace says they are
+        wet = land & (w > 0)
+        lev = np.where(wet, z + w, np.nan)
+        gap = np.full(z.shape, np.inf)
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                if dj == 0 and di == 0:
+                    continue
+                sh = np.full(z.shape, np.nan)
+                js, je, is_, ie = max(0, dj), ny + min(0, dj), max(0, di), nx + min(0, di)
+                sh[js - dj:je - dj, is_ - di:ie - di] = lev[js:je, is_:ie]
+                g = np.abs(z - sh)
+                gap = np.where(np.isfinite(g) & (g < gap), g, gap)
+        ground_of = {}
+        for c in cells:   # every GIVECELL line, made or not: the row (by its area) and the ground of a cell of a lake's level ground
+            ground_of.setdefault((int(np.argmin(np.abs(area_row - c["area"]))), c["z"]), set()).add(c["lake"]["regime"])
+        named = np.zeros(z.shape, bool)
+        by_reg = {r: 0 for r in REGIME}
+        for r, c in np.argwhere(pos):
+            regs = ground_of.get((int(r), z[r, c]))
+            if regs:
+                named[r, c] = True
+                for g in regs:
+                    by_reg[g] += 1
+        print(f"{T}     of those {int(pos.sum())}: with a neighbor (of 8) under water whose level is within 1e-6 m of their ground {int((pos & (gap < 1e-6)).sum())} "
+              f"(within 1e-3 m: {int((pos & (gap < 1e-3)).sum())}); on a row and ground that a GIVECELL line names (the ground at a lake's level) {int(named.sum())}, "
+              f"by that lake's regime " + ", ".join(f"{REGIME[g]} {by_reg[g]}" for g in (3, 2, 1, 0)) + f"; neither {int((pos & ~named & ~(gap < 1e-6)).sum())}")
+    print(f"{T} (d) HOW MUCH OF THE SOURCE THE GIVE ACCOUNTS FOR. The source = F > 0 at a cell not held (what the settled table has there and the BVP's equation lacks):")
+    src = free & (F > 1e-3)
+    tot = (F * area)[src].sum()
+    print(f"{T}     cells not held with F > 1e-3 m/yr: {int(src.sum())}, {tot:.6e} m3/yr. Of them: given the sheet {int((src & has).sum())} cells, "
+          f"{(F * area)[src & has].sum():.6e} m3/yr ({100.0 * (F * area)[src & has].sum() / tot if tot > 0 else 0.0:.1f} % of the volume); within {EDGE:g} m of their ground and "
+          f"not in the trace's give {int((src & edge).sum())} cells, {(F * area)[src & edge].sum():.6e} m3/yr; more than {EDGE:g} m below their ground and not given the sheet "
+          f"{int((src & deep).sum())} cells, {(F * area)[src & deep].sum():.6e} m3/yr")
+    print(f"{T}     after the give is taken off (F - give), cells not held and more than {EDGE:g} m below their ground with |F - give| over 1e-3 m/yr: "
+          f"{int(((deep | has) & (w < -EDGE) & (np.abs(R) > 1e-3)).sum())}")
 
     # ---- the lakes, counted
     print(f"\n{T} THE LAKES OF THE SETTLED STATE, from the trace. A GIVELAKE line is written for every active node of the extended FSM that has "
