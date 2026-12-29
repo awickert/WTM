@@ -1,8 +1,14 @@
 # The BVP's limit at a lakeshore, measured on Minneopa
 
-What `benchmark/BVP_DESIGN.md`, section 10, reports (2026-12-29): how far `run.type: bvp`, given a settled time
+What `benchmark/BVP_DESIGN.md`, section 10, reports (2026-12-29): how far the BVP (`model: bvp`; `run.type: bvp` of
+the fully coupled model when the jobs below ran, the same solve), given a settled time
 run's lakes, stands from that run's water table on Minneopa Creek at 30 m, and where the difference comes from. The
 numbers there are pasted from the job outputs named here.
+
+RUN AGAIN ON 2026-12-29 IN THE NEW FORM (`model: bvp`, `AT_GROUND` imported): `bvp_arms.sbatch`, `CASE=landmark`, job
+11564747, the build of bc4428da, on a copy of job 11555929's settled run (`$G/runs/modelbvp/arms`). Every
+`BVP run` exits 0, and the five arms' water tables are the same files byte for byte as job 11557606's; their seepage
+and lake-exchange rasters are equal as arrays.
 
 ## The files
 
@@ -70,9 +76,11 @@ The BVP arms job reads the time run of the same `CASE` (or `NAME`) under `OUT`, 
 
 ## Thresholds, all proposals
 
-- "At its ground": the settled table within 1e-9 m of the ground or above it (`at1e-9`; `AT_GROUND` of
-  `tests/bvp_equals_equilibrium/compare.py`), and within 1e-6 m (`at1e-6`; the arm A3 of 2026-12-26). The two differ
-  on the `dem` case: section 10 says by how much.
+- "At its ground": the settled table within 1e-6 m of the ground or above it (`at1e-6`; the arm A3 of 2026-12-26).
+  NOT A PROPOSAL ANY MORE: 1e-6 m was accepted by Andy on 2026-12-29, and it is one value, `AT_GROUND` of
+  `tests/bvp_equals_equilibrium/compare.py`, which `lakeshore.py` imports. It must exceed the solver's scatter at a
+  full cell, measured up to 1.472e-08 m. The arm `at1e-9` is the width the suite had when these jobs ran (1e-9 m); the
+  two differ on the `dem` case, and section 10 says by how much.
 - 1 mm and 1 cm for the counts, 8-connected patches, and the distance in cells to the nearest held cell: the statistics
   of 2026-12-26.
 - 1e-3 m/yr for "the equation is out at this cell". The counts at 1e-4 and 1e-2 m/yr are printed beside it.

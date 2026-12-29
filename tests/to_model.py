@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""REWRITE A CONFIG FOR ONE OF THE TWO MODELS, as text: comments and @TOKENS@ stay as they are.
+"""REWRITE A CONFIG FOR ONE OF THE TWO TIME-STEPPING MODELS, as text: comments and @TOKENS@ stay as they are.
 
     to_model.py fully_coupled|sequentially_coupled [section.key=value ...] < in.yaml > out.yaml
 
@@ -10,7 +10,10 @@
     its section where it has not. The value may carry a comment: 'dev.lake_owners=cells   # why'.
 
 WHICH KEY BELONGS TO WHICH MODEL is read from model_keys() in src/parameters.cpp, the table the model
-itself refuses by, so there is no second list here to fall out of step with it.
+itself refuses by, so there is no second list here to fall out of step with it. The third model, the BVP
+(model: bvp), is not a target here: its keys are stated on their own (bvp_schema(), src/parameters.cpp) and its
+configs are written as BVP configs. Its section, which the table gives to it whole, is dropped like any key of
+another model.
 
 It does not choose values. A suite that runs one config under both models states, in its own run.sh, what
 the other model needs; tests/config_identity.py then holds the result to what the run resolved. Converting
@@ -26,11 +29,11 @@ TOKEN = re.compile(r"^@\w+@\s*(#.*)?$")   # a line that run.sh fills in whole: i
 
 
 def ownership(text=None):
-    """{key: model} from model_keys()."""
+    """{key: model} from model_keys(): the keys of one time-stepping model, and the BVP's section."""
     text = SOURCE.read_text() if text is None else text
     start = text.index("ModelKey>& model_keys() {")
     table = text[start:text.index("return keys;", start)]
-    owned = dict(re.findall(r'\{"([\w.]+)",\s*\{"(fully_coupled|sequentially_coupled)"', table))
+    owned = dict(re.findall(r'\{"([\w.]+)",\s*\{"(fully_coupled|sequentially_coupled|bvp)"', table))
     if not owned:
         sys.exit("to_model.py: no keys found in model_keys(), src/parameters.cpp")
     return owned

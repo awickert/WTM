@@ -4478,7 +4478,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
 
 // =====================================================================================================================
-// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
+// THE BVP (model: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
 // level is in the lakes, and then solve Laplace's equation with a precipitation minus evapotranspiration source term
 // everywhere, and so solve everything as a boundary value problem."
 //
@@ -4748,7 +4748,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   set_coefficient_widths(params);
-  g_Tbar          = false;   // solver.t_bar is refused under run.type: bvp: there is no step to average over
+  g_Tbar          = false;   // solver.t_bar is refused under model: bvp: there is no step to average over
   g_extended_soil = false;
   BvpCtx sc;
   sc.uc       = &uc;
@@ -4793,7 +4793,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   MPI_Allreduce(sums, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   sc.mean_R = all[1] > 0.0 ? all[0] / all[1] : 0.0;
   if (!(sc.mean_R > 0.0))
-    throw std::runtime_error("run.type: bvp: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
+    throw std::runtime_error("model: bvp: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
                              "positive, so bvp.tolerance_share has nothing to be a share of.");
   sc.tol = params.bvp_tolerance_share * sc.mean_R;
   PetscPrintf(PETSC_COMM_WORLD,
@@ -4954,7 +4954,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   VecDestroy(&sc.land_et);
   VecDestroy(&sc.met);
   if (reason <= 0 && !equation_only)
-    throw std::runtime_error(std::string("run.type: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
+    throw std::runtime_error(std::string("model: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
                              "), so no answer is written. The BVPITER lines above say where it stood.");
 }
 

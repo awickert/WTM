@@ -97,7 +97,7 @@ inline LandRate land_rate(const double land, const double precip) {
   return {met, land - met};
 }
 
-// THE PATH'S OWN RATE WHERE THE STORED WATER STANDS STILL (run.type: bvp, 2026-12-26;
+// THE PATH'S OWN RATE WHERE THE STORED WATER STANDS STILL (model: bvp, 2026-12-26;
 // benchmark/BVP_DESIGN.md). On the line ramp the path below ground obeys dV/dt = q - E(V), E = M + D A(V)
 // (land_rate), so a cell whose stored water does not move evaporates E(V) and no other amount, whatever the
 // stage's length: the BVP's evaporation is this, and it is the path's, not a second rule. For a cell no lake stands

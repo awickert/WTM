@@ -10,13 +10,15 @@
 #   check.sh --model fully_coupled         every suite for model: fully_coupled: its own suites, the
 #                                          groundwater-only suites (subsurface) and the ones that run no model (tools)
 #   check.sh --model sequentially_coupled  every suite for model: sequentially_coupled: its own + subsurface + tools
+#   check.sh --model bvp                   every suite for model: bvp: its own (those that run a time run beside the
+#                                          BVP too) and the ones that run no model (tools)
 #   options:  --list   show what would run and its measured time; run nothing
 #             -j N     run N suites at once (default 4; 1 = one at a time)
 #             --model M   keep only the suites that test model M: fully_coupled or sequentially_coupled
-#                         (each with subsurface and tools), or subsurface or tools alone. With areas it
-#                         narrows them (check.sh --model fully_coupled coupling fsm); alone it means `all`
-#                         for that model. The unit level always runs. (--model new | old and the column
-#                         values in-solve | old-coupling were renamed 2026-12-28 and are refused by name.)
+#                         (each with subsurface and tools), bvp (with tools), or subsurface or tools alone.
+#                         With areas it narrows them (check.sh --model fully_coupled coupling fsm); alone it
+#                         means `all` for that model. The unit level always runs. (--model new | old and the
+#                         column values in-solve | old-coupling were renamed 2026-12-28 and are refused by name.)
 #
 # WHY IT EXISTS (2026-12-18). Every change was being checked against the whole required set, four to
 # five minutes each time, several times per change. Most of that time tested things the change could
@@ -27,11 +29,17 @@
 # that is not in the table makes this script stop, so a new suite cannot be left out without anyone
 # noticing.
 #
-# TWO MODELS (2026-12-24), chosen by the first line of every config. model: fully_coupled follows the lakes
-# inside the groundwater solve. model: sequentially_coupled is the FillSpillMerge coupling (routing: continuous,
-# impulse, off), and its suites stay. The table's last column says which of the two a suite tests, so a
-# change to one model need not run the other's suites. Without --model every command means what it
-# meant before: `all` is every suite of both.
+# THREE MODELS, chosen by the first line of every config (two since 2026-12-24, the BVP its own since 2026-12-29).
+# model: fully_coupled follows the lakes inside the groundwater solve. model: sequentially_coupled is the
+# FillSpillMerge coupling (routing: continuous, impulse, off), and its suites stay. model: bvp is the boundary-value
+# problem: given known lake levels, the resting water table between them, solved once. The table's last column says
+# which model a suite tests, so a change to one model need not run the others' suites. A suite that runs two models
+# beside each other (a time run and the BVP, held to each other) names both, with a comma, and is kept by --model of
+# either. Without --model every command means what it meant before: `all` is every suite of every model.
+#
+# WHAT --model bvp LEAVES OUT, and why: the groundwater-only suites (subsurface). They are time runs, and the BVP
+# takes no step. The BVP solves the fully coupled model's cell equation, so a change to that equation is checked
+# with --model fully_coupled, which keeps the suites that hold the BVP and the time run to each other.
 #
 # WHAT THIS DOES NOT REPLACE. Before a push, run `check.sh all`. An area run says the change did not
 # break what it was aimed at; it does not say nothing else moved.
@@ -75,14 +83,19 @@ all_areas() { rows | cut -f2 | tr ',' '\n' | sort -u; }
 in_area()   { rows | awk -F'\t' -v a="$1" '{ n = split($2, t, ","); for (i = 1; i <= n; i++) if (t[i] == a) print $1 }'; }
 secs_of()   { rows | awk -F'\t' -v s="$1" '$1 == s { print $3 }'; }
 model_of()  { rows | awk -F'\t' -v s="$1" '$1 == s { print $5 }'; }
-in_model()  { rows | awk -F'\t' -v m="$1" '$5 == m { print $1 }'; }
-# The four values of the table's model column, and the two selections named for the models. subsurface and
-# tools belong to both models: the groundwater solve and the helpers are the same code under either.
-MODELS="fully_coupled sequentially_coupled subsurface tools"
-models_for() { # $1 = fully_coupled | sequentially_coupled | subsurface | tools  ->  the model values it keeps ("" = not a model)
+# The suites of one model word. The column may name two (bvp,fully_coupled): such a suite is of both.
+in_model()  { rows | awk -F'\t' -v m="$1" '{ n = split($5, t, ","); for (i = 1; i <= n; i++) if (t[i] == m) print $1 }'; }
+# Is one of the model words in $2.. named in the column value $1?
+names_one() { local col=",$1,"; shift; local m; for m in "$@"; do case "$col" in *",$m,"*) return 0 ;; esac; done; return 1; }
+# The five words of the table's model column, and the three selections named for the models. subsurface and
+# tools belong to both time-stepping models: the groundwater solve and the helpers are the same code under either.
+# The BVP takes no step, so of the two only tools is its.
+MODELS="fully_coupled sequentially_coupled bvp subsurface tools"
+models_for() { # $1 = fully_coupled | sequentially_coupled | bvp | subsurface | tools  ->  the model words it keeps ("" = not a model)
     case "$1" in
         fully_coupled)        echo "fully_coupled subsurface tools" ;;
         sequentially_coupled) echo "sequentially_coupled subsurface tools" ;;
+        bvp)                  echo "bvp tools" ;;
         *)   case " $MODELS " in *" $1 "*) echo "$1" ;; *) echo "" ;; esac ;;
     esac
 }
@@ -96,11 +109,13 @@ done
 while read -r s; do
     set -- $(cmd_for "$s"); [ -e "$1" ] || { echo "ERROR: tests/$TABLE names '$s' but $1 does not exist" >&2; missing=1; }
 done < <(rows | cut -f1)
-# ... and every row must say which model the suite tests, in one of the four words. A suite with no
-# model would be left out of BOTH --model fully_coupled and --model sequentially_coupled without a word, so it stops here.
+# ... and every row must say which model the suite tests, in the five words (two of them, with a comma, for a
+# suite that runs two models beside each other). A suite with no model would be left out of every --model
+# without a word, so it stops here.
 while IFS='|' read -r s m; do
-    echo "ERROR: suite '$s' has no model in tests/$TABLE (column 5 is '$m') -- give it one of: $MODELS" >&2; missing=1
-done < <(rows | awk -F'\t' -v ms="$MODELS" 'BEGIN { n = split(ms, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 } !($5 in ok) { print $1 "|" $5 }')
+    echo "ERROR: suite '$s' has no model in tests/$TABLE (column 5 is '$m') -- give it one of: $MODELS (or two, with a comma)" >&2; missing=1
+done < <(rows | awk -F'\t' -v ms="$MODELS" 'BEGIN { n = split(ms, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+                                           { bad = ($5 == ""); n = split($5, t, ","); for (i = 1; i <= n; i++) if (!(t[i] in ok)) bad = 1; if (bad) print $1 "|" $5 }')
 [ $missing -eq 0 ] || exit 2
 
 KEEP=""
@@ -123,16 +138,16 @@ if [ ${#ARGS[@]} -eq 0 ]; then
         printf "  %-10s %2d suites  %6.0f s\n" "$a" "$n" "$t"
     done
     printf "  %-10s %2d suites  %6.0f s\n" all "$(rows | wc -l)" "$(rows | cut -f3 | paste -sd+ | bc)"
-    echo "models (which model a suite tests; each suite has exactly one):"
+    echo "models (which model a suite tests; a suite that runs two beside each other is counted under both):"
     for m in $MODELS; do
         printf "  %-21s %2d suites  %6.0f s\n" "$m" "$(in_model "$m" | wc -l)" "$(for s in $(in_model "$m"); do secs_of "$s"; done | paste -sd+ | bc)"
     done
-    for sel in fully_coupled sequentially_coupled; do
-        ss=$(for m in $(models_for "$sel"); do in_model "$m"; done)
+    for sel in fully_coupled sequentially_coupled bvp; do
+        ss=$(for m in $(models_for "$sel"); do in_model "$m"; done | awk '!seen[$0]++')
         printf "  --model %-21s %2d suites  %6.0f s   = %s\n" "$sel" "$(echo "$ss" | wc -l)" "$(for s in $ss; do secs_of "$s"; done | paste -sd+ | bc)" "$(models_for "$sel" | sed 's/ / + /g')"
     done
     echo "run:  tests/check.sh <area>...   |   tests/check.sh --changed   |   tests/check.sh --list <area>"
-    echo "      tests/check.sh --model fully_coupled   |   tests/check.sh --model sequentially_coupled"
+    echo "      tests/check.sh --model fully_coupled   |   tests/check.sh --model sequentially_coupled   |   tests/check.sh --model bvp"
     echo "      tests/check.sh --model fully_coupled <area>..."
     exit 0
 fi
@@ -191,11 +206,11 @@ SUITES=($(printf '%s\n' "${SUITES[@]}" | awk '!seen[$0]++'))
 if [ -n "$KEEP" ]; then
     KEPT=(); LEFT=()
     for s in "${SUITES[@]}"; do
-        if in_area unit | grep -qx "$s" || case " $KEEP " in *" $(model_of "$s") "*) true ;; *) false ;; esac
+        if in_area unit | grep -qx "$s" || names_one "$(model_of "$s")" $KEEP
         then KEPT+=("$s"); else LEFT+=("$s"); fi
     done
     SUITES=("${KEPT[@]}")
-    echo "--model $MODEL keeps: $(echo "$KEEP" | sed 's/ / + /g').  Left out, ${#LEFT[@]} suites of the other model: ${LEFT[*]:-(none)}"
+    echo "--model $MODEL keeps: $(echo "$KEEP" | sed 's/ / + /g').  Left out, ${#LEFT[@]} suites of the other models: ${LEFT[*]:-(none)}"
 fi
 
 total=$(for s in "${SUITES[@]}"; do secs_of "$s"; done | paste -sd+ | bc)

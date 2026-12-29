@@ -7,6 +7,8 @@
 # 2026-12-24). A setting of the other model that was read and ignored would leave a run doing something other than
 # what its file says, so it stops the run instead. The model refuses by one table, model_keys() in
 # src/parameters.cpp; the list this suite holds it to is written out below, as agreed, and not read from it.
+# The third model, `model: bvp` (2026-12-29), owns the bvp section whole, and that is in the table and held here
+# too. What the BVP itself takes and refuses (its own table, bvp_schema) is held by tests/config_schema.
 #
 # The fixture: tests/lake_in_solve_evaporation's rise region and its config (two bowls filling from a
 # saturated start), run for 2 yr at 1-yr steps, and the same file turned over to the sequentially coupled model.
@@ -24,6 +26,9 @@
 #               (removed 2026-12-26; refused at either value). As REFUSED. And in a file of EITHER model, each of the
 #               sequentially coupled model's evaporation keys regrouped on 2026-12-27 (et_iterated, depth_ramp, taper,
 #               tapers.*, et_sigmoid.*), refused by name, with the translation.
+#   BVP       : run.type: bvp, the way a BVP was asked for until 2026-12-29, in a file of either time-stepping model
+#               stops the run and says to write `model: bvp`. (1) the throw; (2) the exit status and the message;
+#               (3) yes. The control is CONTROLS: neither base file prints it.
 #   OLD NAMES : a file that states the old name of either model (integrated, separate; renamed 2026-12-27) stops the
 #               run, and the message names the new value. (1) the throw; (2) the exit status and the message; (3) yes.
 #   STARTUP   : the base run records `model: fully_coupled`, says that the lake network's leaf of every land cell is the
@@ -69,12 +74,12 @@ SEQUENTIALLY_COUPLED = {
     "dev.storage_form": "volume",
 }
 FULLY_COUPLED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
-                 "dev.lake_clocks_from": "58",
-                 # run.type: bvp (2026-12-26): its keys belong to the fully coupled model
-                 "bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001",
-                 "bvp.max_iterations": "10000"}
+                 "dev.lake_clocks_from": "58"}
+# model: bvp (2026-12-29; run.type: bvp of the fully coupled model from 2026-12-26 until then): its section belongs
+# to it whole, and each key of it is refused in a file of either time-stepping model.
+BVP = {"bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001", "bvp.max_iterations": "10000"}
 # Whole sections that one model owns, in the model's table but not stated alone (a section takes no value):
-FULLY_COUPLED_SECTIONS = {"bvp"}
+BVP_SECTIONS = {"bvp"}
 
 ok = True
 def check(name, cond, detail):
@@ -96,20 +101,21 @@ belongs = lambda key, owner, here: f"'{key}' belongs to model: {owner}, and this
 base = {m: run(f"{W}/{m}.yaml") for m in ("fully_coupled", "sequentially_coupled")}
 
 for here, owner, keys in (("fully_coupled", "sequentially_coupled", SEQUENTIALLY_COUPLED),
-                          ("sequentially_coupled", "fully_coupled", FULLY_COUPLED)):
+                          ("sequentially_coupled", "fully_coupled", FULLY_COUPLED),
+                          ("fully_coupled", "bvp", BVP), ("sequentially_coupled", "bvp", BVP)):
     got = {k: added(here, k, v) for k, v in keys.items()}
-    # A key inside a section the owner holds whole (FULLY_COUPLED_SECTIONS) is refused by its SECTION's name: the
+    # A key inside a section the owner holds whole (BVP_SECTIONS) is refused by its SECTION's name: the
     # schema walk names the section and does not descend into it (src/parameters.cpp, collect_unknown_keys).
-    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: sequentially_coupled file prints "'bvp' belongs
+    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: sequentially_coupled file printed "'bvp' belongs
     # to model: fully_coupled", and this check failed for all four bvp keys (steady.* before the rename) until it took
-    # the section's name for them.
-    named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in FULLY_COUPLED_SECTIONS and owner == "fully_coupled" else k, owner, here)
+    # the section's name for them. (The section is model: bvp's since 2026-12-29.)
+    named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in BVP_SECTIONS and owner == "bvp" else k, owner, here)
     bad = [k for k, (rc, out) in got.items() if rc == 0 or named(k) not in out]
     check(f"REFUSED (model: {here}, each setting of the {owner} model)", not bad,
           f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {', '.join(bad)}" if bad else ""))
 
 agreed = {**{k: "sequentially_coupled" for k in SEQUENTIALLY_COUPLED}, **{k: "fully_coupled" for k in FULLY_COUPLED},
-          **{k: "fully_coupled" for k in FULLY_COUPLED_SECTIONS}}
+          **{k: "bvp" for k in BVP_SECTIONS}}
 theirs = to_model.ownership()
 differ = sorted(k for k in agreed.keys() | theirs.keys() if agreed.get(k) != theirs.get(k))
 check("SAME LIST (the model's table is the list above)", not differ, f"{len(theirs)} settings in the model's table; not the same: {differ or 'none'}")
@@ -138,6 +144,16 @@ bad = [kv for kv, (rc, out) in got.items() if rc == 0 or MORE[kv] not in out]
 check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the three retired keys, the old evaporation keys)", not bad,
       f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
 
+# run.type: bvp BECAME model: bvp (2026-12-29). In a file of either time-stepping model it is refused by name, and the
+# message says what to write. (On the code before the change the fully coupled file was read as a BVP and stopped on
+# its time section with another message, and the sequentially coupled one was told the run type was the fully coupled
+# model's: this check fails there.)
+became = "run.type: bvp became `model: bvp` (2026-12-29)"
+got = {m: added(m, "run.type", "bvp") for m in ("fully_coupled", "sequentially_coupled")}
+bad = [m for m, (rc, out) in got.items() if rc == 0 or became not in out or "Write `model: bvp` as the first line" not in out]
+check("BVP (run.type: bvp refused by name in a file of either time-stepping model, with what to write)", not bad,
+      f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
+
 # THE OLD NAMES OF THE TWO MODELS (renamed 2026-12-27): each base file with its model line set to the old name stops
 # the run, naming the old value and the new one.
 OLD_NAMES = {"integrated": "fully_coupled", "separate": "sequentially_coupled"}
@@ -161,7 +177,7 @@ check("STARTUP (the network's leaves are the hierarchy's labels; the run says wh
       f"cells whose leaf differs: {m[1] if m else 'NOT PRINTED'}; damping line: {damp[0] if damp else 'NOT PRINTED'}; "
       f"model recorded: {rec[1] if rec else None}")
 
-said = {k: [t for t in ["belongs to model:", "was RENAMED", *MORE.values()] if t in out] for k, (rc, out) in base.items()}
+said = {k: [t for t in ["belongs to model:", "was RENAMED", became, *MORE.values()] if t in out] for k, (rc, out) in base.items()}
 check("CONTROLS (neither base file is refused, nor prints any of these messages)",
       all(rc == 0 for rc, _ in base.values()) and not any(said.values()),
       ", ".join(f"{k}: exit {rc}, printed {said[k] or 'none'}" for k, (rc, _) in base.items()))

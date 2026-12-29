@@ -260,7 +260,7 @@ TEST_CASE("evaporation path, line ramp: more inflow never ends lower, and the en
 }
 
 
-// THE BVP'S EVAPORATION IS THE PATH'S (run.type: bvp; wtm::steady_evaporation). An IDENTITY: a path
+// THE BVP'S EVAPORATION IS THE PATH'S (model: bvp; wtm::steady_evaporation). An IDENTITY: a path
 // started at stored water V with an inflow equal to steady_evaporation(V) neither rises nor falls, and evaporates
 // that inflow over the whole stage, for any stage length. And a cell given a little more (less) than that rate
 // rises (falls), so the steady rate is the balance and not merely a level the path passes through. The slope is
@@ -546,7 +546,7 @@ TEST_CASE("unmet ET: below the extinction depth it is (L - P_met) tau, with P_me
   CHECK(raw.unmet == 0.0);
 }
 
-TEST_CASE("unmet ET where the stored water stands still (run.type: bvp): the steady rate's, and the path's") {
+TEST_CASE("unmet ET where the stored water stands still (model: bvp): the steady rate's, and the path's") {
   // (1) SteadyEvaporation::unmet; (2) the same, and the unmet of a path that stands still on the steady rate; (3) yes.
   SharpSurface sharp;
   const wtm::LineRamp line{DEXT};

@@ -1,4 +1,12 @@
-# The boundary-value problem (BVP): `run.type: bvp`
+# The boundary-value problem (BVP): `model: bvp`
+
+THE BVP IS ONE OF WTM'S THREE MODELS (Andy, 2026-12-29: the BVP is its own model in the configuration). The first
+line of a config says which: `model: fully_coupled` and `model: sequentially_coupled` step through time and find the
+lakes with the groundwater; `model: bvp` takes no step, is given the lakes, and returns the resting water table
+between them. From 2026-12-26 until 2026-12-29 it was asked for as `run.type: bvp` under `model: fully_coupled`,
+and the measurements of sections 9 and 10 were made in that form. Only the configuration changed: no statement of
+the cell equation, the residual or the solve was edited, and the BVP's rasters on its three suites and on Minneopa
+are the same to the last bit before and after (section 7). In this file "the BVP" is `model: bvp`, and "a BVP run" in the measured sections is one run of it.
 
 THE GROUNDWATER SOLVED ONCE AS A BOUNDARY-VALUE PROBLEM, against lake levels that are given. Called the BVP, and not
 the "steady" run it was first named: Andy, 2026-12-26, "'Steady' could also be the equilibrium solution, and in fact,
@@ -33,11 +41,14 @@ A RASTER OF LEVELS, NOT A MASK AND ONE LEVEL A LAKE. A raster of levels says eve
 extent, carries a lake that is not flat where the mapping says so, and is what a lidar water surface already is.
 The lakes are recovered for the outputs (cells held, joined through their 8 neighbors).
 
-ONE BINARY. The BVP run is `run.type: bvp` of `wtm.x`, not a separate executable: the residual calls the same
-face flux, transmissivity, boundary faces and evaporation as the time-stepping solve, which is what makes "the
-model's equilibrium for those lakes" true by construction, and a separate executable would have to link all of that
-anyway (the layout, the face table, the inputs and the restart file). No structural reason for a second executable
-was found: what a BVP run does not need is refused in its config, not compiled out.
+ONE BINARY, AND ONE CELL EQUATION. The BVP is `model: bvp` of `wtm.x`, not a separate executable: the residual calls
+the same face flux, transmissivity, boundary faces and evaporation as the fully coupled model's time-stepping solve,
+which is what makes "the model's equilibrium for those lakes" true by construction, and a separate executable would
+have to link all of that anyway (the layout, the face table, the inputs and the restart file). No structural reason
+for a second executable was found: what the BVP does not need is refused in its config, not compiled out. Being a
+model of its own in the CONFIGURATION did not make it one in the code: nothing of the cell equation was copied, and
+the code asks one question, `Parameters::fully_coupled_equations()`, wherever it must know whose equation a run
+solves (true for `fully_coupled` and for `bvp`).
 
 ## 1. What the BVP run solves
 
@@ -214,20 +225,57 @@ the sum. tests/bvp_analytic holds it to the closed form for a lake in a strip.
 
 ## 7. Configuration
 
-`run.type: bvp` under `model: fully_coupled`. Its own section:
+`model: bvp`, the first line of the file (since 2026-12-29). Its own section:
 
+    model: bvp
+    run:
+      initial_water_table: saturated   # where the solve starts; there is no run.type
     bvp:
       lakes: ground             # raster:<path> | ground | spill | full   (config_bvp.yaml documents each)
-      solver: anderson          # anderson | picard | newton
+      solver: newton            # newton (the default since 2026-12-26) | anderson | picard
       tolerance_share: 1.0e-3   # proposal
       max_iterations: 10000     # proposal
 
-Refused under `run.type: bvp`, by name, because nothing in a BVP run reads them: the `time` section,
-`run.equilibrium_stop`, `solver.*` other than `solver.smoothing` (and `solver.t_bar: true`),
-`surface_water.coupling`, `dev`, and the trace channels and extra rasters that are made per step. The `bvp`
-section is refused under any other run type. `solver.time_step.dt` is not required: a BVP run has no step.
-The `bvp` keys belong to `model: fully_coupled` (`model_keys`), because its evaporation is the fully
-coupled model's.
+ITS OWN TABLE OF KEYS. The parser holds the BVP's keys in a table of their own (`bvp_schema`, `src/parameters.cpp`),
+stated on their own and not as the fully coupled model's with keys taken out: `model`, `run.initial_water_table`,
+the `bvp` section, `io`, `output` (directory, outfile_prefix, run_log, verbosity, if_exists), `boundaries.land`,
+`transmissivity`, `evaporation.extinction_depth`, `surface_water` (runoff_ratio, runoff_ratio_of, and routing, which
+may only be `off`), `solver.smoothing` and `parallel`. `config_bvp.yaml` shows exactly these, and tests/config_schema
+holds the file and the table to each other.
+
+REFUSED BY NAME under `model: bvp`, each with its reason (`bvp_refusals`), because nothing in the BVP reads them:
+`run.type` (the model line says what the run is; it reads the inputs of an equilibrium run), the `time` section,
+`run.equilibrium_stop`, `solver.*` other than `solver.smoothing`, `surface_water.coupling`, `dev`, `output.trace` and
+`output.extra_rasters` (both are written per step). Any other key of the time-stepping models is refused too, and
+named. The `bvp` section is refused under the two time-stepping models (`model_keys`).
+
+WHAT WAS `run.type: bvp` IS REFUSED, under every model, with a message that says to write `model: bvp` (WTM is
+pre-release and has no outside users, so there is no alias). `run.type` at any other value is refused under
+`model: bvp` as a key it does not read.
+
+WHAT CHANGED FOR A FILE THAT RAN BEFORE: the model line, `run.type` removed, and `output.trace` and
+`output.extra_rasters` removed. Those two were taken when every channel was `false` and refused otherwise; a key
+that may only be `false` is not a setting, so the BVP's table does not hold them. A PROPOSAL (2026-12-29), as is the
+shape of the `run` section (one key, `initial_water_table`, kept where the time-stepping models have it, because it
+is the same quantity read by the same lines).
+
+THE SAME ANSWERS, TO THE LAST BIT (2026-12-29, Agate). The three BVP suites (tests/bvp_analytic,
+bvp_equals_equilibrium, bvp_start) with their work dirs kept, on the build before the change (923fec81, job 11560799)
+and on 102e1337, the commit that holds all of this change (job 11564730), every raster compared as an array, no mask
+(`compare_rasters.py`, job 11564733):
+
+    COMPARE TOTAL base 923fec81 against 102e1337 (model: bvp, before AT_GROUND): rasters in both 161; equal as values 161; equal as bytes of the arrays 161; NOT equal 0; of the BVP 96, of those equal as bytes 96; only in A 0; only in B 0
+
+and bvp_equals_equilibrium's 21 printed lines (one a case: its differences in water and head) are the same, character
+for character, wall times aside. ON MINNEOPA AT 30 m TOO: `benchmark/bvp_lakeshore_limit/bvp_arms.sbatch` in its new form (job 11564747,
+the build of bc4428da, the landmark case's settled run of job 11555929) against the outputs of job 11557606: the
+water tables of its five BVP arms (wet, at1e-6, at1e-9, sheet_at1e-6, sheet_at1e-9) are the same files byte for
+byte, and their seepage and lake-exchange rasters are equal as arrays (0 cells differ).
+
+THE REFUSAL BITES. tests/lake_in_solve_settings and tests/config_schema of this change, run on the binary of
+923fec81 (job 11564732), fail: `FAIL BVP (run.type: bvp refused by name in a file of either time-stepping model, with
+what to write): 0 of 2 refused by name`, and `FAIL  BVP        0 of 15 keys the BVP does not read are refused by
+name, each with its reason`. On the build of the change both pass (job 11564731: 2 of 2, 15 of 15).
 
 ## 8. Cost and blast radius
 
@@ -245,7 +293,8 @@ Shared with other agents' branches: `src/WTM.cpp` (dispatch and a lake-level fun
 `g_drainage.hierarchy`; nothing in `src/extended_fsm*.hpp` or `src/network_hierarchy.hpp` is edited).
 `src/transient_groundwater.cpp` gains functions and changes none of the transient ones.
 
-No test's answer can move: the BVP run is a new run type, and no existing path reads anything it adds.
+No test's answer can move: the BVP run is a new run type, and no existing path reads anything it adds. (Written
+2026-12-26. Since 2026-12-29 the BVP is a model of its own, `model: bvp`; section 7.)
 
 ## 9. What was measured (2026-12-26, Agate; numbers pasted from the job logs named)
 
@@ -512,7 +561,8 @@ cells do not all rest exactly there. Between 1e-9 and 1e-6 m below their ground 
 2685 in run C. Most of them seep, and the BVP's cap at the ground sheds the same water. But 47 (B) and 136 (C) of them
 LOSE water through the ground (1.968791e+05 and 5.762017e+05 m3/yr; F up to 21.738946 and 31.720645 m/yr) and are
 kept at their ground all the same, at most 3.885e-09 and 1.472e-08 m below it; 47 of the 47 and 135 of the 136 touch a
-cell under water whose level is their ground. With the width 1e-9 m (`AT_GROUND` of tests/bvp_equals_equilibrium) the
+cell under water whose level is their ground. With the width 1e-9 m (`AT_GROUND` of tests/bvp_equals_equilibrium when
+this was measured; 1e-6 m since 2026-12-29, accepted by Andy, one definition that `lakeshore.py` imports) the
 BVP leaves them free and stands over 1 mm lower at 16798 cells (6.94 %) in B and 35202 (11.75 %) in C, and at 4859
 and 17040 with the gives added. With 1e-6 m they are held, and the numbers are those of the tables above. A user's
 raster of lake levels should therefore count as lake every cell whose ground the lake's level reaches, to well within

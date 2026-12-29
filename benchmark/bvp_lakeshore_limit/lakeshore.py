@@ -13,8 +13,10 @@ Every definition is printed above its numbers, and every threshold is a PROPOSAL
 settled   the last report's change: |last - before| over the land, in head and in stored water.
 levels    the lake rasters for bvp.lakes: raster:<path>, level = ground + max(w, 0) on the cells held, -9999 elsewhere:
             wet.tif       cells with water above their ground (w > 0)
-            at1e-6.tif    cells with w >= -1e-6 m (the arm A3 of 2026-12-26, $G/steady_consistency.sbatch)
-            at1e-9.tif    cells with w >= -1e-9 m (raster:atground of tests/bvp_equals_equilibrium, AT_GROUND)
+            at1e-6.tif    cells with w >= -AT_GROUND = -1e-6 m, the width accepted by Andy 2026-12-29 (the arm A3 of
+                          2026-12-26, $G/steady_consistency.sbatch; raster:atground of tests/bvp_equals_equilibrium)
+            at1e-9.tif    cells with w >= -1e-9 m, the suite's width until 2026-12-29, kept as the arm that shows why
+                          it was too narrow (benchmark/BVP_DESIGN.md, section 10)
 stats     BVP answer less settled table at the land cells NOT held (levels raster <= -9000): the statistics of
           2026-12-26 ($G/analyze_eqlakes.py): median and max |d|, cells over 1 mm and over 1 cm with their sign, the
           8-connected patches of the over-1-mm cells, and the distance (Euclidean, in cells) to the nearest held cell.
@@ -36,6 +38,13 @@ from scipy import ndimage
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 import wtm_volume as VOL  # noqa: E402
+
+# THE WIDTH OF "AT ITS GROUND" when a lake map is made from a settled run: ONE value, defined once, in
+# tests/bvp_equals_equilibrium/compare.py (1e-6 m, accepted by Andy 2026-12-29; it must exceed the solver's scatter at
+# a full cell, measured up to 1.472e-08 m). The arm's and the file's name say 1e-6, so the two are held together here.
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tests", "bvp_equals_equilibrium"))
+from compare import AT_GROUND  # noqa: E402
+assert AT_GROUND == 1e-6, f"the arm at1e-6 is named for AT_GROUND = 1e-6 m, and compare.py now says {AT_GROUND}"
 
 YEAR = 31536000.0
 EARTH = 6371000.0
@@ -78,7 +87,7 @@ def cmd_levels(sat, inp, out):
     z, land, _, prof, _ = inputs_of(inp)
     w, _ = band1(sat)
     prof.update(dtype="float64", count=1, nodata=-9999.0)
-    for name, held in (("wet", land & (w > 0.0)), ("at1e-6", land & (w >= -1e-6)), ("at1e-9", land & (w >= -1e-9))):
+    for name, held in (("wet", land & (w > 0.0)), ("at1e-6", land & (w >= -AT_GROUND)), ("at1e-9", land & (w >= -1e-9))):
         lv = np.where(held, z + np.maximum(w, 0.0), -9999.0)
         with rasterio.open(f"{out}/{name}.tif", "w", **prof) as d:
             d.write(lv, 1)
@@ -242,12 +251,12 @@ def cmd_residual(feq, lvp, sat, inp, out, gives):
               f"F - give, m/yr: median {np.median(e):.3e}, median |.| {np.median(np.abs(e)):.3e}, max |.| {np.abs(e).max():.3e}; "
               f"cells with |F - give| over 1e-3 m/yr {int((np.abs(e) > 1e-3).sum())}, over 1e-2 {int((np.abs(e) > 1e-2).sum())}; "
               f"sum of |F - give| x area {(np.abs(F - Gfree) * area)[has].sum():.6e} m3/yr")
-    # THE OTHER CELLS NOT HELD, in two sets by a width of mine (EDGE, 1e-6 m; the 2026-12-26 arm's "at its ground"):
+    # THE OTHER CELLS NOT HELD, in two sets by the width of "at its ground" (EDGE = AT_GROUND, 1e-6 m):
     #   deep   more than EDGE below their ground: the BVP's equation F = 0 applies as it stands
     #   edge   within EDGE of their ground (none when the hold is at1e-6): F < 0 there is seepage, which the BVP's cap at
     #          the ground sheds as well (no difference); F > 0 there is a cell that loses water through the ground and is
     #          kept at its ground all the same, so it is supplied from above
-    EDGE = 1e-6
+    EDGE = AT_GROUND
     rest = free & ~has
     deep, edge = rest & (w < -EDGE), rest & (w >= -EDGE)
     dist = ndimage.distance_transform_edt(~held)

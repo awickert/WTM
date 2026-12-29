@@ -1,11 +1,10 @@
-# tests/bvp_analytic -- THE CONFIG THIS SUITE RUNS (run.type: bvp; benchmark/BVP_DESIGN.md).
+# tests/bvp_analytic -- THE CONFIG THIS SUITE RUNS (model: bvp; benchmark/BVP_DESIGN.md).
 #
 # Every setting the run resolves to is stated. TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@ (the
 # fixture), @LAKES@ (bvp.lakes) and @SOLVER@ (bvp.solver).
 
-model: fully_coupled
+model: bvp
 run:
-  type: bvp
   initial_water_table: saturated   # every arm starts with the table at the ground
 bvp:
   lakes: '@LAKES@'
@@ -43,14 +42,6 @@ io:
 output:
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
-  extra_rasters:
-    post_groundwater: false
-  trace:
-    dt: false
-    water_step: false
-    budget: false
-    fsm: false
-    timing: false
   verbosity: normal   # default
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite

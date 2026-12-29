@@ -1,10 +1,9 @@
-# tests/bvp_equals_equilibrium -- THE BOUNDARY-VALUE SOLVE (BVP) (run.type: bvp), with the same physics as
+# tests/bvp_equals_equilibrium -- THE BVP (model: bvp), with the same physics as
 # config_eq.yaml: every key the two share has the same value, and compare.py sets a case's keys in both alike.
 # TOKENS compare.py substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
 
-model: fully_coupled
+model: bvp
 run:
-  type: bvp
   initial_water_table: saturated
 bvp:
   lakes: ground   # PER-CASE: ground where no lake forms; for a lake, the time run's own settled lakes
@@ -41,14 +40,6 @@ io:
 output:
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
-  extra_rasters:
-    post_groundwater: false
-  trace:
-    dt: false
-    water_step: false
-    budget: false
-    fsm: false
-    timing: false
   verbosity: normal   # default
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite
