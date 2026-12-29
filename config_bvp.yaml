@@ -1,6 +1,10 @@
 ###########################################################################
-## CONFIGURATION OF THE WATER TABLE MODEL (WTM): THE BVP RUN             ##
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM), THE BVP                 ##
 ###########################################################################
+#
+# THE BVP (model: bvp), one of WTM's three models. The other two step in time and have their own reference files:
+# config_fully_coupled.yaml (the lakes and the groundwater in one simultaneous solve) and
+# config_sequentially_coupled.yaml (groundwater, then surface water by FillSpillMerge, in turn).
 #
 # THE GROUNDWATER BETWEEN KNOWN LAKES, AS A BOUNDARY-VALUE PROBLEM (benchmark/BVP_DESIGN.md). Andy Wickert,
 # 2026-12-26: "if I know where all the lakes are, infer what [the] groundwater table is doing between them."
@@ -8,8 +12,10 @@
 #     0 = div(T grad h) + (1 - runoff ratio) x precipitation - evaporation(depth)
 # on every land cell that is not a lake, the table capped at the ground with what it sheds seeping out, each lake cell
 # held at its level, and the boundaries of any other run (the sea at 0, an outlet at its own ground, a catchment
-# boundary closed). The physics is the fully coupled model's own (config_fully_coupled.yaml): the same
-# transmissivity, the same faces, and its evaporation where the stored water stands still.
+# boundary closed). The cell equation is the fully coupled model's own, the same code (config_fully_coupled.yaml):
+# the same transmissivity, the same faces, and its evaporation where the stored water stands still. The answer is
+# the resting water table for those lakes, and not the fully coupled model's equilibrium unless the lakes given are
+# that equilibrium's: the lakes stand where they were given, whatever their own budgets say.
 #
 # ITS LIMIT, AT A LAKESHORE (benchmark/BVP_DESIGN.md, section 10; measured 2026-12-29). The BVP puts each lake's edge
 # at a cell edge: a cell is held at the lake's level or is left with its rain alone. The time-stepping model can also
@@ -21,7 +27,7 @@
 #
 # WHAT IT WRITES, beside each other (outfile_prefix):
 #   <prefix>000000000_0yr.tif         THE WATER TABLE (depth below the ground, m; a lake cell's is its lake's depth).
-#                                     Any run starts from it with run.initial_water_table: <that path>.
+#                                     A run of any model starts from it with run.initial_water_table: <that path>.
 #   <prefix>bvp_seepage.tif           what each land cell held at its ground sheds, m/yr (0 elsewhere)
 #   <prefix>bvp_lake_exchange.tif     each lake cell's net groundwater outflow, m3/yr (> 0: the lake gives water to
 #                                     the ground; no data off the lakes)
@@ -29,29 +35,35 @@
 #                                     lowest and highest level, net exchange with the groundwater (m3/yr)
 # and prints a BVPITER line every iteration and the BVP budget at the end.
 #
-# The values below are the defaults where a key has one. Every key is checked; a key this run does not read is
-# refused: the time section, run.equilibrium_stop, surface_water.coupling, dev, every solver key but
-# solver.smoothing, and the per-step traces and extra rasters.
+# The values below are the defaults where a key has one. THESE ARE ALL OF THE BVP'S KEYS: it has its own table in
+# the parser (bvp_schema, src/parameters.cpp), and every key is checked against it. A key of the time-stepping
+# models is refused by name, with the reason: run.type (the model line says what the run is), the time section,
+# run.equilibrium_stop, surface_water.coupling, dev, every solver key but solver.smoothing, output.trace and
+# output.extra_rasters. Until 2026-12-29 the BVP was asked for with `run.type: bvp` under model: fully_coupled; that
+# is refused now, with a message that says to write the line below.
 
-model: fully_coupled           # REQUIRED: the BVP run is the fully coupled model's
+model: bvp                     # REQUIRED in every file: fully_coupled | sequentially_coupled | bvp
 
-run:
-  type: bvp                    # REQUIRED
+run:                           # no run.type: the BVP is not a time run. It reads the inputs of an equilibrium run.
   initial_water_table: saturated   # where the solve starts: saturated | supplied | <path to a raster>. The answer does
                                # not depend on it; the iterations can.
 
 bvp:
-  lakes: ground                # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level.
+  lakes: ground                # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is fixed
+                               # there: the lake is a boundary of the groundwater.
                                #   raster:<path>   THE KNOWN LAKES: a raster on the inputs' grid of each lake's water
                                #                   surface (m), from mapping or lidar water surfaces, with no data
                                #                   (any value below the ground, e.g. -9999) elsewhere. A land cell is
-                               #                   held where its level is at or above its ground.
+                               #                   held where its level is at or above its ground (at it: a lake
+                               #                   standing on that ground at no depth), and capped at its ground
+                               #                   elsewhere.
                                #                   (Chosen over a lake-extent mask with one level a lake: a raster of
                                #                   levels says the same thing for one level a lake, needs no rule for
                                #                   what a "lake" is, and also carries a lake that is not flat.)
                                #   ground          no lakes: every land cell is capped at its ground
                                #   spill           each leaf depression's lake full to its own sill (out_elev in the
-                               #                   depression hierarchy)
+                               #                   depression hierarchy). Not the level of two full lakes merged, which
+                               #                   stands at their parent's higher sill.
                                #   full            every depression full: two full neighbors merged and standing at
                                #                   their parent's sill, up to the sill to the sea or an outlet
   solver: newton               # newton (the default) | anderson | picard. One residual for the three (each cell's equation in head,
@@ -61,8 +73,10 @@ bvp:
                                # transmissivity's derivative, backtracking line search. PETSc options on the command
                                # line (-snes_*, -ksp_*, -pc_*) still override.
   tolerance_share: 1.0e-3      # the solve ends when no land cell's equation asks for more water than this share of
-                               # the mean recharge over the land (m of water a year at one cell). A PROPOSAL.
-  max_iterations: 10000        # a solve that reaches it fails the run and writes nothing. A PROPOSAL.
+                               # the mean recharge over the land (m of water a year at one cell). A PROPOSAL
+                               # (2026-12-26), not a measured choice.
+  max_iterations: 10000        # a solve that reaches it fails the run and writes nothing. PETSc's cap for Anderson;
+                               # a PROPOSAL too.
 
 io:
   source: surfdata/            # REQUIRED: a folder of GeoTIFFs (Callaghan convention) OR a single .nc file. Read as
@@ -101,7 +115,7 @@ surface_water:
   # routing: off               # no lakes in the model; then only bvp.lakes: ground is taken
 
 solver:
-  smoothing:                   # the only solver keys a BVP run reads (config_fully_coupled.yaml has what they do)
+  smoothing:                   # the only solver keys the BVP reads (config_fully_coupled.yaml has what they do)
     ksat_surface: 0
     ksat_soilbottom: 0
     storativity_surface: 0.01
