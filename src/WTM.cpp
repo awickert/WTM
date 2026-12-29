@@ -4311,7 +4311,9 @@ static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const auto*  land = arp.land_mask.data();
     DoubleField  field = arp.wtd;
     for (size_t k = 0; k < n; k++) field.data()[k] = land[k] != 0 ? seepage[k] : -9999.0;
-    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_seepage.tif");
+    // (WTM_BVP_CELL_EQUATION, an instrument: the field is then F at the starting table, not the seepage, and named so)
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix +
+                     (FanDarcyGroundwater::bvp_cell_equation_only() ? "bvp_cell_equation.tif" : "bvp_seepage.tif"));
     for (size_t k = 0; k < n; k++) field.data()[k] = (land[k] != 0 && std::isfinite(exchange[k])) ? exchange[k] : -9999.0;
     wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "bvp_lake_exchange.tif");
     // THE LAKES: the held cells joined through their 8 neighbors on the raster.
@@ -4358,8 +4360,9 @@ static void bvp_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     }
     PetscPrintf(PETSC_COMM_SELF,
                 "bvp: %ld lakes held; their net exchange with the groundwater %.9e m3/yr (> 0: the lakes give water to the "
-                "ground); %sbvp_lakes.csv, bvp_lake_exchange.tif and bvp_seepage.tif written beside the table\n",
-                lakes, total, params.outfile_prefix.c_str());
+                "ground); %sbvp_lakes.csv, bvp_lake_exchange.tif and %s written beside the table\n",
+                lakes, total, params.outfile_prefix.c_str(),
+                FanDarcyGroundwater::bvp_cell_equation_only() ? "bvp_cell_equation.tif" : "bvp_seepage.tif");
   }
   PetscPrintf(PETSC_COMM_WORLD, "bvp: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
               snapshot_filename(params).c_str());

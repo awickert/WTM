@@ -19,6 +19,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context);
 // `lake_exchange`, a held cell's net groundwater outflow (m3/yr: > 0 the lake gives water to the ground; NaN where
 // the cell is not held).
 void bvp_solve(const Parameters& params, AppCtx& user_context, Vec level, Vec seepage, Vec lake_exchange);
+// WTM_BVP_CELL_EQUATION (an instrument; transient_groundwater.cpp): the BVP run evaluates its cell equation at the
+// starting table and solves nothing; `seepage` then holds F of every cell not held, m/yr, signed.
+bool bvp_cell_equation_only();
 
 // Assemble the full wtd field on every rank from each rank's owned cells.
 // Called once per cycle after the per-report step loop -- the intermediate solves
