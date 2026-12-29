@@ -1,0 +1,8 @@
+sep4 sequentially_coupled 4 100yr 40 output.extra_rasters.post_groundwater=true
+sep1 sequentially_coupled 1 100yr 10 output.extra_rasters.post_groundwater=true
+sep2 sequentially_coupled 2 100yr 20 output.extra_rasters.post_groundwater=true
+sep8 sequentially_coupled 8 100yr 80 output.extra_rasters.post_groundwater=true
+sep16 sequentially_coupled 16 100yr 160 output.extra_rasters.post_groundwater=true
+sep64 sequentially_coupled 64 100yr 640 output.extra_rasters.post_groundwater=true
+sep200 sequentially_coupled 200 100yr 2000 output.extra_rasters.post_groundwater=true
+sep1000 sequentially_coupled 1000 100yr 10000 output.extra_rasters.post_groundwater=true

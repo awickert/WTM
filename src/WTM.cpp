@@ -2183,7 +2183,35 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         {
           // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
           part.to(ST::COUPLE_LEVEL);
+          // AN INSTRUMENT, NOT A BEHAVIOR (2026-12-29, branch sopond-sill-trace): with WTM_TRACE_PLACE_CELL=<row>,<column>
+          // set, every FillSpillMerge call of the continuous coupling prints that one cell: the solve's table (solve),
+          // the table FillSpillMerge was run on (base: the solve's less the placement the grid carries), the table
+          // FillSpillMerge left (post), the surface water offered at the cell (offer), the whole step's placement in
+          // FillSpillMerge's volume (placed = fsm_volume(post) - fsm_volume(base)), its part no solve has delivered
+          // (owed), the table of record before the leveling (record), and the solve's count of stored water at the
+          // solve's table and at the base (V_solve, V_base). It reads only; it changes no number.
+          static const char* place_cell = std::getenv("WTM_TRACE_PLACE_CELL");
+          double record_before_leveling = 0.0, post_before_leveling = 0.0;
+          long   place_k = -1;
+          if (place_cell) {
+            int prow = -1, pcol = -1;
+            if (std::sscanf(place_cell, "%d,%d", &prow, &pcol) == 2 && prow >= 0 && pcol >= 0 && prow < arp.frame.rows
+                && pcol < arp.frame.columns) {
+              place_k                = static_cast<long>(prow) * arp.frame.columns + pcol;
+              record_before_leveling = g_flow.report[place_k];
+              post_before_leveling   = w[place_k];
+            }
+          }
           const double spill = level_table_of_record(params, deps, arp, g_flow.report);
+          if (place_k >= 0) {
+            const size_t k = static_cast<size_t>(place_k);
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "PLACECELL solve_no=%lld dt=%.17g solve=%.17g base=%.17g post=%.17g offer=%.17g placed=%.17g owed=%.17g "
+                        "record=%.17g record_leveled=%.17g V_solve=%.17g V_base=%.17g\n",
+                        static_cast<long long>(params.solves_done) + 1, user_context.step.dt, wm[k], g_flow.base[k], post_before_leveling,
+                        g_flow.offer[k], g_flow.P[k], g_flow.owed[k], record_before_leveling, g_flow.report[k],
+                        storedVolume(wm[k], por[k]), storedVolume(g_flow.base[k], por[k]));
+          }
           part.to(ST::COUPLE_RANK0);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
