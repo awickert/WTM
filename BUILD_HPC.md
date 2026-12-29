@@ -151,6 +151,9 @@ Bundled (git submodules — no module needed, but you MUST fetch them, with `git
 - `common/dephier`: the depression hierarchy's own repository (Barnes2019-DepressionHierarchy), at the commit WTM
   pins. CMake takes it in for its headers alone (`add_subdirectory`), and they use `common/richdem`. It carries a
   RichDEM of its own for its own programs, which WTM does not build: no `--recursive` is needed.
+  The pinned commit is on that repository's branch `network-hierarchy`, which is NOT on GitHub yet (2026-12-29):
+  until it is pushed, bring the commit into `common/dephier` from a clone that holds it (a `git fetch` from its
+  path, or a bundle).
 
 The sanitizer CMake modules are vendored in `cmake/`, so `find_package(Sanitizers)`
 needs nothing external.

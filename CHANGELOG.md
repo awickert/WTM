@@ -89,8 +89,9 @@ Two neighboring depressions with sills at the same height can be joined in anoth
 **WTM uses the depression hierarchy's repository directly** (2026-12-29, branch dh-direct; Andy's decision). The
 hierarchy is the git submodule `common/dephier` (MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`,
 pinned at `fe010bb2`), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
-one RichDEM (`common/richdem`). `git submodule update --init` fetches it, without `--recursive`. The copy of its headers
-in `src/dephier/` is gone. What changed with it:
+one RichDEM (`common/richdem`). `git submodule update --init` is how it is fetched, without `--recursive`; it cannot
+be fetched that way yet, because the pinned commit is on a branch of the hierarchy that is not on GitHub (2026-12-29).
+The copy of its headers in `src/dephier/` is gone. What changed with it:
 - **Ties are decided by the hierarchy's rules** (`common/dephier/RULES.md`): water goes to the lowest ground beside it; a
   flat is one place, and goes whole to the lowest ground beside it; an exit is ground at its own level, with no
   precedence; and last by position, the northernmost and then the westernmost. Position is cell number, so every
@@ -115,8 +116,11 @@ in `src/dephier/` is gone. What changed with it:
   by meters (the largest, 38.98 m, on `golden`'s fsm_runoff). On level ground that touches both a coast and a
   catchment boundary the water now leaves by the coast, where it left over the boundary before (71 or 80 cells on
   each of ten fixtures; no other fixture's way out changes).
-- **References re-made, with Andy's acceptance** (2026-12-29): ten of `tests/golden`'s eleven and five of
-  `tests/golden_in_solve`'s seven, with their truths; the sizes are in the two commits. `tests/fsm_exit_path`'s
+- **References re-made, with Andy's acceptance** (2026-12-29): nine of `tests/golden`'s eleven and four of
+  `tests/golden_in_solve`'s seven, with their truths; the sizes are in the two commits. Two more moved and were
+  re-made and then put back, because their move is not traced: `tests/golden` continuous_eti_runoff (38.98 m; its
+  distance from truth doubled, 0.638 to 1.272 m) and `tests/golden_in_solve` transient (1.733 m; its distance from
+  truth went from 3.59e-04 to 1.44e-02 m). Those two cases fail until the cause is measured. `tests/fsm_exit_path`'s
   expected failure is a check now: FillSpillMerge on symmetric ground is its own mirror image to the last bit (0 m,
   from 1.7454 m).
 - The line "lakes in the solve: N leaf depressions ..." ends with a fingerprint of the network, so that two builds of it

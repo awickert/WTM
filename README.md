@@ -91,6 +91,11 @@ pins: CMake takes it in for its headers, and they use WTM's own RichDEM (`common
 It would also fetch the RichDEM that the depression hierarchy carries for its own programs, and RichDEM's
 documentation; WTM builds neither.
 
+**Not yet fetchable (2026-12-29).** The commit that WTM pins for `common/dephier` is on the depression hierarchy's
+branch `network-hierarchy`, which has not been pushed to GitHub. Until it is, `git submodule update --init` fetches
+RichDEM, fmt and yaml-cpp and stops at `common/dephier`; the commit has to be brought into that submodule from a clone
+that holds it (a `git fetch` from its path, or a bundle).
+
 After a `git pull`, bring the submodules to the commits that the new version pins:
 ```sh
 git submodule update --init
