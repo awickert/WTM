@@ -58,7 +58,7 @@
 #            in through the outlet. The bowl is no outlet's: whether the same sill difference appears without an
 #            outlet is NOT MEASURED. The check fails the day the two agree (XPASS), so that it is promoted.
 #
-# THE TOLERANCES ARE PROPOSALS (Andy decides), measured on Agate job 11427282 (build d12dc13c):
+# THE TOLERANCES, ACCEPTED by Andy on 2026-12-29 as they stand; measured on Agate job 11427282 (build d12dc13c):
 #   LEVEL_TOL   0.01 m, the storage law's smoothing at the surface (solver.smoothing.storativity_surface): the table of
 #               record carries the lake through that count. Measured: 3.572e-04 m among the wet pond cells while the
 #               pond fills (1.582e-04 among those more than 1 cm deep; mechanism NOT MEASURED), 5.623e-07 m full;
