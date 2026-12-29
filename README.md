@@ -35,12 +35,15 @@ In v2.0.1, Fill-Spill-Merge moved water across the land surface between groundwa
 
 **Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 3: Fill-Spill-Merge: Flow routing in depression hierarchies](https://esurf.copernicus.org/preprints/esurf-2020-31/), *Earth Surf. Dynam. Discuss.*, doi:10.5194/esurf-2020-31**
 
-The first line of every configuration file chooses between two models:
+The first line of every configuration file chooses among three models. Two of them step through time, and find the lakes along with the groundwater. The third takes no step: you give it the lakes, and it gives you the water table between them.
 
-* `model: fully_coupled` solves the lakes of that same hierarchy and the groundwater together, in one simultaneous solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
-* `model: sequentially_coupled` solves the groundwater, then moves the surface water by Fill-Spill-Merge, in turn, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
+* `model: fully_coupled` steps through time, and at each step solves the lakes of that same hierarchy and the groundwater together, in one simultaneous solve. With `surface_water.routing: off` it solves the groundwater alone, without lakes.
+* `model: sequentially_coupled` steps through time, and at each step solves the groundwater, then moves the surface water by Fill-Spill-Merge, in turn, as v2.0.1 does. It must also state how, as `surface_water.routing`: `continuous`, `impulse` (v2.0.1's own), or `off` (groundwater only).
+* `model: bvp` is the boundary-value problem (the BVP): given known lake levels (for example, a raster of mapped or lidar water surfaces), it solves once for the water table that rests between them. It holds each lake cell at its level, and solves every other land cell with the cell equation of the fully coupled model, the same code, with no storage and no time step. Its answer can also start a run of either time-stepping model.
 
-Each model has its own reference file, [`config_fully_coupled.yaml`](config_fully_coupled.yaml) and [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml). A setting that both models use has the same name in both. A run stops if its file has no `model:` line, or holds a setting that belongs to the other model, and names the setting.
+The BVP has one known limit, at a lakeshore. It places each lake's edge at a cell edge, whereas the time-stepping model can also rest with a lake stopped at the ground of a shore cell, which it keeps wetting from above. Around such a cell the BVP's water table stands too low. On Minneopa Creek at 30 m, given the lakes of a settled run of the fully coupled model, the BVP's water table lies within 1 mm of that run's at about 94 % of the cells between the lakes and within 1 cm at more than 99 %; it is lower by up to 0.2058 m, within 26 cells of a lake ([`benchmark/BVP_DESIGN.md`](benchmark/BVP_DESIGN.md), section 10).
+
+Each model has its own reference file: [`config_fully_coupled.yaml`](config_fully_coupled.yaml), [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml), and [`config_bvp.yaml`](config_bvp.yaml). A setting that more than one model uses has the same name in each. A run stops if its file has no `model:` line, or holds a setting that its model does not take, and names the setting.
 
 ## Required data inputs
 
@@ -111,9 +114,9 @@ For building on HPC clusters (e.g. MSI) with module- or conda-based toolchains, 
 
 ## Running the code
 
-Ensure that all of the data files are located together in a folder. Then copy [`config_fully_coupled.yaml`](config_fully_coupled.yaml), or [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml) for Fill-Spill-Merge between solves, and edit your copy. Each lists every setting of its model, with its options and its default.
+Ensure that all of the data files are located together in a folder. Then copy [`config_fully_coupled.yaml`](config_fully_coupled.yaml), or [`config_sequentially_coupled.yaml`](config_sequentially_coupled.yaml) for Fill-Spill-Merge between solves, or [`config_bvp.yaml`](config_bvp.yaml) for the water table between known lakes, and edit your copy. Each lists every setting of its model, with its options and its default.
 
-Two run types are possible: equilibrium and transient. An equilibrium run assumes that the topography and climate are not changing, and runs until the water table settles. A transient run starts from a water table that you supply and runs for a set length of time, during which topography and climate may change.
+The two time-stepping models each have two run types: equilibrium and transient. An equilibrium run assumes that the topography and climate are not changing, and runs until the water table settles. A transient run starts from a water table that you supply and runs for a set length of time, during which topography and climate may change. The BVP has no run type: it reads the inputs of an equilibrium run and a raster of lake levels, and solves once.
 
 To run, use:
 ```sh
@@ -144,10 +147,11 @@ tests/check.sh unit
 tests/check.sh <area>
 ```
 
-The suites are also sorted by the model they test. To run those for the fully coupled model, or those for the sequentially coupled model, use:
+The suites are also sorted by the model they test. To run those for the fully coupled model, those for the sequentially coupled model, or those for the BVP, use:
 ```sh
 tests/check.sh --model fully_coupled
 tests/check.sh --model sequentially_coupled
+tests/check.sh --model bvp
 ```
 `tests/README.md` says which to run for which change.
 
@@ -156,7 +160,7 @@ tests/check.sh --model sequentially_coupled
 | | |
 |---|---|
 | `src/` | the model |
-| `config_fully_coupled.yaml`, `config_sequentially_coupled.yaml` | every setting of each model |
+| `config_fully_coupled.yaml`, `config_sequentially_coupled.yaml`, `config_bvp.yaml` | every setting of each model |
 | `tests/` | the test suites |
 | `benchmark/` | measurements and the records behind them; `benchmark/minneopa/` is the most recent |
 | `examples/` | a run on an island, with figures (written for an earlier solver) |
