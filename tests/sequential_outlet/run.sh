@@ -55,8 +55,17 @@
 #            which the fully coupled model holds at its ground and the sequentially coupled one 7.46e-03 m below it, and up to
 #            3.6e-04 m on the cells beside it; and the full outlet pond stands at the outlet's level, 10.6036997 m,
 #            in the fully coupled model and 7.7e-06 m below it in the sequentially coupled one, with 1.19 m3/yr of groundwater coming
-#            in through the outlet. The bowl is no outlet's: whether the same sill difference appears without an
-#            outlet is NOT MEASURED. The check fails the day the two agree (XPASS), so that it is promoted.
+#            in through the outlet. THE CAUSE OF THE SILL DIFFERENCE (measured 2026-12-29 on 30094f78, Agate jobs
+#            11553155, 11553282-4, 11553709; WTM-data/handoffs/2026-12-29_sopond_sill_trace.md): the sequentially
+#            coupled model counts that cell's water by two laws. FillSpillMerge refills the leaking sill cell to its
+#            ground every step and counts what it placed with its sharp corner; the solve's smoothed corner holds
+#            0.5 s (1 - phi) = 3.75e-03 m at the ground, so the solve rests 7.4559e-03 m below it. The difference
+#            scales with the smoothing width s (5.39e-04 to 4.85e-02 m at s from 0.001 to 0.1 m), does not move with
+#            100 times tighter tolerances, and shrinks as the step shortens; the fully coupled model holds the cell
+#            at its ground to 7.1e-15 m at every step, width, tolerance and start tried. So the check cannot pass
+#            while the two laws stand. The 7.7e-06 m at the outlet pond is NOT EXAMINED. The bowl is no outlet's:
+#            whether the same sill difference appears without an outlet is NOT MEASURED. The check fails the day the
+#            two agree (XPASS), so that it is promoted.
 #
 # THE TOLERANCES, ACCEPTED by Andy on 2026-12-29 as they stand; measured on Agate job 11427282 (build d12dc13c):
 #   LEVEL_TOL   0.01 m, the storage law's smoothing at the surface (solver.smoothing.storativity_surface): the table of
