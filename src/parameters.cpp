@@ -592,6 +592,15 @@ Parameters::Parameters(const std::string& config_file) {
           "Nothing else in the file changes, and the run is the same.");
   }
   model = require_enum(root["model"].as<std::string>(), "model", {"fully_coupled", "sequentially_coupled", "bvp"});
+  // run.type: bvp BECAME model: bvp (Andy, 2026-12-29: the BVP is its own model in the configuration). Refused by
+  // name under every model: "unknown value" would not say where the BVP went, and under model: bvp itself the key
+  // is not one (bvp_refusals).
+  if (auto n = root["run"]["type"]; n && n.as<std::string>() == "bvp")
+    throw std::runtime_error(
+        "config: run.type: bvp became `model: bvp` (2026-12-29): the BVP is a model of its own, beside fully_coupled and "
+        "sequentially_coupled, and is no longer a run type of the fully coupled model. Write `model: bvp` as the first "
+        "line of the file and remove run.type. The bvp section and run.initial_water_table stay as they are, and the "
+        "answer is the same. config_bvp.yaml lists the BVP's settings.");
   // dev.evaporation_path and dev.lake_path became the fully coupled model (2026-12-21, 2026-12-24). Refused
   // by name: "unknown key" would not say where the method went.
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])

@@ -18,7 +18,8 @@
 #   MODEL      a file must say which model it runs: no `model:` line, or a value that is none of the three models,
 #              aborts and names the three choices.
 #   BVP        config_bvp.yaml, the BVP's own reference file, is read through; every key of the time-stepping models
-#              that the BVP refuses by name is refused, with its reason (bvp_refusals, src/parameters.cpp).
+#              that the BVP refuses by name is refused, with its reason (bvp_refusals, src/parameters.cpp), and so is
+#              run.type under model: bvp, at any value.
 #   REJECT     an unknown key aborts, non-zero, and the message NAMES the offending key. Doubles as the
 #              positive control: if validation were compiled out, everything else here would pass
 #              vacuously, so this arm proves the check can actually fire.
@@ -136,6 +137,7 @@ not_read = lambda k: f"'{k}' is not read by model: bvp: "
 REFUSED = [
     ("time", {"total": "10yr"}, not_read("time") + "the BVP has no clock"),
     ("run.type", "equilibrium", not_read("run.type") + "the BVP is a model of its own and has no run type"),
+    ("run.type", "bvp", "run.type: bvp became `model: bvp` (2026-12-29)"),
     ("run.equilibrium_stop", {"tol": 0.001}, not_read("run.equilibrium_stop") + "bvp.tolerance_share ends the solve"),
     ("surface_water.coupling", {"iterations": 1}, not_read("surface_water.coupling") + "the lakes are held"),
     ("dev", {"under_relaxation": 1}, not_read("dev") + "every key of it is about the time-stepping solve"),
