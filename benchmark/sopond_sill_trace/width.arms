@@ -1,0 +1,8 @@
+sep_s001 sequentially_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.001 output.extra_rasters.post_groundwater=true
+sep_s003 sequentially_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.003 output.extra_rasters.post_groundwater=true
+sep_s03 sequentially_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.03 output.extra_rasters.post_groundwater=true
+sep_s1 sequentially_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.1 output.extra_rasters.post_groundwater=true
+int_s001 fully_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.001
+int_s003 fully_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.003
+int_s03 fully_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.03
+int_s1 fully_coupled 4 100yr 40 solver.smoothing.storativity_surface=0.1

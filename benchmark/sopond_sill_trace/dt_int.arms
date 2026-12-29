@@ -1,0 +1,8 @@
+int1 fully_coupled 1 100yr 10
+int2 fully_coupled 2 100yr 20
+int8 fully_coupled 8 100yr 80
+int16 fully_coupled 16 100yr 160
+int64 fully_coupled 64 100yr 640
+int200 fully_coupled 200 100yr 2000
+int_tol fully_coupled 4 100yr 40 surface_water.coupling.tolerance_share=1e-7 solver.convergence.water_volume_tol=1e-10
+sep_tol sequentially_coupled 4 100yr 40 surface_water.coupling.tolerance=1e-8 solver.convergence.water_volume_tol=1e-10 output.extra_rasters.post_groundwater=true
