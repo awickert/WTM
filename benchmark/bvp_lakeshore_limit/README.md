@@ -5,6 +5,11 @@ the fully coupled model when the jobs below ran, the same solve), given a settle
 run's lakes, stands from that run's water table on Minneopa Creek at 30 m, and where the difference comes from. The
 numbers there are pasted from the job outputs named here.
 
+RUN AGAIN ON 2026-12-29 IN THE NEW FORM (`model: bvp`, `AT_GROUND` imported): `bvp_arms.sbatch`, `CASE=landmark`, job
+11564747, the build of bc4428da, on a copy of job 11555929's settled run (`$G/runs/modelbvp/arms`). Every
+`BVP run` exits 0, and the five arms' water tables are the same files byte for byte as job 11557606's; their seepage
+and lake-exchange rasters are equal as arrays.
+
 ## The files
 
 - `time_run.sbatch`: the settled time run (`model: fully_coupled`, from saturation, 8 pinned MPI ranks,

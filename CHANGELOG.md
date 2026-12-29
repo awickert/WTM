@@ -330,6 +330,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **"At its ground" is one width, 1e-6 m, when a lake map is made from a settled run** (2026-12-29; accepted by
+  Andy). `AT_GROUND` of `tests/bvp_equals_equilibrium/compare.py` was 1e-9 m and
+  `benchmark/bvp_lakeshore_limit/lakeshore.py` wrote 1e-6 out on its own; now it is one definition, 1e-6 m, which
+  `lakeshore.py` imports. It must exceed the solver's scatter at a full cell, measured up to 1.472e-08 m
+  (`benchmark/BVP_DESIGN.md`, section 10). MEASURED on the suite (Agate, 102e1337 with 1e-9 against bc4428da with
+  1e-6; jobs 11564730, 11564731, 11564733): no verdict and no printed difference changes. All 21 cases pass at
+  both, the 21 printed lines are the same character for character (wall times aside), and all 161 rasters of the three BVP suites are
+  equal as bytes of the arrays (the lake maps the suite makes included), so on these fixtures no settled cell rests
+  between 1e-9 and 1e-6 m below its ground. Where it matters is Minneopa (section 10: 479 and 2685 such cells in
+  two of the three runs).
+
 - **The BVP is its own model in the configuration: `model: bvp`** (2026-12-29; Andy's decision). It was
   `run.type: bvp` under `model: fully_coupled`. The first line of a config now takes one of three values, and
   `model: bvp` is the boundary-value problem: given known lake levels, the resting water table between them, solved
