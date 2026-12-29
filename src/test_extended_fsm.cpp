@@ -2855,6 +2855,82 @@ std::vector<std::vector<std::size_t>> cells_by_unit(const wtm::ExtendedFsm& net)
   return cells;
 }
 
+// ONE GROUND IS THE CELLS WHOSE ELEVATIONS ARE EQUAL AS NUMBERS (wtm::FillingRule; 2026-12-29). Until then the network
+// had a tolerance of 1e-9 m, and made one ground of the cells at 1 m and at 1 m + 5e-10 m below. (1) what the code
+// touches: each node's ground_start and a merged node's order of cells; (2) what is read: those; (3) the same.
+TEST_CASE("lake network: cells are one ground only where their elevations are equal as numbers, in a leaf and in a merged lake") {
+  const double near = 1.0 + 5.0e-10;
+  REQUIRE(near > 1.0);            // GUARD: two numbers,
+  REQUIRE(near - 1.0 < 1.0e-9);   // closer than the tolerance was
+  // Basin A is cells 0 to 3, basin B cells 4 to 6.
+  const Two w = two_basins({1.0, 1.0, near, 2.0}, {1.0, near, 3.0}, 4.0, 5.0, 0.0, 0.0, 0.0, 0.0);
+  using At = std::vector<std::size_t>;
+  CHECK(w.net.nodes[0].cells == At{0, 1, 2, 3});
+  CHECK(w.net.nodes[0].ground_start == At{0, 2, 3, 4});
+  CHECK(w.net.nodes[1].ground_start == At{0, 1, 2, 3});
+  // The merged lake: its children's cells by elevation, and those of one elevation by cell number, whichever leaf each
+  // is in (the depression hierarchy's filling order, which has no list for a merged depression).
+  CHECK(w.net.nodes[2].cells == At{0, 1, 4, 2, 5, 3, 6});
+  CHECK(w.net.nodes[2].ground_start == At{0, 3, 5, 6, 7});
+  // Each ground of a child lies in the parent's ground of the same elevation.
+  CHECK(w.net.nodes[0].ground_in_parent == At{0, 1, 2});
+  CHECK(w.net.nodes[1].ground_in_parent == At{0, 1, 3});
+
+  // A list that is not from the lowest ground up is refused.
+  wtm::ExtendedFsm bad;
+  bad.z = {2.0, 1.0}; bad.area.assign(2, 1.0); bad.porosity.assign(2, POR); bad.open.assign(2, OPEN); bad.land.assign(2, LAND); bad.precip.assign(2, 0.0);
+  bad.nodes.resize(1);
+  bad.nodes[0].cells = {0, 1};
+  CHECK_THROWS_AS(bad.finish(), std::logic_error);
+}
+
+// THE HIERARCHY'S LEVELS ARE THE LAKE'S GROUNDS (lakes_from_hierarchy). A bowl with a floor of three cells at 1 m and a
+// bench of six at 2 m, inside a rim at 10 m that drains to the sea around it. The hierarchy lists the nine cells of the
+// bowl, the lowest first, and marks where a level begins; the network's grounds are those levels, and a network whose
+// ground is not the hierarchy's is refused. (1) the leaf's cells and ground_start; (2) those, beside the hierarchy's
+// filling order; (3) the same objects.
+TEST_CASE("lake network: a leaf's grounds are the hierarchy's levels, and a network on another ground than the hierarchy's is refused") {
+  namespace rd = richdem;
+  namespace dh = richdem::dephier;
+  const int                   nx = 7, ny = 7;
+  const std::size_t           n = static_cast<std::size_t>(nx) * ny;
+  rd::Array2D<float>          topo(nx, ny, 0.0f);
+  rd::Array2D<dh::dh_label_t> label(nx, ny, dh::NO_DEP), final_label(nx, ny, dh::NO_DEP);
+  rd::Array2D<rd::flowdir_t>  flowdirs(nx, ny, rd::NO_FLOW);
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      const bool sea = i == 0 || j == 0 || i == nx - 1 || j == ny - 1;
+      const bool rim = !sea && (i == 1 || j == 1 || i == nx - 2 || j == ny - 2);
+      if (sea) { label(i, j) = dh::OCEAN; final_label(i, j) = dh::OCEAN; }
+      else topo(i, j) = rim ? 10.0f : j == 2 ? 1.0f : 2.0f;
+    }
+  const std::vector<double> cell_area(static_cast<std::size_t>(ny), 1.0);
+  const auto                hierarchy = wtm::hierarchy_of_raster(topo, cell_area, label, final_label, flowdirs);
+  REQUIRE(hierarchy.deps.size() == 2);   // the sea and the bowl
+  const auto& order = hierarchy.filling_order;
+  const auto  at    = [&](const int i, const int j) { return static_cast<std::uint32_t>(j * nx + i); };
+  // GUARD: the fixture has what the case is for, two levels of several cells each.
+  REQUIRE(order.cell == std::vector<std::uint32_t>{at(2, 2), at(3, 2), at(4, 2), at(2, 3), at(3, 3), at(4, 3), at(2, 4), at(3, 4), at(4, 4)});
+  REQUIRE(order.new_level == std::vector<std::uint8_t>{1, 0, 0, 1, 0, 0, 0, 0, 0});
+
+  const auto made_on = [&](const std::size_t lifted, const double by) {
+    wtm::ExtendedFsm net;
+    net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND); net.precip.assign(n, 0.0);
+    for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
+    net.z[lifted] += by;
+    wtm::lakes_from_hierarchy(hierarchy.deps, order, label.data(), [&](const std::size_t c) { return topo.data()[c] > 0.0f; }, net);
+    return net;
+  };
+  const wtm::ExtendedFsm net = made_on(0, 0.0);
+  CHECK(net.nodes[1].cells == std::vector<std::size_t>(order.cell.begin(), order.cell.end()));
+  CHECK(net.nodes[1].ground_start == std::vector<std::size_t>{0, 3, 9});
+  CHECK(net.nodes[1].grounds_to_sill == 2);
+  // One floor cell a hair higher in the network than in the hierarchy: other levels, and refused. So is a bench cell
+  // lowered to the floor's elevation: another order.
+  CHECK_THROWS_AS(made_on(at(3, 2), 1.0e-12), std::logic_error);
+  CHECK_THROWS_AS(made_on(at(3, 3), -1.0), std::logic_error);
+}
+
 struct Cut { std::string name; std::vector<std::int32_t> region; bool at_saddles; };
 
 std::vector<Cut> cuts(const std::string& name, const test_shapes::Shape& s, const wtm::ExtendedFsm& net, const int nranks) {
