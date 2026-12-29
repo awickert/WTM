@@ -22,7 +22,9 @@ cell's evaporation is taken along the path it follows through the stage. FillSpi
 moved surface water between solves, is not used by this model; its coupling remains
 as `model: sequentially_coupled`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
-per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
+per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It also holds a
+leaking sill cell under a lake at its ground to rounding (7.1e-15 m), where the coupling leaves it millimeters
+below at a depth that depends on the time step and the surface smoothing width (see "Known limitations"). It is
 built for Anderson with TR-BDF2 and the active set, and offers no other solver. With
 `surface_water.routing: off` it solves the groundwater alone, without lakes: what reaches the
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
@@ -167,6 +169,18 @@ configs built through `tests/emit_config.sh`).
   census, since it runs no FillSpillMerge.
 
 ### Known limitations
+
+- **`model: sequentially_coupled` counts a lake-edge cell's water by two laws; `model: fully_coupled` does not**
+  (measured 2026-12-29 on `tests/sequential_outlet`'s sopond, master 30094f78, Agate jobs 11553155, 11553282 to
+  11553284, 11553546, 11553709; `WTM-data/handoffs/2026-12-29_sopond_sill_trace.md`). FillSpillMerge refills a leaking
+  sill cell to its ground every step and counts the water it placed with a sharp corner at the surface; the solve
+  counts stored water with its smoothed corner, which holds 0.5 s (1 - phi) = 3.75e-03 m at the ground. The solve
+  therefore rests 7.4559e-03 m below the ground, and the two models differ by 5.371262e-03 m of stored water at that
+  cell. The difference scales with the smoothing width (5.39e-04 to 4.85e-02 m at widths from 0.001 to 0.1 m), does
+  not move with 100 times tighter tolerances, and shrinks as the step shortens. The fully coupled model holds the cell
+  at its ground to 7.1e-15 m at 1 to 200 steps a year, at every width, at both tolerances and from three starts. The
+  suite carries the difference as an expected failure. The repair, not built: one law of stored water shared by
+  FillSpillMerge and the solve, which would move the sequentially coupled references at lake margins by millimeters.
 
 - **The references the deficit ramp moves, ACCEPTED by Andy and regenerated 2026-12-26** (branch deficit-ramp; arid and
   split remade by golden_in_solve's own path, Agate job 11319377, after which the suite passes on 1 and 4 ranks with
