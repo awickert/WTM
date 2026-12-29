@@ -5,8 +5,8 @@ line of a config says which: `model: fully_coupled` and `model: sequentially_cou
 lakes with the groundwater; `model: bvp` takes no step, is given the lakes, and returns the resting water table
 between them. From 2026-12-26 until 2026-12-29 it was asked for as `run.type: bvp` under `model: fully_coupled`,
 and the measurements of sections 9 and 10 were made in that form. Only the configuration changed: no statement of
-the cell equation, the residual or the solve was edited (section 7 says what has been shown of that, and what has
-not yet). In this file "the BVP" is `model: bvp`, and "a BVP run" in the measured sections is one run of it.
+the cell equation, the residual or the solve was edited, and the BVP's rasters on its three suites and on Minneopa
+are the same to the last bit before and after (section 7). In this file "the BVP" is `model: bvp`, and "a BVP run" in the measured sections is one run of it.
 
 THE GROUNDWATER SOLVED ONCE AS A BOUNDARY-VALUE PROBLEM, against lake levels that are given. Called the BVP, and not
 the "steady" run it was first named: Andy, 2026-12-26, "'Steady' could also be the equilibrium solution, and in fact,
@@ -259,14 +259,23 @@ that may only be `false` is not a setting, so the BVP's table does not hold them
 shape of the `run` section (one key, `initial_water_table`, kept where the time-stepping models have it, because it
 is the same quantity read by the same lines).
 
-THE SAME ANSWERS: WHAT IS SHOWN, AND WHAT IS NOT YET (2026-12-29). Shown: the three BVP suites pass in the new form
-(tests/bvp_analytic, bvp_equals_equilibrium, bvp_start; Agate job 11561406, the working tree that became this
-change on the build of job 11560895: each `exit 0`, their 9, 42 and 5 runs all declared), as they do on the build
-before it (923fec81, job 11560799). NOT YET SHOWN: that every BVP output raster is the same to the last bit before
-and after. Both jobs kept their work dirs for that comparison (`$G/runs/modelbvp/base/work` and
-`$G/runs/modelbvp/wip1/work`; `$G/compare_rasters.py` compares every raster of the two as arrays), and Agate went
-out of reach while it ran. Until it is read, "the same answers" rests on the suites' own bounds and on the diff,
-which changes no line of the solve.
+THE SAME ANSWERS, TO THE LAST BIT (2026-12-29, Agate). The three BVP suites (tests/bvp_analytic,
+bvp_equals_equilibrium, bvp_start) with their work dirs kept, on the build before the change (923fec81, job 11560799)
+and on 102e1337, the commit that holds all of this change (job 11564730), every raster compared as an array, no mask
+(`compare_rasters.py`, job 11564733):
+
+    COMPARE TOTAL base 923fec81 against 102e1337 (model: bvp, before AT_GROUND): rasters in both 161; equal as values 161; equal as bytes of the arrays 161; NOT equal 0; of the BVP 96, of those equal as bytes 96; only in A 0; only in B 0
+
+and bvp_equals_equilibrium's 21 printed lines (one a case: its differences in water and head) are the same, character
+for character, wall times aside. ON MINNEOPA AT 30 m TOO: `benchmark/bvp_lakeshore_limit/bvp_arms.sbatch` in its new form (job 11564747,
+the build of bc4428da, the landmark case's settled run of job 11555929) against the outputs of job 11557606: the
+water tables of its five BVP arms (wet, at1e-6, at1e-9, sheet_at1e-6, sheet_at1e-9) are the same files byte for
+byte, and their seepage and lake-exchange rasters are equal as arrays (0 cells differ).
+
+THE REFUSAL BITES. tests/lake_in_solve_settings and tests/config_schema of this change, run on the binary of
+923fec81 (job 11564732), fail: `FAIL BVP (run.type: bvp refused by name in a file of either time-stepping model, with
+what to write): 0 of 2 refused by name`, and `FAIL  BVP        0 of 15 keys the BVP does not read are refused by
+name, each with its reason`. On the build of the change both pass (job 11564731: 2 of 2, 15 of 15).
 
 ## 8. Cost and blast radius
 
