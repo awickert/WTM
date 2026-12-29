@@ -354,13 +354,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/lake_in_solve_settings` holds the `bvp` section's owner and the refusal of `run.type: bvp`.
   The reference files: `config_bvp.yaml` is the BVP's; `config_fully_coupled.yaml` no longer shows a `bvp` section.
   `benchmark/BVP_DESIGN.md`, section 7, has the configuration.
-  SHOWN SO FAR (Agate, 2026-12-29): the build compiles (job 11560895); on the working tree that became this change,
-  `bvp_analytic`, `bvp_equals_equilibrium` and `bvp_start` pass (each `exit 0`; 9, 42 and 5 runs, all declared),
-  `lake_in_solve_settings` passes with the refusal in it (`2 of 2 refused by name`), and the unit level passes
-  (job 11561406). NOT YET SHOWN, because Agate went out of reach before they were read: that every BVP output raster is
-  the same to the last bit as on the build before the change (923fec81, job 11560799; both work dirs are kept);
-  `tests/config_schema`'s new BVP arm (job 11562237); that the refusal check fails on the code before the change
-  (job 11562238); and the three `required` runs on the committed head.
+  MEASURED (Agate, 2026-12-29). The same answers, to the last bit: the three BVP suites on the build before the change
+  (923fec81, job 11560799) and on 102e1337 (job 11564730), every raster as an array with no mask (job 11564733):
+  rasters in both 161, equal as bytes of the arrays 161, not equal 0; of the BVP 96, equal 96; and
+  `bvp_equals_equilibrium`'s 21 printed lines are the same, wall times aside. On Minneopa at 30 m, `bvp_arms.sbatch` in its new form
+  (job 11564747) against job 11557606: the five arms' water tables are the same files byte for byte. The refusal
+  bites: this change's `lake_in_solve_settings` and `config_schema` on the binary of 923fec81 fail (job 11564732:
+  `0 of 2 refused by name`, `0 of 15 keys ... refused by name`), and pass on the change's build (2 of 2, 15 of 15).
+  On the head (bc4428da, job 11564731): `check.sh unit` `5 of 5 passed in 191 s wall`; `--model fully_coupled
+  required` `26 of 26 passed in 785 s wall`; `--model sequentially_coupled required` `31 of 31 passed in 656 s wall`;
+  `--model bvp required` `8 of 8 passed in 269 s wall`; `config_defaults` exit 0.
 
 - **tests/bvp_equals_equilibrium: the two expected failures at a flat sill are retired, and the case that gives the
   BVP the lake's give stands** (2026-12-29; Andy's decision). `bowl_spilling_flat_sill_spill` and
