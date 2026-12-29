@@ -220,6 +220,13 @@ TEST_CASE("cell list: the cells may come in any order, each has the same neighbo
     }
   }
 
+  // THE SURFACE NETWORK TAKES ONLY THE RASTER'S ORDER. A list in another order is a list still, for the groundwater;
+  // but the depression hierarchy's ties go by cell number, which is by position (north, then west) only for cells
+  // numbered so, and network_of_places refuses another numbering (richdem::dephier::NumberedNorthThenWest).
+  const std::vector<float> level_ground(static_cast<std::size_t>(plain.cells()), 1.0f);
+  CHECK_NOTHROW(wtm::network_of_list(plain, level_ground));
+  CHECK_THROWS_AS(wtm::network_of_list(turned, level_ground), std::logic_error);
+
   places.push_back(places[5]);
   CHECK_THROWS_AS(CellList(places, wtm::RowGeometry(g.a), kind), std::invalid_argument);
   places.back() = {2, rows(m)};   // a row without lengths

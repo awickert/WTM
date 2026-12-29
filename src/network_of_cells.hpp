@@ -28,13 +28,22 @@ inline Exit coast(const float sea_level) { return {tag(ExitKind::COAST), sea_lev
 inline Exit catchment_boundary(const float ground) { return {tag(ExitKind::CATCHMENT_BOUNDARY), ground}; }
 inline Exit outlet(const float level) { return {tag(ExitKind::OUTLET), level}; }
 
-// THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS, however they are numbered (richdem::dephier::NetworkOfPlaces): cell c is
-// at place(c), at(x, y) is the cell at a place or -1, and outside(c, x, y) the exit from c towards a place with no cell.
+// THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS (richdem::dephier::NetworkOfPlaces): cell c is at place(c), its column
+// and row; at(x, y) is the cell at a place or -1, and outside(c, x, y) the exit from c towards a place with no cell.
 // A cell beside several such places has one exit, the lowest, and of equals the coast: a cell that touches both the sea
 // and the edge of the study area, and stands above the sea, drains to the sea. An ocean cell counts as the coast.
+//
+// THE CELLS MUST BE NUMBERED BY POSITION: from north to south, and along each row from west to east. Where the ground
+// ties, the hierarchy decides by cell number, which is "the northernmost, then the westernmost" only for cells numbered
+// so (common/dephier/RULES.md, rule 4). The hierarchy's builder takes any numbering; WTM means its ties to go by
+// position, so every network WTM makes comes through here (a list of cells, network_of_list; a full map,
+// network_of_map) and another numbering is refused.
 template <class PlaceOf, class CellAt, class Outside>
 SurfaceNetwork network_of_places(std::vector<float> elevation, std::vector<double> area, std::vector<std::uint8_t> ocean,
                                  const PlaceOf& place, const CellAt& at, const Outside& outside) {
+  if (!richdem::dephier::NumberedNorthThenWest(elevation.size(), place))
+    throw std::logic_error("network of places: the cells are not numbered from north to south and, in each row, from west "
+                           "to east, so the depression hierarchy's ties would not go by position");
   return richdem::dephier::NetworkOfPlaces<richdem::Topology::D8>(std::move(elevation), std::move(area), std::move(ocean),
                                                                   tag(ExitKind::COAST), place, at, outside);
 }
