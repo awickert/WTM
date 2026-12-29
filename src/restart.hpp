@@ -44,6 +44,8 @@
 // at a report must end where the unbroken run ends (CONTINUES), and its books must continue the
 // unbroken run's (BASELINE, BOOKS). Anything a step reads from the step before that is missing here
 // shows there.
+#include "raster_frame.hpp"
+
 #include <gdal_priv.h>
 
 #include <cstdio>
@@ -92,8 +94,8 @@ struct RestartFile {
   }
 
   // with_state = false writes the table alone, with no WTM_RESTART metadata: not a file to continue from.
-  void write(const std::string& path, const std::vector<double>& geotransform, const std::string& projection,
-             const bool with_state) const {
+  // `frame`: the georeference the file gets, the topography's (raster_frame.hpp).
+  void write(const std::string& path, const RasterFrame& frame, const bool with_state) const {
     if (fields.empty() || fields.front().first != kTable)
       throw std::runtime_error("restart: band 1 must be the water table");
     GDALAllRegister();
@@ -103,8 +105,8 @@ struct RestartFile {
     GDALDataset* ds = drv->Create(path.c_str(), nx, ny, static_cast<int>(fields.size()), GDT_Float64,
                                   const_cast<char**>(opts));
     if (!ds) throw std::runtime_error("restart: could not create " + path);
-    if (geotransform.size() == 6) ds->SetGeoTransform(const_cast<double*>(geotransform.data()));
-    if (!projection.empty()) ds->SetProjection(projection.c_str());
+    if (frame.geotransform.size() == 6) ds->SetGeoTransform(const_cast<double*>(frame.geotransform.data()));
+    if (!frame.projection.empty()) ds->SetProjection(frame.projection.c_str());
     if (with_state) {
       ds->SetMetadataItem("version", kVersion, kDomain);
       for (const auto& s : scalars) ds->SetMetadataItem(s.first.c_str(), s.second.c_str(), kDomain);

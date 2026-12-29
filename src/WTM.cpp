@@ -1472,14 +1472,14 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
     if (rank == 0) {
       r.add(wtm::RestartFile::kTable, arp.wtd.values());
       put_on_the_raster(arp, r);
-      r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, false);
+      r.write(snapshot_filename(params), arp.frame,false);
     }
     return;
   }
   wtm::write_carried(table, r, rank);   // collective
   if (rank != 0) return;
   put_on_the_raster(arp, r);
-  r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
+  r.write(snapshot_filename(params), arp.frame,true);
 }
 
 // THE FULLY COUPLED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
