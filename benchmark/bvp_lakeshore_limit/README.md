@@ -1,6 +1,7 @@
 # The BVP's limit at a lakeshore, measured on Minneopa
 
-What `benchmark/BVP_DESIGN.md`, section 10, reports (2026-12-29): how far `run.type: bvp`, given a settled time
+What `benchmark/BVP_DESIGN.md`, section 10, reports (2026-12-29): how far the BVP (`model: bvp`; `run.type: bvp` of
+the fully coupled model when the jobs below ran, the same solve), given a settled time
 run's lakes, stands from that run's water table on Minneopa Creek at 30 m, and where the difference comes from. The
 numbers there are pasted from the job outputs named here.
 

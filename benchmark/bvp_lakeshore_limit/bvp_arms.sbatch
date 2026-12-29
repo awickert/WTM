@@ -8,8 +8,10 @@
 #SBATCH --time=1:00:00
 # THE BVP GIVEN A SETTLED TIME RUN'S LAKES, ON MINNEOPA, AND WHERE THE TWO DIFFER (benchmark/BVP_DESIGN.md, 2026-12-29).
 # After time_run.sbatch of the same CASE and OUT (its <OUT>/<CASE>/eq.yaml, settled table and eq.give.<rank>). The
-# BVP's config is that run's, made a BVP config as $G/steady_consistency.sbatch made it on 2026-12-26 (run.type: bvp,
-# Newton, tolerance_share 1e-6, from saturation; the time and coupling keys a BVP run refuses taken out). 8 pinned ranks.
+# BVP's config is that run's, made a BVP config as $G/steady_consistency.sbatch made it on 2026-12-26 (Newton,
+# tolerance_share 1e-6, from saturation; the keys of the time run that the BVP does not read taken out). 8 pinned ranks.
+# The jobs this directory's README names ran it as run.type: bvp under model: fully_coupled; since 2026-12-29 the BVP
+# is model: bvp, and config() below writes that form (the same answers: benchmark/BVP_DESIGN.md, section 7).
 #   (1) the lake rasters from the settled table (lakeshore.py levels): wet, at1e-6 (the arm A3 of 2026-12-26), at1e-9
 #       (raster:atground of tests/bvp_equals_equilibrium); a BVP run for each; its answer against the settled table
 #       at the cells not held (lakeshore.py stats)
@@ -42,12 +44,12 @@ config() {   # config <stem> <levels .tif> <start: saturated or a table> [<input
 import sys, yaml
 p, lv, start, inp = sys.argv[1:5]
 c = yaml.safe_load(open(p))
-c["run"]["type"] = "bvp"; c["run"]["initial_water_table"] = start
-c["run"].pop("equilibrium_stop", None)
+c["model"] = "bvp"
+c["run"] = {"initial_water_table": start}             # no run.type, no equilibrium_stop: the BVP has neither
 for k in ("time", "dev"): c.pop(k, None)
 c["surface_water"].pop("coupling", None)
 c["solver"] = {"smoothing": c["solver"]["smoothing"]}
-for k in c["output"].get("trace", {}): c["output"]["trace"][k] = False
+for k in ("trace", "extra_rasters"): c["output"].pop(k, None)   # written per step; the BVP takes none
 c["bvp"] = {"lakes": "raster:" + lv, "solver": "newton", "tolerance_share": 1e-6, "max_iterations": 10000}
 if inp: c["io"]["source"] = inp
 yaml.safe_dump(c, open(p, "w"), default_flow_style=False, sort_keys=False)
