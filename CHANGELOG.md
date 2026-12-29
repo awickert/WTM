@@ -61,8 +61,8 @@ stage) and one sheet now (0.15855 m/yr on each). With the 40 yr taken in 2 to 32
 own table, 3.600e-01 m apart, and both settle on the same one (3.876e-11 m apart at 2000 yr; Agate jobs 11504712,
 11504717). On Minneopa Creek at 30 m from saturation the settled table moves by at most 4.690e-05 m, no cell by 1 mm,
 in the same 26 steps and 3757 residual evaluations against 3742 (job 11505861). The BVP given that lake's level AND
-its give agrees with the time run to 1.075e-08 m of water (`bowl_spilling_flat_sill_atground_sheet`, a proposed arm
-of `tests/bvp_equals_equilibrium`; spill and full stay expected failures until Andy decides).
+its give agrees with the time run to 1.075e-08 m of water (`bowl_spilling_flat_sill_atground_sheet`, since 2026-12-29
+the case of `tests/bvp_equals_equilibrium` for that lake; its spill and full arms were retired then: see "Changed").
 
 **A sill cell can no longer flip the solve** (2026-12-25). A losing cell on the ground at a lake's level now has what
 it lacks made up whether it sits at its surface or just below it, so its water no longer jumps when the lake's rate
@@ -283,6 +283,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **tests/bvp_equals_equilibrium: the two expected failures at a flat sill are retired, and the case that gives the
+  BVP the lake's give stands** (2026-12-29; Andy's decision). `bowl_spilling_flat_sill_spill` and
+  `bowl_spilling_flat_sill_full` asked the BVP to hold a column of 7 cells at the lake's level, a state the time
+  model's lake cannot supply: the two stood 3.438e-01 m of water apart at every tolerance, and started from the BVP's
+  spill answer the time run returns to its own rest (1.950040e-09 m from the run from saturation, Agate job 11504651),
+  its lake having 4.996602e+05 m3/yr where the held cells need 5.768383e+05. `bowl_spilling_flat_sill_atground_sheet`,
+  a proposal since 2026-12-28, is now the suite's case for that lake: the BVP given the lake's level and its give
+  equals the time run to 1.075e-08 m of water. The suite carries no expected failure: 21 cases, each run both ways,
+  all pass (job 11553278). `benchmark/BVP_DESIGN.md` has the record, and what was not built.
 
 - **The two models are named by how they solve** (2026-12-27; Andy's decision). The values of the `model:` line and
   the reference files are renamed:
@@ -2038,7 +2048,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   breaks of the BVP path (no evaporation, no runoff share, an arithmetic face mean, one cell's area) each fail it.
   Carried as expected failures, the gap the same at every tolerance: a spilling lake whose spill side is a row of
   cells at the lake's own level, which the time model feeds while their table stands below the ground (0.23 to 0.33
-  m of water, 0.91 to 1.30 m of head).
+  m of water, 0.91 to 1.30 m of head). (Retired 2026-12-29: see "Changed".)
 
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the

@@ -99,9 +99,10 @@ a `fully_coupled` suite's FillSpillMerge arm states (`SEQUENTIALLY_COUPLED_FOR_L
   (`run.type: bvp`), with the same physics and the same lakes, held to each other with no stored reference: planes
   to a coast with seepage, evaporation and a runoff ratio, a step in ksat and fdepth, cells of unequal area, an outlet,
   4 ranks and the cell list; lakes below their sills, two lakes, a lake on unequal cells, a lake on a shelf at its own
-  level, a spilling lake with one sill cell at its level. The gaps fall with the tolerances (`--ladder`). Carried as
-  expected failures: a spilling lake whose spill side is a row of cells at the lake's level, which the time model feeds
-  while their table stands below the ground (2026-12-26).
+  level, a spilling lake with one sill cell at its level, and a lake whose sill side is a row of cells at its level,
+  which it feeds while their table stands below the ground: there the BVP is given the lake's give with its level.
+  The gaps fall with the tolerances (`--ladder`). No case is carried as an expected failure (the two that were, the
+  BVP holding that row at the lake's level, were retired on 2026-12-29: the suite's header says why).
 
 **The new-model suite is not complete.** Still to come in `fully_coupled` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
