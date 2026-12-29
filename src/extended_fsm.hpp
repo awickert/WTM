@@ -124,7 +124,6 @@ struct ExtendedFsm {
   // Per grid cell, the precipitation rate as it reaches the ground, per unit of the stage's time: what of `land` it
   // meets is taken at any depth below ground, and only the rest is ramped (wtm::land_rate, evaporation_path.hpp).
   std::vector<double>   precip;
-  double                tie = 1.0e-9;   // grounds closer than this in elevation are one ground (set by finish)
   long                  built = 0;      // which finished network this is (set by finish): LakeStandingMemo is kept for one
   // UNITS (set by finish). Lakes that can merge act on each other both ways and are followed
   // together: a unit is one tree of nodes joined by `parent`. Between units water runs one way,
@@ -163,12 +162,13 @@ struct ExtendedFsm {
   bool                          levels_given = false;
 
   // Fill the inner nodes' cell lists from their children's, and every node's grounds. Leaves
-  // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
-  void finish(const double tie_in = 1.0e-9) {
+  // must hold their cells already, from the lowest ground up. Elevations are compared as numbers, with no tolerance,
+  // as the depression hierarchy compares them: two cells are one ground if their elevations are equal (FillingRule),
+  // and a ground is at a sill if its elevation is the sill's.
+  void finish() {
     if (precip.size() != land.size())
       throw std::logic_error("ExtendedFsm::finish: precip has " + std::to_string(precip.size()) + " cells and land " +
                              std::to_string(land.size()) + ": every cell needs its precipitation (wtm::land_rate)");
-    tie = tie_in;
     { static long count = 0; built = ++count; }
     std::vector<char> done(nodes.size(), 0);
     for (std::size_t k = 0; k < nodes.size(); k++) build(static_cast<int>(k), done);
@@ -204,7 +204,7 @@ struct ExtendedFsm {
       // any ground below, and only a lake that has gone over it spills. Counted as below the sill
       // (z < sill) it got nothing from the lake, and on Corsica the one cell at each of nine full
       // lakes' sills drained to about 10 m below ground beside 22 to 51 m of standing water.
-      while (nd.grounds_to_sill < G && z[cl[nd.ground_start[nd.grounds_to_sill]]] <= nd.sill + tie) nd.grounds_to_sill++;
+      while (nd.grounds_to_sill < G && z[cl[nd.ground_start[nd.grounds_to_sill]]] <= nd.sill) nd.grounds_to_sill++;
       for (const int ch : {nd.lchild, nd.rchild})
         if (ch >= 0 && nodes[ch].contained) nd.split_level = std::max(nd.split_level, nodes[ch].sill);
     }
@@ -1541,7 +1541,7 @@ class LakeCells {
 // sill (the one ground the level never rises above: no water stands on it). One definition, for the extended FSM's
 // rates and for what its cells under water are given (came_out, and the end's finish, lake_end_finish).
 inline double lake_over_rate(const ExtendedFsm& net, const int k, const std::size_t c) {
-  return net.z[c] >= net.nodes[k].sill - net.tie ? net.land[c] : net.open[c];
+  return net.z[c] >= net.nodes[k].sill ? net.land[c] : net.open[c];
 }
 
 // WHAT THE END OF A CALL LEAVES TO ITS FINISH (2026-12-26). The end of a call answers for every cell a lake reached:
@@ -1886,7 +1886,6 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     timing->part[part] += std::chrono::duration<double>(now - lap_last).count();
     lap_last = now;
   };
-  const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
@@ -2186,7 +2185,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       double* const       uw   = under(k);
       uw[0] = 0.0;                                           // over none of its grounds: nothing
       for (std::size_t g = 0; g < G; g++)
-        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (check && checked) check_rate(k);
@@ -2225,7 +2224,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     const double time_under = clock[k] - under_since[first_ground[k] + g];
     if (time_under > 0.0) {
       const LakeNode& nd = net.nodes[k];
-      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
     }
     under_since[first_ground[k] + g] = clock[k];
     return time_under;
@@ -3363,7 +3362,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       // (partition): its cells go on from their surface, each on its own path, and what they shed
       // reaches the part they lie in. (Left held, they belonged to no lake and to no path: their
       // inflow went nowhere, and the part they lie in fell where it should have stayed full.)
-      if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
+      if (balance < 0.0 && zg(k, r.mg) <= r.floor) {
         if (look_only) return true;
         group(k, r.mg, [&](const std::size_t c) {
           reach(c); LakeCellState& cs = open(c); cs.held = 0; cs.base_t = t; cs.S = cs.surf; cs.give = 0.0; cs.pin = 0; plan(c);

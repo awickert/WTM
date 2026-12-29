@@ -210,6 +210,30 @@ RULE_FLAT = [
 for a, b in RULE_FLAT:
     assert text.count(a) == 1, a
     text = text.replace(a, b)
+# AND NO TOLERANCE WHERE A GROUND IS COMPARED WITH A SILL (2026-12-29, branch dh-direct). The network's tolerance
+# (LakeNetwork::tie, 1e-9 m) is gone: the depression hierarchy, which WTM now uses directly (common/dephier), compares
+# elevations as numbers, and the extended FSM compares them the same way (wtm::FillingRule for grounds; a ground is at
+# a sill if its elevation is the sill's). The frozen copy read the tolerance in four comparisons with a sill or a split
+# level; they are made exact here, as text, as the present one's are.
+RULE_EXACT = [
+    ("""  const double      tie   = net.tie;
+""", ""),
+    ("""    return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
+""", """    return net.z[c] >= net.nodes[k].sill ? net.land[c] : net.open[c];
+"""),
+    ("""        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+""", """        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
+"""),
+    ("""      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+""", """      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
+"""),
+    ("""      if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
+""", """      if (balance < 0.0 && zg(k, r.mg) <= r.floor) {
+"""),
+]
+for a, b in RULE_EXACT:
+    assert text.count(a) == 1, a
+    text = text.replace(a, b)
 walk = text.split("\n")
 # THE NAMES OF 2026-12-26 (Andy: the lake walk is the extended FSM). The types and functions the frozen one shares
 # with the present code were renamed after 122d9855; the frozen text takes the present names, as text, word for
@@ -241,13 +265,14 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for six changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// verbatim but for seven changes of rule that the extended FSM made since: what a losing cell of the ground at a
 // lake's level lacks, made up below its surface too (partition, 2026-12-25; replaced 2026-12-28 by one even sheet over
 // the whole ground, a cell at its surface given it up to what it lacks there), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
 // lake is doing only where it goes over a ground), a lump that cannot fill a ground given as one even sheet
-// (2026-12-26, LakeEvenSheet), and the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
-// path is passed each cell's precipitation), in four blocks: LakeStandingMemo (its
+// (2026-12-26, LakeEvenSheet), the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
+// path is passed each cell's precipitation), and no tolerance where a ground is compared with a sill (2026-12-29:
+// elevations are compared as numbers, as the depression hierarchy compares them), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -277,5 +302,5 @@ if "--write" in sys.argv:
     print("written:", path)
 else:
     same = open(path).read() == out
-    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c), 2026-12-26 (the even sheet, the deficit ramp) and 2026-12-28 (the sheet over the whole ground):", "yes" if same else "NO")
+    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c), 2026-12-26 (the even sheet, the deficit ramp), 2026-12-28 (the sheet over the whole ground) and 2026-12-29 (no tolerance at a sill):", "yes" if same else "NO")
     sys.exit(0 if same else 1)
