@@ -16,7 +16,8 @@ endif()
 set(CMAKE_CXX_FLAGS_RELTESTING "-O3 -g -Wall -Wextra -pedantic -Wshadow")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -g -Wall -Wextra -pedantic -Wshadow")
 
-# RichDEM requires GDAL
+# WTM reads and writes its rasters through RichDEM's GDAL reader and writer (richdem/io/raster.hpp), which RichDEM
+# builds only with GDAL.
 set(USE_GDAL ON)
 
 # # TODO: Enable to perform many linting checks
@@ -43,6 +44,10 @@ set(ENV{PKG_CONFIG_PATH} "$ENV{PKG_CONFIG_PATH}:/home/kerry/petsc/arch-linux-cxx
 pkg_check_modules(PETSC PETSc>=3.17.1 IMPORTED_TARGET REQUIRED)
 message(STATUS "Found PETSc ${PETSC_VERSION}")
 
+# RichDEM 3 (common/richdem, a submodule): a compiled library, the target `richdem`, and the ONE RichDEM of this build.
+# EXCLUDE_FROM_ALL leaves its apps and tiled programs unbuilt. Its own unit tests are its own to run: WITH_TESTS is ON
+# by default there, which would call enable_testing() and add its test directory to this project.
+set(WITH_TESTS OFF)
 add_subdirectory(common/richdem EXCLUDE_FROM_ALL)
 # The depression hierarchy (common/dephier, a submodule), taken in for its headers alone: the target `dephier`. Taken
 # in so, it builds none of its own programs and no RichDEM of its own: its headers use the `richdem` target above.

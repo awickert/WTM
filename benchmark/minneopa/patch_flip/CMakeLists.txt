@@ -9,6 +9,7 @@ set(USE_GDAL ON)
 set(RICHDEM_NO_PROGRESS ON CACHE BOOL "" FORCE)
 find_package(GDAL REQUIRED)
 find_package(OpenMP)
+set(WITH_TESTS OFF)   # RichDEM's own unit tests are its own to run
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../common/richdem ${CMAKE_BINARY_DIR}/richdem EXCLUDE_FROM_ALL)
 # The depression hierarchy, for its headers (the target `dephier`), with the richdem above: as the model takes it.
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../common/dephier ${CMAKE_BINARY_DIR}/dephier EXCLUDE_FROM_ALL)
