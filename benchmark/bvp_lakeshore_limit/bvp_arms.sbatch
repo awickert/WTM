@@ -27,7 +27,7 @@ TREE=${TREE:?a built tree}; OUT=${OUT:?where the runs are}; CASE=${CASE:-landmar
 cd "$TREE" || exit 1
 source ./scripts/msi_env.sh test > /dev/null
 export OMP_NUM_THREADS=1
-RUNS="$OUT/$CASE"; S=$TREE/benchmark/bvp_lakeshore_limit
+RUNS="$OUT/${NAME:-$CASE}"; S=$TREE/benchmark/bvp_lakeshore_limit
 [ -f "$RUNS/eq.yaml" ] || { echo "no $RUNS/eq.yaml: run time_run.sbatch first"; exit 1; }
 IN=$(sed -n "s|^  source: '\(.*\)'|\1|p" "$RUNS/eq.yaml")
 SAT=$(ls "$RUNS"/eq_0*.tif | tail -1); PREV=$(ls "$RUNS"/eq_0*.tif | tail -2 | head -1)
@@ -64,7 +64,7 @@ run() {   # run <stem>   (the environment as it stands: WTM_BVP_CELL_EQUATION fo
 
 for arm in wet at1e-6 at1e-9; do
   config "$arm" "$RUNS/$arm.tif" saturated
-  run "$arm" && python3 "$S/lakeshore.py" stats "$RUNS/${arm}_000000000_0yr.tif" "$SAT" "$RUNS/$arm.tif" "$IN" "$arm"
+  run "$arm" && python3 "$S/lakeshore.py" stats "$RUNS/${arm}_000000000_0yr.tif" "$SAT" "$RUNS/$arm.tif" "$IN" "$arm" "$PREV"
 done
 
 config ceqself "$RUNS/at1e-9.tif" "$RUNS/at1e-9_000000000_0yr.tif"
@@ -93,6 +93,6 @@ for hold in at1e-9 at1e-6; do
   python3 "$S/lakeshore.py" same "$RUNS/ceq_${hold}_000000000_0yr.tif" "$SAT" "$IN"
   python3 "$S/lakeshore.py" residual "$RUNS/ceq_${hold}_bvp_cell_equation.tif" "$RUNS/$hold.tif" "$SAT" "$IN" "$RUNS/res_$hold" "$RUNS"/eq.give.[0-9]* || exit 1
   config "sheet_$hold" "$RUNS/$hold.tif" saturated "$RUNS/res_$hold/sheet_inputs"
-  run "sheet_$hold" && python3 "$S/lakeshore.py" stats "$RUNS/sheet_${hold}_000000000_0yr.tif" "$SAT" "$RUNS/$hold.tif" "$IN" "sheet_$hold"
+  run "sheet_$hold" && python3 "$S/lakeshore.py" stats "$RUNS/sheet_${hold}_000000000_0yr.tif" "$SAT" "$RUNS/$hold.tif" "$IN" "sheet_$hold" "$PREV"
 done
 echo "BVP done"

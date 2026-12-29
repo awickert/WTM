@@ -3,7 +3,7 @@
 
     lakeshore.py settled  <settled .tif> <the report before .tif> <inputs dir>
     lakeshore.py levels   <settled .tif> <inputs dir> <out dir>
-    lakeshore.py stats    <BVP answer .tif> <settled .tif> <levels .tif> <inputs dir> [<name>]
+    lakeshore.py stats    <BVP answer .tif> <settled .tif> <levels .tif> <inputs dir> [<name> [<the report before .tif>]]
     lakeshore.py residual <bvp_cell_equation .tif> <levels .tif> <settled .tif> <inputs dir> <out dir> <give file> [...]
     lakeshore.py same     <a .tif> <b .tif> <inputs dir>
 
@@ -85,7 +85,7 @@ def cmd_levels(sat, inp, out):
         print(f"LEVELS {name}.tif: {int(held.sum())} cells held of {int(land.sum())} land cells; level = ground + max(w, 0)")
 
 
-def cmd_stats(st, sat, lvp, inp, name="arm"):
+def cmd_stats(st, sat, lvp, inp, name="arm", prev=None):
     z, land, phi, _, _ = inputs_of(inp)
     S, _ = band1(st)
     E, _ = band1(sat)
@@ -114,6 +114,13 @@ def cmd_stats(st, sat, lvp, inp, name="arm"):
         print(f"{T} the over-1-mm cells: {n} patches (8-connected), the five largest {[int(x) for x in sizes[-5:]]} cells; farthest from a held cell "
               f"{dist[big].max():.1f} cells, median distance {np.median(dist[big]):.1f}; settled depth there: median {np.median(E[big]):.3f} m, "
               f"5th percentile {np.percentile(E[big], 5):.3f}, 95th {np.percentile(E[big], 95):.3f}")
+    if prev and big.any():   # is the time run still moving where the two differ, and which way?
+        dw = E - band1(prev)[0]
+        for said, sel in (("BVP LOWER", big & (d < 0)), ("BVP HIGHER", big & (d > 0))):
+            if sel.any():
+                print(f"{T} the time run's last report ({prev} to the settled table) at the over-1-mm cells with the {said} ({int(sel.sum())}): "
+                      f"|change| median {np.median(np.abs(dw[sel])):.3e}, max {np.abs(dw[sel]).max():.3e} m; moving TOWARDS the BVP's answer at "
+                      f"{int(((dw * d) > 0)[sel].sum())} of them; |BVP - settled| there median {np.median(ad[sel]):.3e} m, settled depth median {np.median(E[sel]):.3f} m")
     print(f"{T} the ten largest: (row, col) BVP, settled, ground, distance to a held cell")
     for k in np.argsort(-np.where(free, ad, 0.0).ravel())[:10]:
         r, c = divmod(int(k), S.shape[1])
