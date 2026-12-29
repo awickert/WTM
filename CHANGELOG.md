@@ -90,7 +90,8 @@ full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Betw
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
-**WTM uses the depression hierarchy's repository directly** (2026-12-29, branch dh-direct; Andy's decision). The
+**WTM takes the depression hierarchy as a dependency** (2026-12-29, branch dh-direct; Andy's decision): its own
+repository, used directly, and no longer a copy of its headers. The
 hierarchy is the git submodule `common/dephier` (MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`,
 pinned at `fe010bb2`), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
 one RichDEM (`common/richdem`). `git submodule update --init` fetches it, without `--recursive` (a fresh clone on
@@ -135,24 +136,28 @@ programs not fetched). The copy of its headers in `src/dephier/` is gone. What c
   can be told apart (`tests/lake_in_solve_transient` told them apart by the count of repeated entries, which went).
 - `hierarchy_export.x` no longer aborts ("ExtendedFsm::finish: precip has 0 cells"): its one-rank copy of the network
   had never been given the precipitation, on any input, since 2026-12-26.
-- **Open: three suites of `model: sequentially_coupled` fail on it. None is a defect of the adaptation** (all three
-  pass, with master's rasters, when this branch's code is built on the old rules; job 11564708), and nothing of
-  theirs was changed: each needs a decision of Andy's.
-  - `coupling_iteration` and `restart_continues` (its `lake_fill` arm) share one terrain: a plain of 296 cells at
-    exactly 100 m around a lake floor at 92 m, the sea at 0 m beside the plain. The plain was the lake's (400 cells
-    in its depression) and is now the sea's, the lowest ground beside it (224 cells). The lake gets less water and
-    no longer fills: 85 % of its capacity at the end of `coupling_iteration`'s run where it reached its sill before,
-    43 % in `restart_continues` where it was at 98 %. CAP CONVERGENCE passed because a full lake's level is its
-    sill's whatever the cap (the caps differ at step 1 on both builds); with the lake not full the difference stays
-    in its level, 1.215e-04 m on its 168 cells. BITES: the run started from the table alone ends on the unbroken
-    run's water to 13 digits now (0.002 m3 apart; 3747 m3 before), so that arm no longer shows what a start
-    without the carried state loses. Why it is recovered there is not measured.
-  - `xrank_growth`: the adaptive controller's error estimate differs between MPI rank counts in its seventh digit,
-    on master too. On master's run every step is at a round length (the grow limit, the report's end); on this
-    branch's the fifth step is sized from the estimate, and is 3.500301477e+07 s on 1 rank and 3.500301208e+07 s
-    on 6, and the water moved differs by the same 7.7e-08. With fixed steps the difference between rank counts is
-    5.773e-11 m (jobs 11566266, 11566268). FillSpillMerge's reading of the filling order is not called in this
-    suite at all.
+- **Three fixtures no longer depend on how a tie is broken** (2026-12-29). Three suites of
+  `model: sequentially_coupled` failed on the new rules. None was a defect of the adaptation: all three pass, with
+  master's rasters, when this branch's code is built on the old rules (Agate job 11564708).
+  - `tests/coupling_iteration` and `tests/lake_fill`'s two fixtures (which `tests/restart_continues` and
+    `tests/coupling_tolerance` also run) share one terrain: a plain around a lake (floor 92 m), the sea (0 m) beside
+    the plain. The plain was exactly level, 296 land cells at 100 m, so where its water went was a tie. It was the
+    lake's (400 cells in its depression) and under the new rule it is the sea's, the lowest ground beside it (224
+    cells), and the lake no longer filled. CAP CONVERGENCE (`coupling_iteration`) read 1.215e-04 m against 1e-06,
+    because it holds only on a lake that is at its sill at the end (the caps differ at step 1 on both builds, and a
+    full lake's level is its sill's); BITES (`restart_continues`) read 1.426e-13 m where it must exceed 1e-09. **The
+    plain is now tilted towards the lake by 1e-4 m a cell**, in both generators, so the ground says where the water
+    goes. The suites read as before the rule changed (2.842e-14 m; 2.545e-07 m), and each has a new guard for the
+    quantity it rests on: FILLS (the lake stands at its sill, 4.000000000 m on its 168 cells, where CAP CONVERGENCE is
+    read) and RISES (the lake is deeper than 3 m at the end of the unbroken run; 3.721116726 m). No other bound
+    changed. `coupling_iteration`'s header now says that a difference between caps on a lake still rising is not
+    covered by it.
+  - `tests/xrank_growth` runs at fixed steps. The adaptive controller's error estimate differs between MPI rank
+    counts in its seventh digit, on master too; on master's run every step sat at a round length, and on this
+    branch's the fifth step was sized from the estimate (3.500301477e+07 s on 1 rank, 3.500301208e+07 s on 6), and
+    the tables differed by 9.872e-08 m against 1e-09. With fixed steps: 5.773e-11 m (impulse; drift last/first 4.67
+    against 10) and 9.579e-10 m (continuous, 4 % under the bound). That adaptive step lengths depend on the MPI rank
+    count is a property of the model, recorded as an issue of its own; no suite tests it now.
 
 **One depression hierarchy that breaks ties by the ground beyond the sill** (2026-12-26; a copy of its headers until
 2026-12-29, see above). Every hierarchy WTM
