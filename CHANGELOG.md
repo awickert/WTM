@@ -93,9 +93,9 @@ Two neighboring depressions with sills at the same height can be joined in anoth
 **WTM uses the depression hierarchy's repository directly** (2026-12-29, branch dh-direct; Andy's decision). The
 hierarchy is the git submodule `common/dephier` (MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`,
 pinned at `fe010bb2`), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
-one RichDEM (`common/richdem`). `git submodule update --init` is how it is fetched, without `--recursive`; it cannot
-be fetched that way yet, because the pinned commit is on a branch of the hierarchy that is not on GitHub (2026-12-29).
-The copy of its headers in `src/dephier/` is gone. What changed with it:
+one RichDEM (`common/richdem`). `git submodule update --init` fetches it, without `--recursive` (a fresh clone on
+Agate, 2026-12-29: `common/dephier` checked out at the pin, and the RichDEM that the hierarchy carries for its own
+programs not fetched). The copy of its headers in `src/dephier/` is gone. What changed with it:
 - **Ties are decided by the hierarchy's rules** (`common/dephier/RULES.md`): water goes to the lowest ground beside it; a
   flat is one place, and goes whole to the lowest ground beside it; an exit is ground at its own level, with no
   precedence; and last by position, the northernmost and then the westernmost. Position is cell number, so every
