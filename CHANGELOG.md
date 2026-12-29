@@ -9,10 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one simultaneous solve**
 (`model: fully_coupled`), and **configuration is now
-nested YAML, with one set of settings for each of the two models**. The two models were named `integrated` and
+nested YAML, with one set of settings for each of the three models** (`fully_coupled` and `sequentially_coupled`,
+which step through time, and since 2026-12-29 `bvp`, the boundary-value problem: given known lake levels, the resting
+water table between them, solved once). The two time-stepping models were named `integrated` and
 `separate` until 2026-12-27 (see "Changed"); the entries below use the new names, `fully_coupled` and
 `sequentially_coupled`, except where they quote. Entries written before 2026-12-24 say `routing: in_solve` for what is
-now `model: fully_coupled`, and `config.yaml` for the two reference files. (This paragraph said until 2026-12-21 that
+now `model: fully_coupled`, and `config.yaml` for the two reference files. Entries written before 2026-12-29 say
+`run.type: bvp` for what is now `model: bvp`, "the two models" for the two that step through time, and "the two
+reference files" where there are now three (`config_bvp.yaml`). (This paragraph said until 2026-12-21 that
 the surface-transition tapers were the default evaporation model. They have been off by default since 2026-12-10; see
 "Changed".)
 
@@ -170,7 +174,7 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
-- **`run.type: bvp` puts each lake's edge at a cell edge, so its water table is too low around a shore cell that the
+- **The BVP (`model: bvp`; `run.type: bvp` when this was measured) puts each lake's edge at a cell edge, so its water table is too low around a shore cell that the
   time-stepping model wets from a lake stopped at that cell's ground** (measured 2026-12-29 on Minneopa at 30 m, master
   30094f78's model source; Agate jobs 11555929, 11557606, 11558050, 11558572, 11555930, 11557605, 11556836;
   `benchmark/BVP_DESIGN.md`, section 10; `benchmark/bvp_lakeshore_limit`). The BVP solves the water table between lakes whose levels are given: a
@@ -325,6 +329,38 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **The BVP is its own model in the configuration: `model: bvp`** (2026-12-29; Andy's decision). It was
+  `run.type: bvp` under `model: fully_coupled`. The first line of a config now takes one of three values, and
+  `model: bvp` is the boundary-value problem: given known lake levels, the resting water table between them, solved
+  once. WHAT A FILE CHANGES: `model: bvp`; no `run.type` (its `run` section holds `initial_water_table` alone, the same
+  key the time-stepping models read); no `output.trace` and no `output.extra_rasters`. `run.type: bvp` is REFUSED by
+  name under every model, with a message that says to write `model: bvp`; there is no alias, WTM being pre-release
+  with no outside users. THE PARSER: the BVP's keys are a table of their own (`bvp_schema()`, `src/parameters.cpp`),
+  stated on their own and not as the fully coupled model's with keys taken out, and what it refuses by name, each
+  with a reason, is `bvp_refusals()`: `run.type`, `time`, `run.equilibrium_stop`, `surface_water.coupling`, `dev`,
+  every `solver` key but `solver.smoothing`, `output.trace` and `output.extra_rasters`. The last two were taken when
+  every channel was `false` and refused otherwise; a key that may only be `false` is not a setting, so they are not
+  the BVP's keys now, and its `full_config.yaml` writes neither (a proposal, as is the shape of the `run` section).
+  The `bvp` section is refused under the two time-stepping models. THE PHYSICS IS NOT FORKED: no statement of the cell
+  equation, the residual or the solve changed, and the code asks one question,
+  `Parameters::fully_coupled_equations()` (true for `fully_coupled` and `bvp`), where it compared the model's name.
+  THE TESTS: `tests/check.sh --model bvp` (the BVP's suites and the ones that run no model; `tests/AREAS.tsv` files
+  `bvp_analytic` under `bvp`, and `bvp_equals_equilibrium` and `bvp_start` under `bvp,fully_coupled`, since each runs
+  the BVP and a time run and holds them to each other). The three join the required set through their `ASSUMES`
+  lines (`solver-invariance`, and a new tag, `model-equivalence`), so `check.sh --model bvp required` runs them, and
+  `--model fully_coupled required` gains the two shared ones (26 suites and 374 s listed, against 24 and 313 s; a
+  proposal). `tests/config_schema` holds `config_bvp.yaml` to the BVP's table and checks 15 refusals key by key;
+  `tests/lake_in_solve_settings` holds the `bvp` section's owner and the refusal of `run.type: bvp`.
+  The reference files: `config_bvp.yaml` is the BVP's; `config_fully_coupled.yaml` no longer shows a `bvp` section.
+  `benchmark/BVP_DESIGN.md`, section 7, has the configuration.
+  SHOWN SO FAR (Agate, 2026-12-29): the build compiles (job 11560895); on the working tree that became this change,
+  `bvp_analytic`, `bvp_equals_equilibrium` and `bvp_start` pass (each `exit 0`; 9, 42 and 5 runs, all declared),
+  `lake_in_solve_settings` passes with the refusal in it (`2 of 2 refused by name`), and the unit level passes
+  (job 11561406). NOT YET SHOWN, because Agate went out of reach before they were read: that every BVP output raster is
+  the same to the last bit as on the build before the change (923fec81, job 11560799; both work dirs are kept);
+  `tests/config_schema`'s new BVP arm (job 11562237); that the refusal check fails on the code before the change
+  (job 11562238); and the three `required` runs on the committed head.
 
 - **tests/bvp_equals_equilibrium: the two expected failures at a flat sill are retired, and the case that gives the
   BVP the lake's give stands** (2026-12-29; Andy's decision). `bowl_spilling_flat_sill_spill` and
