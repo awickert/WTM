@@ -170,6 +170,34 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **`run.type: bvp` puts each lake's edge at a cell edge, so its water table is too low around a shore cell that the
+  time-stepping model wets from a lake stopped at that cell's ground** (measured 2026-12-29 on Minneopa at 30 m, master
+  30094f78's model source; Agate jobs 11555929, 11557606, 11558050, 11558572, 11555930, 11557605, 11556836;
+  `benchmark/BVP_DESIGN.md`, section 10; `benchmark/bvp_lakeshore_limit`). The BVP solves the water table between lakes whose levels are given: a
+  cell is held at the lake's level or is left with its rain alone. The time-stepping model can also rest with a lake
+  stopped at the ground of a shore cell, that cell below its surface and recharged from above by the extended FSM at
+  the rate the lake's water budget sets (its give). Andy's decision (2026-12-29): the BVP gets no recharge term for
+  this, and is accepted as an approximation with the limit stated and measured. THE SIZE: given a settled run's own
+  lakes (every cell at or above its ground held), the BVP's table is more than 1 mm from that run's at 13929 of the
+  241664 cells it does not hold (5.76 %) on the landmark's case and at 17857 of 296968 (6.01 %) on the DEM watershed,
+  more than 1 cm at 1246 and 2131, and lower by up to 2.058e-01 and 1.653e-01 m, all within 26 cells of a lake (on
+  2026-12-26, a build of that day: 16,608 of 290,841, up to 0.343 m). The BVP is the LOWER one: the 1875 cells of the
+  landmark's case at which it stood higher (by at most 2.716e-03 m) were the time run still moving towards it, and
+  with that run settled 100 times tighter 12071 cells (4.99 %) differ, the BVP lower at all. THE CAUSE, MEASURED: the BVP's own cell equation
+  evaluated at the settled table (an instrument, `WTM_BVP_CELL_EQUATION`) is out at 51 and 76 cells, each the one
+  shore cell that a lake gives to, by that lake's give (to within 2.312e-04 and 4.197e-05 m/yr; the gives are
+  0.124378 to 18.220110 m/yr where a cell's own rain less evaporation is 0.2503), and at no other cell below its
+  ground by more than 2.944254e-04 m/yr. With those gives added to the cells' precipitation no cell stands more than 1
+  mm lower in the BVP in either case (the largest 1.599e-05 and 3.374e-05 m). THE LAKES at rest: 998 and 1295 at their
+  sill, 39 and 61 stopped at a shore cell's ground and giving to it, 29 and 47 resting on a full ground, 234 and 363
+  free; every give is to one cell, none to a strip of several. On the fixture `bowl_spilling_flat_sill`, whose lake
+  gives to a strip of 7 cells, the BVP is 2.581e-01 m of stored water low with the strip free, 3.438e-01 m high with it
+  held at the lake's level, and within 1.075e-08 m when given the give. FOR THE LAKE RASTER: every cell whose ground
+  the lake's level reaches must count as lake. On the DEM watershed 136 such cells rest up to 1.472e-08 m below their
+  ground; held (a width of 1e-6 m) the numbers are those above, left free (1e-9 m) 35202 cells (11.75 %) stand more
+  than 1 mm low. NOT MEASURED: which rule of the extended FSM keeps those 136 cells at their ground (it is not a give
+  in its trace).
+
 - **`model: sequentially_coupled` counts a lake-edge cell's water by two laws; `model: fully_coupled` does not**
   (measured 2026-12-29 on `tests/sequential_outlet`'s sopond, master 30094f78, Agate jobs 11553155, 11553282 to
   11553284, 11553546, 11553709; `WTM-data/handoffs/2026-12-29_sopond_sill_trace.md`). FillSpillMerge refills a leaking
@@ -2045,7 +2073,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   s), Anderson in 282 to 474 (1.2 to 58.5 s, a shared node), and Picard with a full step failed its linear solve in
   every case. Given a settled run's own lakes, the BVP answer matches that run's table within 1 mm at 94 % of the
   cells that are not lakes; 16,608 cells near lakes stand lower, by up to 0.34 m, a source the time-stepping model
-  has there that the BVP equations do not (traced on a small fixture by tests/bvp_equals_equilibrium, below). As a START for an equilibrium run, `lakes: full` cut Minneopa's
+  has there that the BVP equations do not (traced on a small fixture by tests/bvp_equals_equilibrium, below; measured on
+  Minneopa itself on 2026-12-29: the first entry of "Known limitations"). As a START for an equilibrium run, `lakes: full` cut Minneopa's
   evaluations from 3144 to 2031 (Anderson's answer) and 2059 (Newton's), 35 %, the settled tables within 0.27 mm of the
   saturated start's; `spill` and `ground` cut 12 to 18 % (every start still settles at the third 50-yr report); on
   tests/bvp_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
