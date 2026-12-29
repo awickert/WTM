@@ -1,7 +1,7 @@
 // THE SURFACE NETWORK OF RECTANGULAR CELLS IN A LIST, WITH WTM'S KINDS OF EXIT. The networks themselves are made by the
-// depression hierarchy's builders (dephier/network_of_cells.hpp, in common/dephier): a cell's neighbors are those of its eight that are in the list,
-// in the order the raster code visits them, and a place beside a cell with no cell is an exit of the kind and level the
-// caller says, or none. A full raster is the list that holds every cell.
+// depression hierarchy's builders (dephier/network_of_cells.hpp, in common/dephier): a cell's neighbors are those of its
+// eight that are in the list, in the order the raster code visits them, and a place beside a cell with no cell is an
+// exit of the kind and level the caller says, or none. A full raster is the list that holds every cell.
 //
 // What is WTM's, and kept here: the exits by kind (coast, catchment_boundary, outlet), that an ocean cell counts as the
 // coast, and model: sequentially_coupled's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
@@ -107,9 +107,9 @@ inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::
 
 // MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
 // weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). What comes back is the
-// records and, with them, each leaf's cells in filling order by raster index (wtm::DepressionHierarchy). On entry `label` holds OCEAN
-// where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those outside the study
-// area with the sea, and the map's own edge is closed.
+// records and, with them, each leaf's cells in filling order by raster index (wtm::DepressionHierarchy). On entry
+// `label` holds OCEAN where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those
+// outside the study area with the sea, and the map's own edge is closed.
 inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& dem, const std::vector<double>& row_area,
                                                richdem::Array2D<richdem::dephier::dh_label_t>& label,
                                                richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
