@@ -372,7 +372,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   }
 
   if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test" && params.run_type != "bvp")
-    throw std::runtime_error("That was not a recognised run type! Please choose transient, equilibrium or bvp.");
+    throw std::runtime_error("That was not a recognised run type! Please choose transient or equilibrium. (The BVP is "
+                             "a model of its own: model: bvp.)");
   textfile << "Initialise " << params.run_type << std::endl;
 
   // The grid's size and geometry from the topography's raster (#124), read on rank 0 and broadcast, so that all ranks build
@@ -392,7 +393,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.cells_in_a_list()) list_the_cells(params, arp);
   if (rank == 0) {
     if (params.run_type == "transient") InitialiseTransient(params, arp);
-    else if (params.run_type == "equilibrium" || params.run_type == "bvp") InitialiseEquilibrium(params, arp);   // bvp: the same inputs
+    else if (params.run_type == "equilibrium" || params.run_type == "bvp") InitialiseEquilibrium(params, arp);   // model: bvp: the same inputs
     else InitialiseTest(params, arp);
     if (params.run_type != "test") {
       InitialiseBoth(params, arp);
@@ -4237,7 +4238,7 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
-// THE BVP RUN (run.type: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
+// THE BVP (model: bvp; benchmark/BVP_DESIGN.md; config_bvp.yaml). A boundary-value
 // problem of its own: the lake levels are given (bvp.lakes), the groundwater is solved once against them with no
 // storage (FanDarcyGroundwater::bvp_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
 // "if I know where all the lakes are, infer what [the] groundwater table is doing between them." It writes:
@@ -5184,12 +5185,13 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "model: " << params.model << "\n\n";
 
   f << "run:\n";
-  f << "  type: " << params.run_type << "\n";
+  if (own("run.type")) f << "  type: " << params.run_type << "\n";   // not a key of model: bvp
   f << "  initial_water_table: "
     << (params.initial_wt_path.empty() ? (params.supplied_wt ? "supplied" : "saturated") : params.initial_wt_path)
     << "\n";
-  // run.type: bvp reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing) and dev, and
-  // refuses them (parameters.cpp, read_bvp_section); it has its own section, written here.
+  // model: bvp reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing), dev and the
+  // per-step output (trace, extra_rasters), and refuses them (parameters.cpp, bvp_schema and bvp_refusals); it has its
+  // own section, written here.
   const bool bvp = params.bvp_run;
   if (bvp) {
     f << "\nbvp:\n";
@@ -5251,7 +5253,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  run_log: '" << params.textfilename << "'\n";
   f << "  if_exists: " << params.if_exists << "\n";
   f << "  verbosity: " << params.verbosity << "\n";
-  {  // ALL FOUR channels output.trace accepts -- dt, water_step, budget, fsm. It listed only the first
+  if (own("output.trace")) {  // ALL FOUR channels output.trace accepts -- dt, water_step, budget, fsm. It listed only the first
     // two, so a run using the budget or FSM trace recorded that it had used NEITHER: measured on
     // tests/budget_step_ledger, whose log carries 8 BUDGETTRACE lines while this file wrote `trace: []`.
     // A provenance record that under-reports the channels a run had open is worse than no record, since
@@ -5266,8 +5268,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    fsm: "        << (uc.fsm_trace      ? "true" : "false") << "\n";
     f << "    timing: "     << (params.trace_timing ? "true" : "false") << "\n";
   }
+  if (own("output.extra_rasters")) {
   f << "  extra_rasters:\n";
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";
+  }
 
   f << "\nboundaries:\n";
   f << "  land: " << Parameters::land_edge_name(params.land_edge) << "\n";
