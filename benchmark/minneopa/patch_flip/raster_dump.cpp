@@ -1,7 +1,10 @@
 // MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER, WRITTEN OUT WHOLE, in dh_dump.x's form (2026-12-26), so that WTM's own raster
-// hierarchy (src/dephier.hpp until 2026-12-26) and the vendored one (wtm::hierarchy_of_raster, src/network_of_cells.hpp)
-// can be held against each other on the same raster. The same file builds against either: which one is chosen by what
-// the tree holds. Outside the model: nothing in src/ is changed.
+// hierarchy (src/dephier.hpp until 2026-12-26) and the depression hierarchy repository's (wtm::hierarchy_of_raster,
+// src/network_of_cells.hpp; the repository is the submodule common/dephier since 2026-12-29, and was a copy in
+// src/dephier/ for the three days before) can be held against each other on the same raster. Which one is built is
+// chosen by what the tree holds. To write out a tree from before 2026-12-29, build that tree's own copy of this file:
+// since then wtm::hierarchy_of_raster returns the records with the filling order. Outside the model: nothing in src/ is
+// changed.
 //
 // The ground as src/irf.cpp reads it: the ocean, where the mask is 0, at 0 m, and a land cell without a value (at or
 // below UNDEF, -1e7, or not a number) at 0 m too. Every row has an area of 1 (the tree does not depend on it).
@@ -10,12 +13,12 @@
 //
 // Usage: raster_dump.x <topography.tif> <mask.tif> <outdir>
 
-#if __has_include("../../../src/dephier/dephier.hpp")
+#if __has_include("../../../common/dephier/include/dephier/dephier.hpp")
 #include "../../../src/network_of_cells.hpp"
-#define VENDORED 1
+#define FROM_REPOSITORY 1
 #else
 #include "../../../src/dephier.hpp"
-#define VENDORED 0
+#define FROM_REPOSITORY 0
 #endif
 
 #include <richdem/common/Array2D.hpp>
@@ -61,7 +64,7 @@ int main(int argc, char** argv) {
     if (mask(c) == 0) { label(c) = dh::OCEAN; final_label(c) = dh::OCEAN; topo(c) = 0; }
     else if (!(topo(c) > UNDEF)) topo(c) = 0;
   }
-#if VENDORED
+#if FROM_REPOSITORY
   const auto deps = wtm::hierarchy_of_raster(topo, area, label, final_label, flowdirs).deps;
 #else
   const auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, area, label, final_label, flowdirs);
@@ -90,6 +93,6 @@ int main(int argc, char** argv) {
                  D.ocean_parent ? 1 : 0, static_cast<unsigned>(D.cell_count), D.dep_vol);
   }
   std::fclose(f);
-  std::printf("raster_dump (%s): %d x %d cells, %zu depressions\n", VENDORED ? "vendored" : "WTM's own", nx, ny, deps.size());
+  std::printf("raster_dump (%s): %d x %d cells, %zu depressions\n", FROM_REPOSITORY ? "the depression hierarchy repository's" : "WTM's own", nx, ny, deps.size());
   return 0;
 }
