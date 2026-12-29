@@ -3,7 +3,7 @@
 
     compare.py <wtm.x> <work dir> [--cases a,b,..] [--level tight|mid|loose|all] [--mpirun CMD]
 
-For each case (CASES below): one equilibrium run (config_eq.yaml) and one BVP run (config_bvp.yaml) with the
+For each case (CASES below): one equilibrium run (model: fully_coupled, config_eq.yaml) and one BVP (model: bvp, config_bvp.yaml) with the
 same physics, then the two answers side by side:
   TABLE    the two tables in WATER VOLUME, over the land cells (mask 1): median and largest |V(wtd_eq) - V(wtd_st)|
            (tests/wtm_volume.volume_diff, the fully coupled model's storage law), the largest over the cells the BVP
@@ -57,7 +57,7 @@ LEVELS = {
 }
 
 # THE CASES. region: inputs/<region>_*; lakes: whether the model follows lakes (False: surface_water.routing: off);
-# bvp_lakes: what the BVP run holds (ground; spill; full; raster:wet = the settled cells with water above the
+# bvp_lakes: what the BVP holds (ground; spill; full; raster:wet = the settled cells with water above the
 # ground; raster:atground = every settled cell at or above it, to within AT_GROUND, held at max(table, ground)); set: dotted keys set in BOTH configs; ranks.
 CASES = [
     # GROUNDWATER ONLY
@@ -307,7 +307,7 @@ def one(a, inputs, c, lv, L):
     # printed beside it (median_head, max_head) and not judged.
     d = VOL.volume_diff(w_eq, w_st, phi, smoothing=SMOOTH, taper=True)[land]
     dh = np.abs(w_eq - w_st)[land]
-    held_st = np.zeros_like(land)   # the cells the BVP run holds at a lake level
+    held_st = np.zeros_like(land)   # the cells the BVP holds at a lake level
     if lakes != "ground":
         if lakes.startswith("raster:"):
             lev = rasterio.open(lakes_value[7:]).read(1)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.type: bvp AGAINST ANSWERS IN CLOSED FORM (benchmark/BVP_DESIGN.md; the fixtures: make_inputs.py).
+# THE BVP (model: bvp) AGAINST ANSWERS IN CLOSED FORM (benchmark/BVP_DESIGN.md; the fixtures: make_inputs.py).
 #
 # UNITS: HEAD, and it must be: each reference is a parabola in head.
 #

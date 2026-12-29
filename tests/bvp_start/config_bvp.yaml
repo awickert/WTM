@@ -1,9 +1,8 @@
-# tests/bvp_start -- THE BVP RUN whose answer starts an equilibrium run (run.type: bvp).
+# tests/bvp_start -- THE BVP (model: bvp) whose answer starts an equilibrium run.
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @LAKES@.
 
-model: fully_coupled
+model: bvp
 run:
-  type: bvp
   initial_water_table: saturated
 bvp:
   lakes: @LAKES@   # PER-ARM: spill (the lakes full to their sills), or ground (no lakes)
@@ -39,14 +38,6 @@ io:
 output:
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
-  extra_rasters:
-    post_groundwater: false
-  trace:
-    dt: false
-    water_step: false
-    budget: false
-    fsm: false
-    timing: false
   verbosity: normal   # default
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite

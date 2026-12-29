@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A BVP ANSWER AS THE START OF AN EQUILIBRIUM RUN (run.type: bvp; benchmark/BVP_DESIGN.md).
+# A BVP ANSWER (model: bvp) AS THE START OF AN EQUILIBRIUM RUN (model: fully_coupled; benchmark/BVP_DESIGN.md).
 #
 # The fixture is tests/lake_in_solve's landscape (two basins, a saddle, a channel over the sill to the ocean) on cells of
 # about 110 m (make_inputs.py says why not on lake_in_solve's own 11-km cells). Three equilibrium
