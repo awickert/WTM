@@ -75,9 +75,10 @@ solver:
                   # step from its error estimate, the estimate differs between rank counts in its seventh digit,
                   # and the step, and all the water moved in it, inherit that.
     dt: 31536000
-    error_tol: 0.001   # as it was stated for the adaptive arms. The controller dials (grow, shrink,
-                       # grow_if_niter_leq, max_retries, norm, dt_min) are ABSENT, as in
-                       # tests/coupling_iteration/config_transient.yaml: under `fixed` no controller branch runs.
+    error_tol: 0.1   # the value resolved under mode: fixed (0.001 was the adaptive arms' target; stated here it
+                     # failed DECLARED, "asked 0.001, ran 0.1", Agate job 11576716). The controller dials (grow,
+                     # shrink, grow_if_niter_leq, max_retries, norm, dt_min) are ABSENT, as in
+                     # tests/coupling_iteration/config_transient.yaml: under `fixed` no controller branch runs.
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
