@@ -14,7 +14,7 @@ THE GROUND, a valley falling west towards the outlet's row:
     z = 10 + 0.2 (i - 1) + 0.05 |j - 5| + 0.013 j       (i the column, j the row; land 1 <= i <= 22, 1 <= j <= 9)
 The small tilt to the south (0.013 m a row, as tests/landscapes and svspilltilt do it) keeps any two cells off one
 elevation, so that no sill is tied and no lake's rim lies at its level along a row of cells
-(tests/bvp_equals_equilibrium: the open question of a spilling lake whose rim sits at its level).
+(tests/bvp_equals_equilibrium, bowl_spilling_flat_sill: a lake whose rim sits at its level feeds that rim).
 
   soslope   the valley alone, and the outlet's ground 1 m below the land cell beside it (row 5, column 1). Every land
             cell has a lower neighbor or the outlet below it: NO CLOSED DEPRESSION. The two models must give the same

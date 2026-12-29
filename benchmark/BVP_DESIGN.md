@@ -331,9 +331,9 @@ non-uniqueness: it removes it ONLY BY LOWERING THE LAKE OFF ITS SILL. While the 
 starts still differ by 0.155 to 0.162 m.
 
 IN THE SUITE: bowl_land_et carries 0.1 m/yr and keeps only its wet arm (agrees, 3.821e-11 m); bowl_spilling_flat_sill
-is the bowl without evaporation, its spill and full arms carried as XFAIL, the one place a spilling lake whose rim
-column sits at its level is tested. THE OPEN QUESTION, until Andy decides the physics: the time model's equilibrium is not unique
-when a spilling lake's rim cells sit at its level.
+is the bowl without evaporation, the one place a lake whose rim column sits at its level is tested. (Until 2026-12-28
+the time model's equilibrium was not unique there, and until 2026-12-29 the fixture carried two expected failures,
+its spill and full arms. What it tests now is at the end of this section.)
 
 2026-12-28 (branch flat-at-level; Agate jobs 11442340, 11442341, 11442339): THE EQUILIBRIUM IS UNIQUE NOW, AND IT IS
 NOT THE BVP's. The cause of the family was the extended FSM's give: a cell below its surface was given what it lacked at
@@ -343,5 +343,35 @@ evaporation) and 1.615769e-09 m (0.01 m/yr), from 1.616424e-01 and 1.591334e-01 
 agree on: the lake GIVING at its sill ground (12.000000000000 m), nothing over the sill, the 7 cells of its level
 ground all below their surface (w -1.360 to -0.761 m), each given the same sheet, 4.350660 m/yr (3.402356 at 0.01
 m/yr), and each with the inflow that sheet balances. So the lake neither holds the flat at its level (spill, full) nor
-lets it go: a band between the two that the BVP's lakes do not describe. The spill and full arms stay XFAIL (3.438e-01
-m of water), now for that reason.
+lets it go: a band between the two that the BVP's lakes do not describe. The spill and full arms are 3.438e-01 m of
+water from it, for that reason.
+
+2026-12-29: WHAT THE SUITE TESTS AT A FLAT SILL, AND THE TWO ARMS RETIRED (Andy). The BVP has no lake budget, so what a
+lake hands its level ground from above must be given to it, as the lake's level is. The case
+bowl_spilling_flat_sill_atground_sheet does that: the BVP holds the settled cells at or above their ground and has the
+time run's own give (4.350660 m/yr on the 7 cells, from its give trace) added to those cells' precipitation. It then
+equals the time run to 1.262e-07, 5.785e-09 and 1.075e-08 m of water at the loose, mid and tight levels (Agate jobs
+11506474, 11506851), held at the tight level to the suite's bound (GAP_TOL 1e-7 m) with no tolerance of its own. Its
+floor, about 1e-8 m, is the float32 precipitation raster. It asserts that the ground around a lake that feeds its
+level ground is the BVP's ground; the size of the give it takes from the run.
+
+The arms bowl_spilling_flat_sill_spill and bowl_spilling_flat_sill_full are out of the suite. They held the 7 cells at
+the lake's level, and this model's lake cannot supply that state (benchmark/flat_at_level_checks, 2026-12-28):
+
+- Started FROM the BVP's spill answer, the 7 cells held at 12.0 m, the time run leaves it within its first stage (35
+  days: two of the seven cells below their surface) and settles on the rest it reaches from saturation, 1.950040e-09 m
+  apart (job 11504651).
+- By its own books the lake then has 4.996602e+05 m3/yr where the held cells need 5.768383e+05 (their groundwater
+  outflow in the BVP's answer less their rain).
+- That sign rests on how much of the land's seepage the model sends the lake: 1.415478e+05 of 3.273020e+05 m3/yr in
+  the settled run (the accounting closes against the run log's surface water out, 1.857542e+05, to the 7 digits
+  printed). By steepest descent the lake would get 2.496974e+05 and have 3.21e+04 m3/yr to spare. East of the bowl the
+  plane has no north-south slope, so which lake a seeping cell belongs to is a tie order (an inference; the model's
+  own labels were not read).
+
+So as tests the two arms could only record a number. NOT BUILT, and not decided: (1) the time run started from the
+BVP's spill answer returning to its rest, as a case of the suite (done by hand in
+benchmark/flat_at_level_checks/flat_sill_from_bvp.sbatch); (2) a fixture where the lake DOES hold a flat sill at its
+level, the surplus positive by a wide margin and the catchment not a tie, on which spill and full must pass; (3) the
+size of the give asserted from the lake's budget (the sheet times the area of the 7 cells = the rain on the lake less
+its groundwater outflow plus the seepage reaching it, 2.662265e+05 m3/yr here).
