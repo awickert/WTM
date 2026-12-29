@@ -1,9 +1,11 @@
 # Depression Hierarchy integration
 
-**Status: done, 2026-12-26, by the network entry point, not by the raster swap this plan was written for.** WTM builds
-every depression hierarchy with a pinned, unedited copy of the depression hierarchy repository
-(`~/dataanalysis/Barnes2019-DepressionHierarchy`, branch `network-hierarchy`, commit `114326d`; first `897297e`, the same day), vendored in
-`src/dephier/` (`VENDORED.md` names the source and holds the checksums; a change goes upstream first). The repository
+**Status: done, by the network entry point, not by the raster swap this plan was written for; and since 2026-12-29 WTM
+uses the depression hierarchy repository directly.** It is the submodule `common/dephier`
+(MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`, pinned at `fe010bb2`), taken in by CMake with
+`add_subdirectory` for its headers, with WTM's own RichDEM; a change goes into that repository, and comes here as a
+new pin. From 2026-12-26 until then WTM carried a copy of its headers in `src/dephier/` (commit `114326d`; first
+`897297e`, the same day), and what this page says below of "the vendored copy" is of those three days. The repository
 gained `GetNetworkDepressionHierarchy`, the hierarchy of any network of cells, and one rule for sills
 (`sill.hpp`: the lowest sill, then the lower ground beyond, then the cell number), at WTM's request
 (that repository's `HANDOFF_WTM_NETWORK_HIERARCHY.md` and `NETWORK_HIERARCHY_REPORT.md`; Andy confirmed the report's five

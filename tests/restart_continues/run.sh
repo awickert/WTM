@@ -16,6 +16,15 @@
 # year, half a year unbroken against two quarter years. And tests/marginal_lake's bowl, whose lake
 # edge evaporates at a rate between land and open water, 60 years unbroken against two of 30.
 #
+# THE SLUG FIXTURE'S PLAIN IS TILTED TOWARDS ITS LAKE (2026-12-29; tests/lake_fill/make_inputs.py, TILT). It was
+# exactly level, so where its water went was a tie; under the depression hierarchy's present rule a level plain
+# between a lake and the sea drains to the sea, the lake got the water of 224 cells where it had 400, and it stood
+# 1.720393447 m deep at the end of the unbroken run where it had stood 3.909996640 m. On that lake the run started
+# from band 1 alone ended on the unbroken run's water to 13 digits (0.002 m3 apart, where 3747 m3 before), so BITES
+# read 1.426e-13 m and failed: the lake_fill arm no longer showed what the carried state is for. Why the lost state
+# is recovered on the shallower lake was not measured. With the tilt the lake stands 3.721116726 m deep and BITES
+# reads 2.545e-07 m (Agate jobs 11565211, 11566110, 11568625, 11575957). RISES, below, says so in the suite.
+#
 # Asserts:
 #   CARRIES    : the last snapshot names the carried fields, band 1 is the water table, and the
 #                snapshot written before the first step holds the table alone.
@@ -38,6 +47,9 @@
 #   BITES      : the second half started from band 1 alone does NOT end exactly where the unbroken
 #                run ends, on either fixture. Without this the checks above could pass on a
 #                fixture that carries nothing.
+#   RISES      : the guard of BITES on the lake_fill arm (2026-12-29): at the end of the unbroken run the lake
+#                stands deeper than RISE_MIN on every cell of its floor, so it has taken the plain's water. On a
+#                lake that took only part of it BITES read 1.426e-13 m (the note on the tilted plain, above).
 #   TABLE ALONE: ...but it ends close. The first steps of a run from a table alone iterate, with
 #                the supplied table leveled first, and find the carried state again nearly.
 #   REFUSED    : a snapshot from another grid stops the run, naming the two sizes.
@@ -233,6 +245,10 @@ export RANKS_TOL="${RANKS_TOL:-1e-8}"
 #   exactly 0 for the split runs. 1e-9 is my choice. (It was 1e-4 against a measured 6.694e-03 m
 #   while the first two steps of a run took one coupling pass each; they iterate now.)
 export BITES_MIN="${BITES_MIN:-1e-9}"
+# RISE_MIN: m. The depth of the lake at the end of the unbroken lake_fill run (RISES): the lake must have taken the
+#   plain's water. Measured 2026-12-29: 3.721116726 m with the plain tilted towards it, and 1.720393447 m when the
+#   level plain drained to the sea and BITES stopped biting. 3.0 is a PROPOSAL (mine), between the two.
+export RISE_MIN="${RISE_MIN:-3.0}"
 # ALONE_MAX: m. How close a start from the table alone comes to the unbroken run, which is what the
 #   first steps of such a start are now for. Measured as above; 1e-4 is my choice, 14 times the larger.
 export ALONE_MAX="${ALONE_MAX:-1e-4}"
@@ -308,6 +324,14 @@ d, k = worst(whole, restart("cut_half2"))
 check("CUT", differ and d < tol,
       f"written on 4 ranks that hold {RB.cells(a)} cells (land cells), continued on 4 that hold {RB.cells(b)}: {d:.3e} m ({k}) "
       f"(tol RANKS_TOL={tol}); the ranks hold other cells: {bool(differ)}")
+# RISES: the guard of BITES on the lake_fill arm. (1) the water the lake has taken by the end of the unbroken run;
+# (2) the final water table on the 168 cells of its floor (rows 6 to 17, columns 5 to 18 of tests/lake_fill's pit;
+# floor 92 m, sill 96 m), which is that water's depth; (3) the same.
+floor = whole["water_table"][6:18, 5:19]
+rise_min = float(os.environ["RISE_MIN"])
+check("RISES", floor.size == 168 and float(floor.min()) > rise_min,
+      f"the lake at the end of the unbroken lake_fill run: {float(floor.min()):.9f} to {float(floor.max()):.9f} m deep on the "
+      f"{floor.size} cells of its floor (min RISE_MIN={rise_min}; the sill is at 4 m)")
 lo, hi = float(os.environ["BITES_MIN"]), float(os.environ["ALONE_MAX"])
 d  = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max())
 db = float(np.abs(restart("bowl_whole")["water_table"] - restart("bowl_table2")["water_table"]).max())

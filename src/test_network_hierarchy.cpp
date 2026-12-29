@@ -1,7 +1,7 @@
-// Unit cases for WTM's adapter to the vendored depression hierarchy (src/network_hierarchy.hpp, src/network_of_cells.hpp;
-// the hierarchy itself is src/dephier/, tested in its own repository) on WTM's landscapes and kinds of exit.
+// Unit cases for WTM's adapter to the depression hierarchy (src/network_hierarchy.hpp, src/network_of_cells.hpp; the
+// hierarchy itself is the submodule common/dephier, tested in its own repository) on WTM's landscapes and kinds of exit.
 //
-// A. THE RASTER, AS A NETWORK, gives the raster hierarchy: the vendored raster flood (GetDepressionHierarchy) and the
+// A. THE RASTER, AS A NETWORK, gives the raster hierarchy: the hierarchy's raster flood (GetDepressionHierarchy) and the
 //    network's agree in every field of the tree, every label and every flow direction, by exact equality, on ground with
 //    no two cells alike and on terraces where most cells have an equal. Model: sequentially_coupled's hierarchy of a raster
 //    (hierarchy_of_raster) is the network's, written into the raster's arrays.
@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -39,7 +40,7 @@ using Labels = std::vector<dh::dh_label_t>;
 using Kinds  = std::vector<ExitKind>;
 using wtm::kinds_of;
 
-// A shape's ground as the model holds it, its cells' areas by row, and the vendored raster hierarchy on it, whose volumes
+// A shape's ground as the model holds it, its cells' areas by row, and the hierarchy's raster flood on it, whose volumes
 // are of cells of area 1 and are not compared.
 struct Raster {
   int                            nx, ny;
@@ -102,7 +103,11 @@ void same(const wtm::Depression& a, const wtm::Depression& b) {
   CHECK(a.cell_count == b.cell_count);
   CHECK(a.dep_area == b.dep_area);
   CHECK(a.dep_vol == b.dep_vol);
-  CHECK(a.my_cells == b.my_cells);
+}
+// The cells of leaf d in filling order.
+Cells filled_in_order(const wtm::FillingOrder& order, const std::size_t d) {
+  return Cells(order.cell.begin() + static_cast<std::ptrdiff_t>(order.first.at(d)),
+               order.cell.begin() + static_cast<std::ptrdiff_t>(order.first.at(d + 1)));
 }
 
 // The outline. Its cells, with their ground (m):
@@ -151,11 +156,16 @@ TEST_CASE("Network hierarchy: a raster, as a network, has the raster's hierarchy
         const auto deps = wtm::hierarchy_of_raster(mine.topo, mine.row_area, mine.label, mine.final_label, mine.flowdirs);
         r.build();
         REQUIRE(made.deps.size() == r.deps.size());
-        REQUIRE(deps.size() == r.deps.size());
+        REQUIRE(deps.deps.size() == r.deps.size());
+        // The filling order goes with the records, and the raster's is the network's.
+        CHECK(deps.filling_order.cell == made.filling_order.cell);
+        CHECK(deps.filling_order.first == made.filling_order.first);
+        CHECK(deps.filling_order.new_level == made.filling_order.new_level);
+        REQUIRE(made.filling_order.first.size() == made.deps.size() + 1);
         for (std::size_t d = 0; d < r.deps.size(); d++) {
           CAPTURE(d);
           same_tree(made.deps[d], r.deps[d]);
-          same(deps[d], made.deps[d]);
+          same(deps.deps[d], made.deps[d]);
           if (r.deps[d].lchild != dh::NO_VALUE) merged++;
           if (r.deps[d].ocean_parent && r.deps[d].parent != dh::OCEAN) through++;
         }
@@ -254,10 +264,12 @@ TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the ho
     CHECK(dep.dep_area == doctest::Approx(by.area));
     CHECK(dep.dep_vol == doctest::Approx(by.vol));
   }
-  // From the lowest up.
-  CHECK(h.deps[1].my_cells == Cells{6, 1, 2, 12, 11, 7});
-  CHECK(h.deps[2].my_cells == Cells{8, 3, 13});
-  CHECK(h.deps[3].my_cells == Cells{5, 0, 10});
+  // Each leaf's cells from the lowest up (the filling order). No two cells are alike here, so every cell is a level.
+  CHECK(filled_in_order(h.filling_order, 1) == Cells{6, 1, 2, 12, 11, 7});
+  CHECK(filled_in_order(h.filling_order, 2) == Cells{8, 3, 13});
+  CHECK(filled_in_order(h.filling_order, 3) == Cells{5, 0, 10});
+  CHECK(h.filling_order.first == std::vector<std::size_t>{0, 0, 6, 9, 12, 12, 12});   // the merged depressions have none
+  CHECK(h.filling_order.new_level == std::vector<std::uint8_t>(12, 1));
 }
 
 TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the hole an exit at 3.5 m") {

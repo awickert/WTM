@@ -12,3 +12,10 @@
 [submodule "common/yaml-cpp"]
 	path = common/yaml-cpp
 	url = https://github.com/jbeder/yaml-cpp.git
+# The depression hierarchy, taken directly (not a copy of its headers). CMake takes it in with add_subdirectory for
+# its headers alone, and they use WTM's richdem (common/richdem). Its own submodule (submodules/richdem) is NOT
+# needed: `git submodule update --init`, without --recursive.
+[submodule "common/dephier"]
+	path = common/dephier
+	url = https://github.com/MNiMORPH/Barnes2019-DepressionHierarchy.git
+	branch = network-hierarchy

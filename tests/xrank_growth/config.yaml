@@ -69,21 +69,16 @@ solver:
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
     crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
-    mode: adaptive   # what the model resolves; identical on every arm, so the drift-growth
-                     # comparison is between couplings and not between step sequences
+    mode: fixed   # FIXED SINCE 2026-12-29 (run.sh's header says why): every arm takes the same six steps of one
+                  # year on every MPI rank count, so that what differs between rank counts is the solve and the
+                  # routing, which are this suite's subject. Under `adaptive` (as it was) the controller sizes a
+                  # step from its error estimate, the estimate differs between rank counts in its seventh digit,
+                  # and the step, and all the water moved in it, inherit that.
     dt: 31536000
-    dt_min: "315.36s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
-                        # WTM's own scale-free choice, and what the removed default computed. NOT
-                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
-                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
-                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
-                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
-    error_tol: 0.001   # the resolved adaptive target for this combination
-    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
-    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
-    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
-    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
-    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+    error_tol: 0.1   # the value resolved under mode: fixed (0.001 was the adaptive arms' target; stated here it
+                     # failed DECLARED, "asked 0.001, ran 0.1", Agate job 11576716). The controller dials (grow,
+                     # shrink, grow_if_niter_leq, max_retries, norm, dt_min) are ABSENT, as in
+                     # tests/coupling_iteration/config_transient.yaml: under `fixed` no controller branch runs.
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)

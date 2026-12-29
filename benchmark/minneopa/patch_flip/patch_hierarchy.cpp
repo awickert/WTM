@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
   // ---- the flood, copied from GetNetworkDepressionHierarchy (src/dephier/network_hierarchy.hpp:175-292 at 114326d), to keep the
   //      crossings ----
   const auto&                 z = net.elevation;
-  wtm::DepressionHierarchy    deps;
+  wtm::Depressions            deps;
   std::vector<dh::dh_label_t> label(nc, dh::NO_DEP);
   std::vector<dh::NetworkCell> receiver(nc, dh::NO_RECEIVER);
   std::vector<dh::exit_kind_t> leaves_by(nc, dh::NO_EXIT);

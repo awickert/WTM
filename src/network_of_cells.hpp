@@ -1,7 +1,7 @@
 // THE SURFACE NETWORK OF RECTANGULAR CELLS IN A LIST, WITH WTM'S KINDS OF EXIT. The networks themselves are made by the
-// vendored builders (src/dephier/network_of_cells.hpp): a cell's neighbors are those of its eight that are in the list,
-// in the order the raster code visits them, and a place beside a cell with no cell is an exit of the kind and level the
-// caller says, or none. A full raster is the list that holds every cell.
+// depression hierarchy's builders (dephier/network_of_cells.hpp, in common/dephier): a cell's neighbors are those of its
+// eight that are in the list, in the order the raster code visits them, and a place beside a cell with no cell is an
+// exit of the kind and level the caller says, or none. A full raster is the list that holds every cell.
 //
 // What is WTM's, and kept here: the exits by kind (coast, catchment_boundary, outlet), that an ocean cell counts as the
 // coast, and model: sequentially_coupled's hierarchy of a raster (hierarchy_of_raster), which is the hierarchy of the raster as a
@@ -9,7 +9,7 @@
 #pragma once
 
 #include "network_hierarchy.hpp"
-#include "dephier/network_of_cells.hpp"
+#include <dephier/network_of_cells.hpp>
 
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/constants.hpp>
@@ -28,13 +28,22 @@ inline Exit coast(const float sea_level) { return {tag(ExitKind::COAST), sea_lev
 inline Exit catchment_boundary(const float ground) { return {tag(ExitKind::CATCHMENT_BOUNDARY), ground}; }
 inline Exit outlet(const float level) { return {tag(ExitKind::OUTLET), level}; }
 
-// THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS, however they are numbered (richdem::dephier::NetworkOfPlaces): cell c is
-// at place(c), at(x, y) is the cell at a place or -1, and outside(c, x, y) the exit from c towards a place with no cell.
+// THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS (richdem::dephier::NetworkOfPlaces): cell c is at place(c), its column
+// and row; at(x, y) is the cell at a place or -1, and outside(c, x, y) the exit from c towards a place with no cell.
 // A cell beside several such places has one exit, the lowest, and of equals the coast: a cell that touches both the sea
 // and the edge of the study area, and stands above the sea, drains to the sea. An ocean cell counts as the coast.
+//
+// THE CELLS MUST BE NUMBERED BY POSITION: from north to south, and along each row from west to east. Where the ground
+// ties, the hierarchy decides by cell number, which is "the northernmost, then the westernmost" only for cells numbered
+// so (common/dephier/RULES.md, rule 4). The hierarchy's builder takes any numbering; WTM means its ties to go by
+// position, so every network WTM makes comes through here (a list of cells, network_of_list; a full map,
+// network_of_map) and another numbering is refused.
 template <class PlaceOf, class CellAt, class Outside>
 SurfaceNetwork network_of_places(std::vector<float> elevation, std::vector<double> area, std::vector<std::uint8_t> ocean,
                                  const PlaceOf& place, const CellAt& at, const Outside& outside) {
+  if (!richdem::dephier::NumberedNorthThenWest(elevation.size(), place))
+    throw std::logic_error("network of places: the cells are not numbered from north to south and, in each row, from west "
+                           "to east, so the depression hierarchy's ties would not go by position");
   return richdem::dephier::NetworkOfPlaces<richdem::Topology::D8>(std::move(elevation), std::move(area), std::move(ocean),
                                                                   tag(ExitKind::COAST), place, at, outside);
 }
@@ -97,9 +106,10 @@ inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::
 }
 
 // MODEL: SEQUENTIALLY_COUPLED'S HIERARCHY OF A RASTER: the hierarchy of the raster as a network (network_of_raster), its volumes
-// weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). On entry `label` holds OCEAN
-// where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those outside the study
-// area with the sea, and the map's own edge is closed.
+// weighted by `row_area`, written back as the raster's arrays (write_hierarchy_to_raster). What comes back is the
+// records and, with them, each leaf's cells in filling order by raster index (wtm::DepressionHierarchy). On entry
+// `label` holds OCEAN where the ocean is and NO_DEP elsewhere. Every cell that is not land is an ocean cell here, those
+// outside the study area with the sea, and the map's own edge is closed.
 inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& dem, const std::vector<double>& row_area,
                                                richdem::Array2D<richdem::dephier::dh_label_t>& label,
                                                richdem::Array2D<richdem::dephier::dh_label_t>& final_label,
@@ -114,7 +124,7 @@ inline DepressionHierarchy hierarchy_of_raster(const richdem::Array2D<float>& de
   NetworkHierarchy h = hierarchy_of_network(network_of_raster(dem.width(), dem.height(), dem.data(), row_area,
                                                               [&](const std::size_t c) { return label(c) == dh::OCEAN; }));
   write_hierarchy_to_raster(h, dem, label, final_label, flowdirs);
-  return std::move(h.deps);
+  return records_and_order(std::move(h));
 }
 
 }  // namespace wtm

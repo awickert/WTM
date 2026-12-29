@@ -10,13 +10,14 @@
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for six changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// verbatim but for seven changes of rule that the extended FSM made since: what a losing cell of the ground at a
 // lake's level lacks, made up below its surface too (partition, 2026-12-25; replaced 2026-12-28 by one even sheet over
 // the whole ground, a cell at its surface given it up to what it lacks there), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
 // lake is doing only where it goes over a ground), a lump that cannot fill a ground given as one even sheet
-// (2026-12-26, LakeEvenSheet), and the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
-// path is passed each cell's precipitation), in four blocks: LakeStandingMemo (its
+// (2026-12-26, LakeEvenSheet), the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
+// path is passed each cell's precipitation), and no tolerance where a ground is compared with a sill (2026-12-29:
+// elevations are compared as numbers, as the depression hierarchy compares them), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -239,7 +240,6 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     timing->part[part] += std::chrono::duration<double>(now - lap_last).count();
     lap_last = now;
   };
-  const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
@@ -353,7 +353,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // (With the open-water rate there, 50 sill cells on Corsica added 3.4e+08 m^3 in 100 years,
   // 2 % of all evaporation: benchmark/marginal_lake_evaporation/path_in_solve/results_corsica_sill.txt.)
   const auto over_rate = [&](const int k, const std::size_t c) {
-    return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
+    return net.z[c] >= net.nodes[k].sill ? net.land[c] : net.open[c];
   };
   const auto standing = [&](const std::size_t c, const double h) {
     return h > net.z[c] ? h - net.z[c] : 0.0;               // the plain rule: the depth standing on the cell
@@ -492,7 +492,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
       double* const       uw   = under(k);
       uw[0] = 0.0;                                           // over none of its grounds: nothing
       for (std::size_t g = 0; g < G; g++)
-        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (check) check_rate(k);
@@ -519,7 +519,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     if (time_under > 0.0) {
       group(k, g, [&](const std::size_t c) { reach(c); E[c] += over_rate(k, c) * time_under; });
       const LakeNode& nd = net.nodes[k];
-      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill ? nd.ground_land[g] : nd.ground_open[g]);
     }
     under_since[first_ground[k] + g] = clock[k];
   };
@@ -1175,7 +1175,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
       // (partition): its cells go on from their surface, each on its own path, and what they shed
       // reaches the part they lie in. (Left held, they belonged to no lake and to no path: their
       // inflow went nowhere, and the part they lie in fell where it should have stayed full.)
-      if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
+      if (balance < 0.0 && zg(k, r.mg) <= r.floor) {
         if (look_only) return true;
         group(k, r.mg, [&](const std::size_t c) { reach(c); held[c] = 0; base_t[c] = t; S[c] = surf[c]; give[c] = 0.0; pin[c] = 0; plan(c); });
         split_at[k] = t; split(k);

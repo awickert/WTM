@@ -367,9 +367,9 @@ TEST_CASE("FSM ledger: a pond below an exit that stands above the land beside it
     wtm::NetworkHierarchy hy = wtm::hierarchy_of_network(
         wtm::network_of_map(w, h, arp.topo.data(), p.cell_area, cover, wtm::Across::CATCHMENT_BOUNDARY));
     wtm::write_hierarchy_to_raster(hy, arp.topo, arp.label, arp.final_label, arp.flowdirs);
-    wtm::DepressionHierarchy deps = std::move(hy.deps);
+    wtm::DepressionHierarchy deps = wtm::records_and_order(std::move(hy));
     // GUARD: the fixture is the case it is for: x = 1 is the depression's sill cell, below its sill at 2.5 m.
-    const auto& dep = deps.at(arp.label(1, 1));
+    const auto& dep = deps.deps.at(arp.label(1, 1));
     REQUIRE(dep.out_cell == static_cast<decltype(dep.out_cell)>(arp.topo.xyToI(1, 1)));
     REQUIRE(dep.out_elev == doctest::Approx(2.5));
     REQUIRE(arp.label(2, 1) == arp.label(1, 1));

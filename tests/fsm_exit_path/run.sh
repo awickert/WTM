@@ -155,24 +155,28 @@ for g in ("exit_right","exit_left"):
 lr_off = sym("centre", "off")
 check(lr_off == 0.0, "POSITIVE CONTROL: solve is L-R exact",
       f"routing off -> max|w - mirror(w)| = {lr_off:.4e} m (must be exactly 0)")
+#    PROMOTED FROM AN EXPECTED FAILURE TO A CHECK (2026-12-29). The hypothesis above held: it was the hierarchy's
+#    order among equals. WTM now takes the depression hierarchy from its own repository (common/dephier), whose
+#    rules are that a flat is ONE place and goes whole to the lowest ground beside it, and that position decides
+#    last (its RULES.md). The plateau here is such a flat; the copy WTM carried until then (114326d) gave its
+#    cells to whichever front reached each first. On this fixture the two hierarchies differ in the leaf of 144 of
+#    196 cells, every one a cell of equal claimers or downstream of one (vdh_ties.py, Agate job 11555941), and the
+#    run with routing on is now its own mirror image to the last bit: 0.0000e+00 m (Agate job 11557611, where this
+#    was still an expected failure and reported the UNEXPECTED PASS), from 1.7454e+00 m on master 30094f78 the same
+#    day (job 11557612; the 7.2 m above was measured on 2026-12-18's code).
 lr_on = sym("centre", "continuous")
-XFAIL_FLOOR = 1.0    # an order below the 7.2 m measured, so a real repair cannot hide under it
-if lr_on == 0.0:
-    check(False, "XFAIL centre L-R symmetry", "UNEXPECTED PASS -- FillSpillMerge is now L-R symmetric. "
-          "This is the outcome the xfail waits for: record what changed and promote it to a real check.")
-elif lr_on < XFAIL_FLOOR:
-    check(False, "XFAIL centre L-R symmetry", f"{lr_on:.4e} m is below the {XFAIL_FLOOR:g} m floor but not "
-          "zero -- the defect MOVED. Re-measure rather than re-tune the floor.")
-else:
-    print(f"  xfail  KNOWN: FillSpillMerge breaks L-R symmetry by {lr_on:.4e} m on symmetric terrain "
-          f"(solve alone: {lr_off:.4e} m)")
+check(lr_on == 0.0, "centre L-R symmetry with routing on",
+      f"routing continuous -> max|w - mirror(w)| = {lr_on:.4e} m (must be exactly 0; solve alone: {lr_off:.4e} m)")
 
 # 3b. THE EQUATOR-CENTRED PAIR: both axes are now fair, so assert both.
 for ax,fn in (("L-R", sym), ("U-D", sym_ud)):
     off = fn("centre_eq", "off")
     check(off == 0.0, f"centre_eq {ax}: solve exact", f"routing off -> {off:.4e} m (must be exactly 0)")
+#     With routing on, both were known asymmetries until 2026-12-29 (L-R 2.3985e-01 m, U-D 2.7331e-01 m on master
+#     30094f78, job 11557612) and are exact for the same reason as `centre` above (both 0.0000e+00 m, job 11557611).
 on_lr, on_ud = sym("centre_eq","continuous"), sym_ud("centre_eq","continuous")
-print(f"  xfail  KNOWN: routing on, centre_eq -- L-R {on_lr:.4e} m, U-D {on_ud:.4e} m")
+check(on_lr == 0.0 and on_ud == 0.0, "centre_eq symmetry with routing on, both axes",
+      f"routing continuous -> L-R {on_lr:.4e} m, U-D {on_ud:.4e} m (each must be exactly 0)")
 
 # 3c. THE DISCRIMINATOR. This is what separates "the depression hierarchy picks arbitrarily among TIED
 #     outlets", which src/dephier.hpp documents and which no symmetric fixture can ever avoid, from "a

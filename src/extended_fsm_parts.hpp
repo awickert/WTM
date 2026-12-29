@@ -234,7 +234,6 @@ struct ExtendedFsmParts {
             reals.insert(reals.end(), {W.z[c], W.area[c], W.porosity[c], W.open[c], W.land[c], W.precip[c]});
           }
       }
-      reals.push_back(W.tie);
     }
     long sizes[2] = {static_cast<long>(ints.size()), static_cast<long>(reals.size())};
     MPI_Bcast(sizes, 2, MPI_LONG, 0, comm);
@@ -261,7 +260,6 @@ struct ExtendedFsmParts {
       a.sill = reals[rp++]; a.i0 = ip; a.r0 = rp;
       ip += static_cast<std::size_t>(a.ncell); rp += REALS_PER_CELL * static_cast<std::size_t>(a.ncell);
     }
-    const double tie = reals[rp++];
     owner_of_node.assign(nn, -1);
     for (int k = 0; k < nn; k++) owner_of_node[k] = static_cast<int>(rd[k].owner);
     to_local_node.assign(nn, -1);
@@ -315,7 +313,7 @@ struct ExtendedFsmParts {
       }
     }
     local.levels_given = true;
-    local.finish(tie);
+    local.finish();
     units_mine = static_cast<long>(local.units.size());
     cells_at_home = 0;
     for (const PetscInt c : needed) cells_at_home += rank_of(static_cast<std::size_t>(c)) == rank ? 1 : 0;
