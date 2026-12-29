@@ -552,7 +552,8 @@ cells do not all rest exactly there. Between 1e-9 and 1e-6 m below their ground 
 2685 in run C. Most of them seep, and the BVP's cap at the ground sheds the same water. But 47 (B) and 136 (C) of them
 LOSE water through the ground (1.968791e+05 and 5.762017e+05 m3/yr; F up to 21.738946 and 31.720645 m/yr) and are
 kept at their ground all the same, at most 3.885e-09 and 1.472e-08 m below it; 47 of the 47 and 135 of the 136 touch a
-cell under water whose level is their ground. With the width 1e-9 m (`AT_GROUND` of tests/bvp_equals_equilibrium) the
+cell under water whose level is their ground. With the width 1e-9 m (`AT_GROUND` of tests/bvp_equals_equilibrium when
+this was measured; 1e-6 m since 2026-12-29, accepted by Andy, one definition that `lakeshore.py` imports) the
 BVP leaves them free and stands over 1 mm lower at 16798 cells (6.94 %) in B and 35202 (11.75 %) in C, and at 4859
 and 17040 with the gives added. With 1e-6 m they are held, and the numbers are those of the tables above. A user's
 raster of lake levels should therefore count as lake every cell whose ground the lake's level reaches, to well within

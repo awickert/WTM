@@ -41,11 +41,15 @@ SMOOTH = 0.01
 from wtm_log import read_log  # noqa: E402
 
 YEAR = 31536000.0
-# A PROPOSAL (Andy decides): a settled cell whose table is within this of its ground counts as AT its ground for
-# raster:atground. The time run leaves a lake's cells at its own level at |wtd| of 1e-14 to 7e-13 m, either side of
-# 0 (bowl_shelf, Agate job 11259020), and the BVP's hold rule (level >= ground) is exact, so without a margin
+# THE WIDTH OF "AT ITS GROUND" WHEN A LAKE MAP IS MADE FROM A SETTLED RUN, m: a settled cell whose table is within this
+# of its ground counts as AT its ground (raster:atground). 1e-6 m, accepted by Andy 2026-12-29; it must exceed the
+# solver's scatter at a full cell, measured up to 1.472e-08 m (benchmark/BVP_DESIGN.md, section 10: cells the settled
+# Minneopa run keeps at their ground rest that far below it). It was 1e-9 m until then, a proposal sized on this
+# suite's fixtures alone: the time run leaves a lake's cells at its own level at |wtd| of 1e-14 to 7e-13 m, either
+# side of 0 (bowl_shelf, Agate job 11259020), and the BVP's hold rule (level >= ground) is exact, so without a margin
 # those cells fall out of the hold by rounding alone.
-AT_GROUND = 1e-9
+# ONE DEFINITION: benchmark/bvp_lakeshore_limit/lakeshore.py imports this name for its own lake maps.
+AT_GROUND = 1e-6
 EARTH = 6371000.0
 
 # THE LADDER. eq: run.equilibrium_stop.tol (m of water a report, the worst cell); wvt: solver.convergence.
