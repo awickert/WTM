@@ -88,15 +88,14 @@ CASES = [
     # bowl_land_et (land ET 0.1 m/yr) settles 0.9 m below its sill, so only its wet arm: spill and full would prescribe
     # a level, 12.0 m, that this lake does not reach (9.043e-01 m apart, job 11331119)
     dict(name="bowl_land_et_wet",              region="bowl_land_et", lakes=True, bvp_lakes="raster:wet"),
-    # THE OPEN QUESTION (make_inputs.py, bowl_spilling_flat_sill): the spilling lake, its rim column at its level
-    dict(name="bowl_spilling_flat_sill_spill", region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="spill"),
-    dict(name="bowl_spilling_flat_sill_full",  region="bowl_spilling_flat_sill", lakes=True, bvp_lakes="full"),
-    # A PROPOSAL (2026-12-28; Andy decides whether it replaces the two arms above, which stay until he does). The time
+    # THE LAKE AT A FLAT SILL (make_inputs.py, bowl_spilling_flat_sill: its rim column at the lake's level). The time
     # run's rest there: the lake at its level ground, giving every cell of that ground that is not full one even sheet
     # (branch flat-at-level). The BVP has no lake budget, so what a lake hands the ground from above must be GIVEN to
     # it, as the lake's level is: sheet=True holds the settled cells at or above their ground (raster:atground) and adds
     # the time run's own give (its give trace, WTM_TRACE_GIVE) to the precipitation of the cells of the level ground it
     # left below their surface (sheet_inputs). Then the two are one problem again, and held to GAP_TOL like every case.
+    # (The arms that held that ground at the lake's level, bvp_lakes spill and full, were retired 2026-12-29: run.sh's
+    # header.)
     dict(name="bowl_spilling_flat_sill_atground_sheet", region="bowl_spilling_flat_sill", lakes=True,
          bvp_lakes="raster:atground", sheet=True),
     dict(name="bowl_spilling_tilted_atground", region="bowl_spilling_tilted", lakes=True, bvp_lakes="raster:atground"),
