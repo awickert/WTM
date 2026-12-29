@@ -2,14 +2,18 @@ suite	areas	seconds	model_runs	model
 # Read by tests/check.sh. One row per suite. areas: comma-separated, no spaces. seconds and model_runs:
 # measured 2026-12-18, one suite at a time, with the arguments tests/check.sh passes (16-core laptop).
 # The areas are a judgment made from each suite's header; move a suite when the judgment is wrong.
-# model (added 2026-12-24): WHICH MODEL the suite tests, exactly one of four, read from the routing its runs state:
+# model (added 2026-12-24; bvp added 2026-12-29): WHICH MODEL the suite tests, in five words, read from the model line and the routing its runs state:
 #   fully_coupled         its assertions are on runs with model: fully_coupled
 #   sequentially_coupled  at least one run with the FillSpillMerge coupling (model: sequentially_coupled, routing: continuous or impulse)
-#   subsurface            every model run states routing: off (groundwater only); these belong to both models
-#   tools                 no model run (unit binary, helpers, lints, config parsing); these belong to both models
-# A suite whose arms span two of these is filed where its assertions bite.
+#   bvp                   its assertions are on runs with model: bvp
+#   subsurface            every model run states routing: off (groundwater only, stepped in time); these belong to both time-stepping models
+#   tools                 no model run (unit binary, helpers, lints, config parsing); these belong to every model
+# A suite whose arms span two of the first, fourth and fifth is filed where its assertions bite. A suite that runs TWO
+# MODELS BESIDE EACH OTHER and holds one to the other names both, with a comma and no space (bvp,fully_coupled: a time
+# run and the BVP): its assertion is on the pair, and --model of either keeps it.
 # tests/check.sh --model fully_coupled = fully_coupled + subsurface + tools; --model sequentially_coupled =
-# sequentially_coupled + subsurface + tools. (The first two values were in-solve and old-coupling until 2026-12-28.)
+# sequentially_coupled + subsurface + tools; --model bvp = bvp + tools (the subsurface suites are time runs, and the
+# BVP takes no step). (The first two values were in-solve and old-coupling until 2026-12-28.)
 # The fully_coupled rows from lake_in_solve_evaporation on (2026-12-24) were measured on Agate, one suite at a time, on a shared msismall node.
 # saturated_start, solve_stops and trial_cut_step (2026-12-26): their seconds are NOT YET MEASURED (Agate unreachable); 2 is the ghost_cell runs' size, a placeholder.
 boundary_analytic	boundary	4.3	3	subsurface
@@ -90,10 +94,13 @@ trial_cut_step	timestep	2	1	fully_coupled
 neighbor_crossing	timestep,mpi	5.5	3	fully_coupled
 config_defaults	config	3.5	7	fully_coupled
 # bvp_analytic and bvp_start (filed 2026-12-26 on branch steady-vs-time; at 68cdbce1 they had no row and check.sh stopped): seconds NOT YET MEASURED, placeholders.
-bvp_analytic	solver,boundary	5	9	fully_coupled
-bvp_start	solver,coupling	20	5	fully_coupled
+# Their model (2026-12-29, when the BVP became model: bvp): bvp_analytic runs the BVP alone; bvp_start runs the BVP and
+# then the fully coupled model's equilibrium runs from its answer, and holds them to the run from saturation.
+bvp_analytic	solver,boundary	5	9	bvp
+bvp_start	solver,coupling	20	5	bvp,fully_coupled
 # bvp_equals_equilibrium (2026-12-26): measured on Agate, job 11267750, run.sh at the tight level on a shared msismall node (load 30): 41 s, 22 cases each run both ways. Since 2026-12-29: 21 cases (two flat-sill arms retired), 28 s in job 11553278; the seconds below are the measurement of 2026-12-26.
-bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	fully_coupled
+# Its model: each case is a fully coupled time run and a BVP, held to each other.
+bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	bvp,fully_coupled
 # met_below_extinction (2026-12-26, branch deficit-ramp): seconds NOT YET MEASURED, a placeholder.
 met_below_extinction	et,budget	5	1	fully_coupled
 # negative_et (2026-12-27, branch refuse-negative-et): seconds NOT YET MEASURED, a placeholder; two of its three runs stop at the input.
