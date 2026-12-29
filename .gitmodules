@@ -1,6 +1,8 @@
-# RichDEM 3 (r-barnes/richdem), at the tag v3.0.0rc1 (bf0ba12), a release candidate. It is a compiled library: CMake
-# takes it in with add_subdirectory and builds the target `richdem`, which WTM links. Its Array2D no longer touches
-# GDAL, so WTM no longer needs the fork (awickert/richdem) that registered GDAL's drivers once.
+# RichDEM 3 (r-barnes/richdem), at its master of 2026-12-29 (a6f0a76), three commits past the release candidate
+# v3.0.0rc1 (bf0ba12) and the newest commit there when WTM moved to RichDEM 3. It requires C++20. It is a compiled
+# library: CMake takes it in with add_subdirectory and builds the target `richdem`, which WTM links. Its Array2D no
+# longer touches GDAL, so WTM no longer needs the fork (awickert/richdem) that registered GDAL's drivers once.
+# The depression hierarchy below is tested by its own repository on v3.0.0rc1, not on this commit.
 [submodule "common/richdem"]
 	path = common/richdem
 	url = https://github.com/r-barnes/richdem.git

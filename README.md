@@ -90,7 +90,7 @@ cd WTM
 git submodule update --init
 ```
 
-WTM builds one RichDEM, version 3 (`common/richdem`, r-barnes/richdem at `v3.0.0rc1`), as a library: it reads and
+WTM builds one RichDEM, version 3 (`common/richdem`, r-barnes/richdem at `a6f0a76`, three commits past `v3.0.0rc1`), as a library: it reads and
 writes WTM's rasters, and the depression hierarchy is built on it. WTM uses the depression hierarchy's repository
 directly (`common/dephier`), at the commit that this repository pins: CMake takes it in for its headers, and they
 use WTM's own RichDEM. Leave out `--recursive`. It would also fetch the RichDEM that the depression hierarchy carries
