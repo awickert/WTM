@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
-# ASSUMES: adaptive-dt, rank-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# ASSUMES: fixed-dt, rank-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # CROSS-RANK DRIFT: does it stay put, or compound?
+#
+# IT RUNS AT FIXED STEPS SINCE 2026-12-29 (config.yaml, time_step.mode: fixed; six steps of one year on every arm).
+# Under adaptive steps a third thing differed between rank counts besides the solve and the routing: the STEP. The
+# controller sizes a step from its error estimate, and the estimate depends on the MPI rank count in its seventh digit
+# (on master 30094f78, impulse, step 2: est 4.954260861e-05 on 1 rank, 4.954259026e-05 on 6). While every step of this
+# fixture's run sat at a round length (one year; the grow limit of 1.5; the cut to a report's end) no step inherited
+# that, and the suite passed. When the depression hierarchy's rule for ties changed (the pits of the fixture's two
+# 22-cell depressions moved from row 12 col 5 and row 5 col 12 to row 11 col 4 and row 4 col 11, and the water gathers
+# at other cells) the run reached another state, and its fifth step was one the controller sized freely:
+# 3.500301477e+07 s on 1 rank and 3.500301208e+07 s on 6. All the water FillSpillMerge moved in that step differed by
+# the same 7.7e-08, the tables by 9.872e-08 m at the last report, and "impulse drift is FLAT" read last/first =
+# 7993.82. With fixed steps and nothing else changed the same build gives 1.235e-11, 2.210e-11 and 5.773e-11 m
+# (impulse; last/first 4.67) and 1.400e-12, 9.579e-10 and 6.462e-10 m (continuous) (Agate jobs 11566266, 11566268).
+# FillSpillMerge's reading of the hierarchy's filling order is not called in this suite at all (0 of 124 fills).
+# That the adaptive step lengths depend on the MPI rank count is a property of the model, on master as much as here,
+# and is recorded in a GitHub issue of its own; this suite does not test it.
 #
 # Every other MPI check in this suite compares the FINAL state at n=1 against n=N and asserts a
 # threshold. That answers "how far apart did they end up" and cannot distinguish two very different
