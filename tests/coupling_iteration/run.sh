@@ -53,6 +53,22 @@
 #                 an assertion named NO LAG, NO COST that compared SOLVER CALLS across two
 #                 different adaptive discretisations and passed while reading -140.
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
+#   FILLS       : THE GUARD OF CAP CONVERGENCE (2026-12-29). At the end of each fixed-step arm at caps 2, 4 and 8 the
+#                 lake stands AT ITS SILL: every one of the 168 cells of its floor is 4 m under water (sill 96 m,
+#                 floor 92 m). (1) the lake's level at the end of those arms; (2) the final water table on the floor's
+#                 cells; (3) the same. WHY IT IS NEEDED: CAP CONVERGENCE holds on this fixture BECAUSE the lake is
+#                 full at the end. Step 1 takes a third pass at cap 4 (its second is not a full solve), so caps 2 and
+#                 4 are different schemes at step 1, and a lake that is still rising keeps the difference in its
+#                 level, while a full lake's level is its sill's whatever the cap. Measured when the hierarchy's rule
+#                 for ties changed and the then level plain went to the sea (make_inputs.py, TILT): the lake ended
+#                 3.407585561 m deep, caps 2 and 4 differed by 1.215e-04 m on its 168 cells, and CAP CONVERGENCE
+#                 failed against 1e-06 with LAKE still passing ("168 cells with standing water"). On the build
+#                 before that change the lake was full for the last 24 of the 32 steps (its depression filled
+#                 to its sill 48 times at cap 2) and the check read 2.842e-14 m. So the words "the run stays in
+#                 the FILLING regime" below describe the first steps only, and a difference between caps on a
+#                 lake that is still rising is NOT covered by this suite (Agate jobs 11567003, 11567004,
+#                 11565213, 11566112, 11575957). The plain is tilted now, so that which way it drains is
+#                 the ground's to say and not a tie's.
 #   LAG         : at FIXED dt, cap 1 (the lagged scheme) DIFFERS from cap 2 in what its accepted
 #                 solve still skims: nearly all the recharge at cap 1, little at cap 2. RE-POINTED
 #                 2026-12-15 from the reported water table, which no longer differs (see LAG_MIN).
@@ -219,6 +235,10 @@ RAN_MIN="${RAN_MIN:-1.35}"   # solver calls at k=2 relative to k=1, on the TRANS
 #   168 (at a max depth of 4.000 m, which is exactly sill 96 - floor 92, so the lake is full). 50 is
 #   3.4x below the measured count and well above the 0 that would make INVARIANT vacuous.
 LAKE_MIN="${LAKE_MIN:-50}"   # cells holding standing water at k=1
+# FILL_TOL: m. How far below 4 m (sill 96 - floor 92) a cell of the lake's floor may stand at the end of a fixed-step
+#   arm for the lake to count as full (FILLS, above). Measured 2026-12-29: 4.000000000 m on all 168 cells at caps 2
+#   and 4, and 3.407585561 m when the lake did not fill. 1e-6 is a PROPOSAL (mine), far from both.
+FILL_TOL="${FILL_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-10-03 -- these are fixed-dt serial arms at OMP_NUM_THREADS=1 on one
 #             fixture, and a repeat reproduced each arm's final water table exactly.
 # DERIVED 2026-10-03, SEPARATING between two MEASURED regimes, both on the fixed-dt arms:
@@ -343,7 +363,7 @@ tif_t1=$(ls "$WORK"/t1_*.tif | tail -1)
 tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
 tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
-RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
+RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" FILL_TOL="$FILL_TOL" CONS_TOL="$CONS_TOL" \
 RECH_G1="$rech_g1" STEPS_G1="$steps_g1" SKIM_T1="$skim_t1" SKIM_T2="$skim_t2" \
 PASSES_K1="$passes_k1" PASSES_K2="$passes_k2" PASSES_T1="$passes_t1" PASSES_T2="$passes_t2" PASSES_T4="$passes_t4" PASSES_T8="$passes_t8" STEPS_T1="$steps_t1" STEPS_T2="$steps_t2" CONS_FALL_MIN="$CONS_FALL_MIN" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" \
   "$WORK/t1.txt" "$WORK/t2.txt" "$WORK/t4.txt" "$WORK/t8.txt" <<'PY'
@@ -454,6 +474,15 @@ w_t1, w_t2, w_t4, w_t8 = [rasterio.open(os.environ[k]).read(1).astype(float)
                           for k in ("TIF_T1", "TIF_T2", "TIF_T4", "TIF_T8")]
 cap_tol = float(os.environ["CAP_TOL"])
 c24, c48 = float(np.abs(w_t4 - w_t2).max()), float(np.abs(w_t8 - w_t4).max())
+# FILLS: the guard of CAP CONVERGENCE (the header says why). The lake's floor is rows 6 to 17, columns 5 to 18
+# (make_inputs.py); full, it stands 4 m deep.
+fill_tol = float(os.environ["FILL_TOL"])
+floor = {name: w[6:18, 5:19] for name, w in (("cap 2", w_t2), ("cap 4", w_t4), ("cap 8", w_t8))}
+shallowest = min(float(f.min()) for f in floor.values())
+check("FILLS (the lake stands at its sill at the end of the fixed-dt arms, which CAP CONVERGENCE rests on)",
+      all(f.size == 168 for f in floor.values()) and shallowest > 4.0 - fill_tol,
+      "lowest depth over the 168 cells of the lake's floor: " + ", ".join(f"{n} {float(f.min()):.9f} m" for n, f in floor.items())
+      + f"; full is 4 m (tol FILL_TOL={fill_tol})")
 # LAG. The coupling iteration exists to retire a ONE-STEP LAG: under `routing: continuous`
 # FillSpillMerge's per-cell volume change is fed into the NEXT step's source, so with one pass a step
 # never sees its own runoff. `iterations: 1` is therefore a DIFFERENT SCHEME, not a less-converged
