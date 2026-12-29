@@ -8,7 +8,8 @@
 #include "cell_list.hpp"
 #include "parameters.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdint>
 #include <stdexcept>
@@ -17,10 +18,20 @@
 
 namespace wtm {
 
-// The size and the place on the Earth of the raster in a file. Its values are not read.
+// The size and the place on the Earth of the raster in a file. Its values are not read. A file with no georeference
+// gives a frame with none (RasterFrame::geotransform).
 inline RasterFrame read_frame(const std::string& path) {
-  richdem::Array2D<float> r(path, false, 0, 0, 0, 0, false, false);
-  return {static_cast<int>(r.width()), static_cast<int>(r.height()), r.geotransform, r.projection};
+  const richdem::RasterFileInfo info = richdem::read_raster_info(path);
+  return {info.width, info.height, info.meta.geotransform, info.meta.projection};
+}
+
+// The frame's georeference in the form RichDEM writes a raster with. Nothing else of the topography's file goes into
+// a file the model writes: not its tags, and not its processing history.
+inline richdem::RasterMetadata georeference_of(const RasterFrame& frame) {
+  richdem::RasterMetadata meta;
+  meta.geotransform = frame.geotransform;
+  meta.projection   = frame.projection;
+  return meta;
 }
 
 // `what`: the raster's name in the message, with its path.
@@ -40,7 +51,7 @@ CellField<T> of_the_cells(const ArrayPack& arp, const T* raster) {
 
 template <class T>
 CellField<T> read_field(const ArrayPack& arp, const std::string& path, const std::string& what = "the raster") {
-  const richdem::Array2D<T> raster(path);
+  const richdem::Array2D<T> raster = richdem::read_raster<T>(path).grid;
   require_frame_size(arp.frame, raster.width(), raster.height(), what + " " + path);
   return of_the_cells(arp, raster.data());
 }
@@ -60,15 +71,13 @@ inline CellList::Place place_of(const Parameters& params, const ArrayPack& arp, 
   return {static_cast<std::int32_t>(cell % params.ncells_x), static_cast<std::int32_t>(cell / params.ncells_x)};
 }
 
-// Writes a field as a GeoTIFF on the topography's grid.
+// Writes a field as a GeoTIFF on the topography's grid, with the frame's georeference.
 template <class T>
 void write_field(const ArrayPack& arp, const CellField<T>& field, const T no_data, const std::string& path) {
   std::vector<T>      values = on_the_raster(arp, field.values(), no_data);
   richdem::Array2D<T> raster(values.data(), arp.frame.columns, arp.frame.rows);
-  raster.geotransform = arp.frame.geotransform;
-  raster.projection   = arp.frame.projection;
-  raster.setNoData(no_data);
-  raster.saveGDAL(path);
+  raster.set_no_data(no_data);
+  richdem::write_raster(path, raster, georeference_of(arp.frame), "wtm.x");
 }
 
 }  // namespace wtm

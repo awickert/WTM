@@ -5,8 +5,8 @@
 #include "parameters.hpp"
 #include "raster_arrays.hpp"
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/math.hpp>
 #include <richdem/common/timer.hpp>
@@ -22,6 +22,7 @@
 #include <queue>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -414,7 +415,7 @@ static void MoveWaterIntoPits(Parameters& params, wtm::Depressions& deps, wtm::R
         for (int n = 1; n <= neighbours; n++) {  // Loop through neighbours
           const int nx = x + dx[n];              // Identify coordinates of neighbour
           const int ny = y + dy[n];
-          if (!arp.topo.inGrid(nx, ny))  // TODO: add east-west wraparound
+          if (!arp.topo.in_grid(nx, ny))  // TODO: add east-west wraparound
             continue;
           if (arp.flowdirs(nx, ny) == dinverse[n])  // Does my neighbour flow into me?
             dependencies(x, y)++;                   // Increment my dependencies
@@ -445,11 +446,11 @@ static void MoveWaterIntoPits(Parameters& params, wtm::Depressions& deps, wtm::R
       const auto ndir = arp.flowdirs(c);  // Neighbour direction
       int n           = NO_FLOW;          // Neighbour address
       int x, y, nx, ny;
-      arp.topo.iToxy(c, x, y);
+      std::tie(x, y) = arp.topo.i_to_xy(c);
       if (ndir != NO_FLOW) {
         nx = x + dx[ndir];
         ny = y + dy[ndir];
-        n  = arp.topo.xyToI(nx, ny);
+        n  = arp.topo.xy_to_i(nx, ny);
         assert(n >= 0);
       }
 
@@ -927,7 +928,7 @@ static void MoveWaterInOverflow(
   dh_label_t my_label;
 
   int x, y;
-  arp.topo.iToxy(previous_cell, x, y);
+  std::tie(x, y) = arp.topo.i_to_xy(previous_cell);
   double distance = 0;
 
   assert(extra_water > 0);
@@ -940,7 +941,7 @@ static void MoveWaterInOverflow(
   for (int n = 1; n <= neighbours; n++) {  // Check out our neighbours
     nx = x + dx[n];                        // Use offset to get neighbour x coordinate
     ny = y + dy[n];                        // Use offset to get neighbour y coordinate
-    if (!arp.topo.inGrid(nx, ny))          // Is cell outside grid (too far North/South)?
+    if (!arp.topo.in_grid(nx, ny))          // Is cell outside grid (too far North/South)?
       continue;                            // Yup: skip it.
     // we will choose this neighbour cell if it has the label of this_dep, so we are not going back into the
     // giving dep or any other adjacent deps. This is okay to do since we will only ever call
@@ -954,7 +955,7 @@ static void MoveWaterInOverflow(
 
     if ((this_dep.dep_label == arp.label(nx, ny)) &&
         (move_to_cell == NO_VALUE || arp.topo(nx, ny) < arp.topo(move_to_cell))) {
-      move_to_cell = arp.topo.xyToI(nx, ny);
+      move_to_cell = arp.topo.xy_to_i(nx, ny);
     }
 
   }  // so now we know which is the correct starting cell.
@@ -969,7 +970,7 @@ static void MoveWaterInOverflow(
     assert(arp.label(move_to_cell) == this_dep.dep_label);
 
     int move_to_cell_x, move_to_cell_y;
-    arp.topo.iToxy(move_to_cell, move_to_cell_x, move_to_cell_y);
+    std::tie(move_to_cell_x, move_to_cell_y) = arp.topo.i_to_xy(move_to_cell);
 
     // Check the relative locations of the cells we are moving from and to, and then get the distance between them.
     // This distance is used in the call to CalculateInfiltration, below.
@@ -1042,12 +1043,12 @@ static void MoveWaterInOverflow(
       break;
     } else {  // we need to keep moving downslope.
       previous_cell = move_to_cell;
-      arp.topo.iToxy(move_to_cell, x, y);
+      std::tie(x, y) = arp.topo.i_to_xy(move_to_cell);
       // then we can use flowdirs to move the water all the way down to this_dep's pit cell.
       nx           = x + dx[ndir];
       ny           = y + dy[ndir];
-      assert(arp.topo.inGrid(nx, ny));        // a flow direction never leads off the map
-      move_to_cell = arp.topo.xyToI(nx, ny);  // get the new move_to_cell
+      assert(arp.topo.in_grid(nx, ny));        // a flow direction never leads off the map
+      move_to_cell = arp.topo.xy_to_i(nx, ny);  // get the new move_to_cell
     }
   }
 }
@@ -1644,10 +1645,10 @@ static void FillDepressions(
     // CalculateWtdVol). So the sill cell is skipped only where it is visited AT the sill, which is where every sill
     // between two cells and to an ocean cell stands (SillCrossed: the higher of the two cells), and those are as
     // before; visited at its own ground below the sill, it is counted.
-    if (static_cast<int32_t>(arp.topo.xyToI(c.x, c.y)) != out_cell || current_elevation < out_elev) {
+    if (static_cast<int32_t>(arp.topo.xy_to_i(c.x, c.y)) != out_cell || current_elevation < out_elev) {
       // Add this cell to those affected so that its volume is available for
       // filling.
-      cells_affected.emplace_back(arp.topo.xyToI(c.x, c.y));
+      cells_affected.emplace_back(arp.topo.xy_to_i(c.x, c.y));
 
       // Fill in cells' water tables as we go
       assert(fp_le(arp.wtd(c.x, c.y), 0));
@@ -1674,9 +1675,9 @@ static void FillDepressions(
     for (int n = 1; n <= neighbours; n++) {
       const int nx = c.x + dx[n];             // Get neighbour's x-coordinate using an offset and wrapping
       const int ny = c.y + dy[n];             // Get neighbour's y-coordinate using an offset
-      if (!arp.topo.inGrid(nx, ny))           // Is this cell in the grid?
+      if (!arp.topo.in_grid(nx, ny))           // Is this cell in the grid?
         continue;                             // Nope: out of bounds.
-      const int ni = arp.topo.xyToI(nx, ny);  // Get neighbour's flat index
+      const int ni = arp.topo.xy_to_i(nx, ny);  // Get neighbour's flat index
 
       // Don't add cells which are not part of the depression unless the cell in
       // question is the outlet cell.
@@ -1711,7 +1712,7 @@ static void FillDepressions(
         break;
       counted_at_last_sill = cells_affected.size();
       int x, y;
-      arp.topo.iToxy(out_cell, x, y);
+      std::tie(x, y) = arp.topo.i_to_xy(out_cell);
       flood_q.emplace(x, y, std::max(arp.topo(out_cell), static_cast<float>(out_elev)));
       visited.emplace(out_cell);
     }

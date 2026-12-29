@@ -105,7 +105,10 @@ struct RestartFile {
     GDALDataset* ds = drv->Create(path.c_str(), nx, ny, static_cast<int>(fields.size()), GDT_Float64,
                                   const_cast<char**>(opts));
     if (!ds) throw std::runtime_error("restart: could not create " + path);
-    if (frame.geotransform.size() == 6) ds->SetGeoTransform(const_cast<double*>(frame.geotransform.data()));
+    if (frame.geotransform) {
+      auto six = *frame.geotransform;   // GDAL takes a pointer to numbers it may write
+      ds->SetGeoTransform(six.data());
+    }
     if (!frame.projection.empty()) ds->SetProjection(frame.projection.c_str());
     if (with_state) {
       ds->SetMetadataItem("version", kVersion, kDomain);

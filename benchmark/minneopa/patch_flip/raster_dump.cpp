@@ -21,7 +21,8 @@
 #define FROM_REPOSITORY 0
 #endif
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/common/constants.hpp>
 
 #include <cmath>
@@ -52,8 +53,8 @@ int main(int argc, char** argv) {
     std::cerr << "Syntax: " << argv[0] << " <topography.tif> <mask.tif> <outdir>\n";
     return 2;
   }
-  rd::Array2D<float>       topo(argv[1]);
-  const rd::Array2D<float> mask(argv[2]);
+  rd::Array2D<float>       topo = rd::read_raster<float>(argv[1]).grid;
+  const rd::Array2D<float> mask = rd::read_raster<float>(argv[2]).grid;
   const std::string        outdir = argv[3];
   const int                nx = topo.width(), ny = topo.height();
   const std::vector<double> area(static_cast<std::size_t>(ny), 1.0);

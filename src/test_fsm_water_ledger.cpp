@@ -275,7 +275,7 @@ TEST_CASE("FSM ledger, infiltration on: water that flows into the ocean is booke
     CAPTURE(ksat);
     Fixture f;
     f.params.infiltration_on = true;
-    f.arp.vert_ksat.setAll(ksat);
+    f.arp.vert_ksat.set_all(ksat);
     for (int y = 0; y < H; y++) f.arp.wtd(1, y) = -0.4;  // 0.1 m x AREA of dry ground a cell, on the way to the sea
     f.build();
     f.arp.runoff(1, 2) = 7.0;   // on the ocean's side of the rim: it all goes to sea but what infiltrates
@@ -301,7 +301,7 @@ TEST_CASE("FSM ledger, infiltration on: a full lake's overflow into the lake tha
       CAPTURE(supplied);
       Fixture f;
       f.params.infiltration_on = true;
-      f.arp.vert_ksat.setAll(ksat);
+      f.arp.vert_ksat.set_all(ksat);
       for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) f.arp.topo(x, y) = static_cast<float>(topo_x[x]);
         f.arp.wtd(4, y) = -4.0;
@@ -370,7 +370,7 @@ TEST_CASE("FSM ledger: a pond below an exit that stands above the land beside it
     wtm::DepressionHierarchy deps = wtm::records_and_order(std::move(hy));
     // GUARD: the fixture is the case it is for: x = 1 is the depression's sill cell, below its sill at 2.5 m.
     const auto& dep = deps.deps.at(arp.label(1, 1));
-    REQUIRE(dep.out_cell == static_cast<decltype(dep.out_cell)>(arp.topo.xyToI(1, 1)));
+    REQUIRE(dep.out_cell == static_cast<decltype(dep.out_cell)>(arp.topo.xy_to_i(1, 1)));
     REQUIRE(dep.out_elev == doctest::Approx(2.5));
     REQUIRE(arp.label(2, 1) == arp.label(1, 1));
 

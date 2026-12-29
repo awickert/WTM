@@ -3,7 +3,7 @@
 // compile. Code that is of a raster only takes a view of the field as one (raster_arrays.hpp).
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <cstddef>
 #include <utility>

@@ -22,7 +22,8 @@
 #include "../../../src/network_of_study_area.hpp"
 #include "../../../src/study_area.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -53,17 +54,16 @@ int main(int argc, char** argv) {
     std::cerr << "Syntax: " << argv[0] << " <topography.tif> <outlet row> <outlet column> <query row> <query column> [TOL]\n";
     return 2;
   }
-  const rd::Array2D<float> topo(argv[1]);
+  const rd::Array2D<float> topo = rd::read_raster<float>(argv[1]).grid;
   const int oy = std::stoi(argv[2]), ox = std::stoi(argv[3]), qy = std::stoi(argv[4]), qx = std::stoi(argv[5]);
   const double TOL = argc > 6 ? std::stod(argv[6]) : 1e-3;
   const int nx = topo.width(), ny = topo.height();
   const std::size_t n = static_cast<std::size_t>(nx) * ny;
   constexpr double UNDEF = -1.0e7;
-  const float no_data = topo.noData();
   std::vector<std::uint8_t> none(n, 0);
   for (std::size_t k = 0; k < n; k++) {
     const float z = topo.data()[k];
-    if (!(z > UNDEF) || z == no_data) none[k] = 1;
+    if (!(z > UNDEF) || topo.is_no_data_value(z)) none[k] = 1;
   }
   const std::int64_t outlet = static_cast<std::int64_t>(oy) * nx + ox;
   const auto cover = [&](const std::int64_t k) {

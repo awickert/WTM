@@ -1,7 +1,10 @@
 #include "study_area.hpp"
 
 #include <algorithm>
+#include <richdem/io/raster.hpp>
+
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -34,7 +37,7 @@ static void require_ground_behind_the_edge(const ArrayPack& arp, const int nx, c
 }
 
 void read_mask(const std::string& path, const Parameters& params, ArrayPack& arp) {
-  richdem::Array2D<float> mask(path);
+  richdem::Array2D<float> mask = richdem::read_raster<float>(path).grid;
   if (mask.width() != params.ncells_x || mask.height() != params.ncells_y)
     throw std::runtime_error("the mask " + path + " is " + std::to_string(mask.width()) + " x " + std::to_string(mask.height()) +
                              " cells and the topography is " + std::to_string(params.ncells_x) + " x " +
@@ -45,8 +48,14 @@ void read_mask(const std::string& path, const Parameters& params, ArrayPack& arp
 void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack& arp) {
   arp.outside_study_area = take_out_cells_without_data(mask);
   arp.land_mask          = mask;
-  const float no_data    = mask.noData();
-  const auto  outside    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), NO_DATA_MARK);
+  // The no-data value for the messages below, printed as a float is, or the words for a file that declares none.
+  const std::string no_data = [&] {
+    if (!mask.has_no_data()) return std::string("the file declares none");
+    std::ostringstream s;
+    s << mask.no_data();
+    return s.str();
+  }();
+  const auto  outside   = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), NO_DATA_MARK);
   const auto  outlets    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), OUTLET_MARK);
   long        other      = 0;
   for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;

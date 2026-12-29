@@ -9,7 +9,8 @@
 #include "refuse_together.hpp"
 
 #include <mpi.h>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -30,7 +31,7 @@ inline richdem::Array2D<std::int32_t> read_owner_map(MPI_Comm comm, const std::s
   std::string                    wrong;
   if (rank == 0) {
     try {
-      owner = richdem::Array2D<std::int32_t>(path);
+      owner = richdem::read_raster<std::int32_t>(path).grid;
       if (owner.width() != cols || owner.height() != rows)
         wrong = "the owner map " + path + " is " + std::to_string(owner.width()) + " x " + std::to_string(owner.height()) +
                 " cells and the topography is " + std::to_string(cols) + " x " + std::to_string(rows) + ".";

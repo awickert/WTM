@@ -28,7 +28,8 @@
 #include "../../../src/network_of_study_area.hpp"
 #include "../../../src/study_area.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -61,7 +62,7 @@ int main(int argc, char** argv) {
               << "        " << argv[0] << " map <topography.tif> <mask.tif> <border> <outdir>\n";
     return 2;
   }
-  const rd::Array2D<float> topo(argv[2]);
+  const rd::Array2D<float> topo = rd::read_raster<float>(argv[2]).grid;
   const int                nx = topo.width(), ny = topo.height();
   const std::size_t        n  = static_cast<std::size_t>(nx) * ny;
   const std::string        outdir = argv[argc - 1];
@@ -77,16 +78,15 @@ int main(int argc, char** argv) {
   rd::Array2D<float>         mask;
   std::int64_t               outlet = -1;
   if (mode == "mask" || mode == "map") {
-    mask = rd::Array2D<float>(argv[3]);
+    mask = rd::read_raster<float>(argv[3]).grid;
     if (mask.width() != nx || mask.height() != ny) { std::cerr << "mask and topography differ in size\n"; return 2; }
     outside = take_out_cells_without_data(mask);   // src/study_area.cpp take_mask
   } else {
     const int oy = std::stoi(argv[3]), ox = std::stoi(argv[4]);
     outlet = static_cast<std::int64_t>(oy) * nx + ox;
-    const float no_data = topo.noData();
     for (std::size_t k = 0; k < n; k++) {
       const float z = topo.data()[k];
-      if (!(z > UNDEF) || z == no_data) none[k] = 1;
+      if (!(z > UNDEF) || topo.is_no_data_value(z)) none[k] = 1;
     }
   }
   const auto cover = [&](const std::int64_t k) {
