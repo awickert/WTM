@@ -19,6 +19,9 @@
 #include "extended_fsm.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -31,12 +34,20 @@ struct HierarchyCounts {
   std::size_t inner = 0;       // depressions formed by merging
   std::size_t through = 0;     // depressions that drain through another
   std::size_t tag_differs = 0; // land cells whose leaf differs from the hierarchy's label array
+  // WHICH NETWORK THIS IS: a fingerprint of every node (its place in the tree, where it spills, its sill) and of every
+  // leaf's cells in filling order, each with its ground. Two builds with one fingerprint made the same lakes. The counts
+  // above cannot tell: a pit that moves within its depression keeps every one of them. (Until 2026-12-29 the line below
+  // ended with a count of repeated entries in the hierarchy's lists, an accident of the old flood that happened to move
+  // with the pit, and tests/lake_in_solve_transient told its builds apart by it.)
+  std::uint64_t fingerprint = 0;
 
   std::string said() const {
+    char mark[17];
+    std::snprintf(mark, sizeof mark, "%016llx", static_cast<unsigned long long>(fingerprint));
     return "lakes in the solve: " + std::to_string(leaves) + " leaf depressions with " + std::to_string(cells_in_lakes) +
            " cells, " + std::to_string(inner) + " depressions formed by merging, " + std::to_string(through) +
            " that drain through another; land cells whose leaf differs from the hierarchy's label array: " +
-           std::to_string(tag_differs);
+           std::to_string(tag_differs) + "; fingerprint of the network " + mark;
   }
 };
 
@@ -96,6 +107,19 @@ HierarchyCounts lakes_from_hierarchy(const Depressions& deps, const FillingOrder
     const int  theirs = (lab == dh::OCEAN || lab == dh::NO_DEP) ? -1 : static_cast<int>(lab);
     if (net.leaf_of[c] != theirs) count.tag_differs++;
   }
+  // The fingerprint (FNV-1a, 64 bits) of what was made.
+  std::uint64_t mark = 1469598103934665603ULL;
+  const auto    in   = [&](const std::uint64_t x) { mark = (mark ^ x) * 1099511628211ULL; };
+  const auto    bits = [](const double v) { std::uint64_t b; std::memcpy(&b, &v, sizeof b); return b; };
+  for (const LakeNode& nd : net.nodes) {
+    for (const int link : {nd.parent, nd.lchild, nd.rchild, nd.neighbor, nd.spill_leaf, nd.contained ? 1 : 0})
+      in(static_cast<std::uint64_t>(static_cast<std::int64_t>(link)));
+    in(bits(nd.sill));
+    if (nd.lchild >= 0 || nd.rchild >= 0) continue;
+    in(nd.cells.size());
+    for (const std::size_t c : nd.cells) { in(c); in(bits(net.z[c])); }
+  }
+  count.fingerprint = mark;
   return count;
 }
 
