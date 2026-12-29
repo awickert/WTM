@@ -60,6 +60,20 @@
 
 namespace wtm {
 
+// THE ORDER IN WHICH WATER COVERS A LAKE'S CELLS, AND WHICH OF THEM ARE ONE GROUND. This is the depression hierarchy's
+// rule (common/dephier, include/dephier/filling_order.hpp), written once for WTM: by elevation, the lowest first; cells
+// of one elevation by cell number; and one ground (the hierarchy's "level") is the cells whose elevations are equal
+// as numbers, with no tolerance (0.0 and -0.0 are equal). A leaf's cells come from the hierarchy in this order, and
+// lakes_from_hierarchy holds this rule to the hierarchy's own marks of a new level (extended_fsm_from_hierarchy.hpp).
+// A merged lake has no list in the hierarchy: its list is its children's, merged by this rule (ExtendedFsm::build),
+// as filling_order.hpp says a caller is to do. Whatever orders a lake's cells, or asks whether two of them are one
+// ground, calls this. `z`: the ground of every cell, by cell number.
+struct FillingRule {
+  const std::vector<double>& z;
+  bool before(const std::size_t a, const std::size_t b) const { return z[a] < z[b] || (z[a] == z[b] && a < b); }
+  bool one_ground(const std::size_t a, const std::size_t b) const { return z[a] == z[b]; }
+};
+
 // One depression of the hierarchy, as the network needs it. Indices are into ExtendedFsm::nodes.
 struct LakeNode {
   int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
@@ -79,8 +93,8 @@ struct LakeNode {
   bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
   double sill = std::numeric_limits<double>::infinity();
   std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
-  // Filled by ExtendedFsm::finish(): the cells in GROUNDS (runs of equal elevation), which the extended FSM
-  // needs at every call and which do not change between calls.
+  // Filled by ExtendedFsm::finish(): the cells in GROUNDS (runs of elevations equal as numbers: FillingRule), which
+  // the extended FSM needs at every call and which do not change between calls.
   std::vector<std::size_t> ground_start;   // index in `cells` where each ground begins, and cells.size() last
   std::size_t              grounds_to_sill = 0;   // grounds at or below the sill
   // STANDING WATER FOLLOWS THE PLAIN RULE: a lake's volume is its area times its depth (Andy,
@@ -158,14 +172,18 @@ struct ExtendedFsm {
     { static long count = 0; built = ++count; }
     std::vector<char> done(nodes.size(), 0);
     for (std::size_t k = 0; k < nodes.size(); k++) build(static_cast<int>(k), done);
+    const FillingRule rule{z};
     for (LakeNode& nd : nodes) {
       const auto& cl = nd.cells;
       nd.ground_start.clear(); nd.grounds_to_sill = 0;
       nd.split_level = -std::numeric_limits<double>::infinity();
       if (cl.empty()) continue;
       nd.ground_start.push_back(0);
-      for (std::size_t c = 1; c < cl.size(); c++)
-        if (z[cl[c]] - z[cl[c - 1]] > tie) nd.ground_start.push_back(c);
+      for (std::size_t c = 1; c < cl.size(); c++) {
+        if (z[cl[c]] < z[cl[c - 1]])
+          throw std::logic_error("ExtendedFsm::finish: a node's cells are not listed from the lowest ground up");
+        if (!rule.one_ground(cl[c - 1], cl[c])) nd.ground_start.push_back(c);
+      }
       nd.ground_start.push_back(cl.size());
       const std::size_t G = nd.ground_start.size() - 1;
       nd.ground_z.assign(G, 0.0); nd.up_area.assign(G + 1, 0.0); nd.up_area_z.assign(G + 1, 0.0);
@@ -315,9 +333,10 @@ struct ExtendedFsm {
       if (!nodes[ch].contained) continue;
       nd.cells.insert(nd.cells.end(), nodes[ch].cells.begin(), nodes[ch].cells.end());
     }
-    std::sort(nd.cells.begin(), nd.cells.end(),
-              [&](const std::size_t a, const std::size_t b) { return z[a] < z[b] || (z[a] == z[b] && a < b); });
-    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
+    // A merged lake's cells are its children's, in the one filling order (FillingRule). No cell is in two leaves
+    // (place() refuses it), so none is here twice.
+    const FillingRule rule{z};
+    std::sort(nd.cells.begin(), nd.cells.end(), [&](const std::size_t a, const std::size_t b) { return rule.before(a, b); });
   }
 };
 

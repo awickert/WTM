@@ -2,7 +2,9 @@
 // (node 0 is the ocean and holds nothing):
 //   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, in the hierarchy's
 //          filling order (dephier/filling_order.hpp: the lowest first, cells of one elevation by cell
-//          number, each cell once);
+//          number, each cell once). Its GROUNDS are the hierarchy's levels: cells whose elevations are
+//          equal as numbers, which the hierarchy marks (`new_level`) and wtm::FillingRule finds again on
+//          the network's own ground; the two are held to each other here, cell by cell;
 //   sill        the depression's outlet elevation;
 //   neighbor    the depression it overflows into as a whole (the hierarchy's odep);
 //   spill_leaf  the leaf an overflow first runs into (geolink), or the ocean;
@@ -49,7 +51,8 @@ HierarchyCounts lakes_from_hierarchy(const Depressions& deps, const FillingOrder
   if (order.first.size() != deps.size() + 1)
     throw std::logic_error("lakes_from_hierarchy: the filling order is not of these depressions");
   const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
-  HierarchyCounts count;
+  HierarchyCounts   count;
+  const FillingRule rule{net.z};
   net.nodes.assign(deps.size(), LakeNode{});
   for (std::size_t d = 0; d < deps.size(); d++) {
     const auto& dep = deps[d];
@@ -65,8 +68,22 @@ HierarchyCounts lakes_from_hierarchy(const Depressions& deps, const FillingOrder
     if (dep.ocean_parent) count.through++;
     if (nd.lchild >= 0 || nd.rchild >= 0) { count.inner++; continue; }
     count.leaves++;
-    for (std::size_t i = order.first[d]; i < order.first[d + 1]; i++)
-      if (is_land(order.cell[i])) nd.cells.push_back(order.cell[i]);
+    // THE HIERARCHY'S LEVELS ARE THE LAKE'S GROUNDS. ExtendedFsm::finish finds every node's grounds, a merged
+    // lake's too, with one rule on the network's ground (wtm::FillingRule on net.z). Here that rule is held to the
+    // hierarchy's own order and its marks of a new level, for every leaf: they differ only if net.z is not the ground
+    // the hierarchy was made of, and then nothing made from the two can be trusted.
+    bool level_begun = false;   // has a level begun since the last cell kept?
+    for (std::size_t i = order.first[d]; i < order.first[d + 1]; i++) {
+      level_begun         = level_begun || order.new_level[i] != 0;
+      const std::size_t c = order.cell[i];
+      if (!is_land(c)) continue;
+      if (!nd.cells.empty() && (!rule.before(nd.cells.back(), c) || rule.one_ground(nd.cells.back(), c) == level_begun))
+        throw std::logic_error("lakes_from_hierarchy: at cell " + std::to_string(c) + " the lake network's ground (ExtendedFsm::z) "
+                               "gives another filling order, or other levels, than the depression hierarchy's: it is not "
+                               "the ground the hierarchy was made of");
+      nd.cells.push_back(c);
+      level_begun = false;
+    }
     count.cells_in_lakes += nd.cells.size();
   }
   net.finish();
