@@ -74,25 +74,26 @@ the topography is `surfdata/North_America_10000_topography.tif`. The names are `
 * MPI
 * PETSc (3.17.1 or newer)
 * GDAL
-* RichDEM, fmt, and yaml-cpp (these come with the repository as submodules)
+* RichDEM, the depression hierarchy (Barnes2019-DepressionHierarchy), fmt, and yaml-cpp (these come with the
+  repository as submodules, in `common/`)
 
 ## Downloading with dependencies
 
-The best way to obtain this code is by cloning the repository.
-
-Clone with submodule dependencies included:
+The best way to obtain this code is by cloning the repository, and then its four submodules:
 ```sh
-git clone --recurse-submodules https://github.com/awickert/WTM
+git clone https://github.com/awickert/WTM
+cd WTM
+git submodule update --init
 ```
 
-If you forget to do this and just run a normal `git clone`, you can still pull the submodules:
-```sh
-git submodule update --init --recursive
-```
+WTM uses the depression hierarchy's repository directly (`common/dephier`), at the commit that this repository
+pins: CMake takes it in for its headers, and they use WTM's own RichDEM (`common/richdem`). Leave out `--recursive`.
+It would also fetch the RichDEM that the depression hierarchy carries for its own programs, and RichDEM's
+documentation; WTM builds neither.
 
-In either case, use the following to update the submodules:
+After a `git pull`, bring the submodules to the commits that the new version pins:
 ```sh
-git pull --recurse-submodules
+git submodule update --init
 ```
 
 ## Compilation

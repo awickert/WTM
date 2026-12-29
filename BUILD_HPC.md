@@ -34,10 +34,10 @@ The exact modules that give a consistent toolchain on MSI (Agate, Rocky 8). See
 "Path A" below for how these were found and what to substitute on another cluster.
 
 ```sh
-# 0. Clone the fork + branch + submodules (git may itself be a module)
+# 0. Clone the fork + branch, then its submodules (git may itself be a module)
 module load git
-git clone --recurse-submodules -b solver-optimization-2 \
-    https://github.com/awickert/WTM.git WTM
+git clone -b solver-optimization-2 https://github.com/awickert/WTM.git WTM
+git -C WTM submodule update --init
 
 # 1. Get an interactive compute node (do NOT build on the login node)
 srun -N 1 --ntasks-per-node=8 --mem-per-cpu=4gb -t 2:00:00 -p interactive --pty bash
@@ -99,7 +99,8 @@ understand the toolchain, or if a script needs adapting to a new cluster.
 # 1. code (fork + working branch + submodules)
 mkdir -p ~/models && cd ~/models
 module load git
-git clone --recurse-submodules -b bdf2-adaptive-dt https://github.com/awickert/WTM.git WTM
+git clone -b bdf2-adaptive-dt https://github.com/awickert/WTM.git WTM
+git -C WTM submodule update --init
 # 2. python env for the tests / scaling study (rasterio); ANACONDA module, not python/*-gcc-*
 module load python/3.10.9_anaconda2023.03_libmamba
 conda config --set auto_activate_base false
@@ -144,9 +145,12 @@ External (must be provided by modules or conda):
 | CMake | ≥ 3.16 | |
 | pkg-config | | used to locate PETSc |
 
-Bundled (git submodules — no module needed, but you MUST clone them):
+Bundled (git submodules — no module needed, but you MUST fetch them, with `git submodule update --init`):
 
-- `common/richdem`, `common/fmt` → clone with `--recurse-submodules`.
+- `common/richdem`, `common/fmt`, `common/yaml-cpp`.
+- `common/dephier`: the depression hierarchy's own repository (Barnes2019-DepressionHierarchy), at the commit WTM
+  pins. CMake takes it in for its headers alone (`add_subdirectory`), and they use `common/richdem`. It carries a
+  RichDEM of its own for its own programs, which WTM does not build: no `--recursive` is needed.
 
 The sanitizer CMake modules are vendored in `cmake/`, so `find_package(Sanitizers)`
 needs nothing external.
@@ -162,16 +166,15 @@ module load git         # if a git module is listed
 
 Cloning from GitHub needs auth — either an SSH key registered with your GitHub
 account (then use the `git@github.com:` URL) or a personal access token (for the
-`https://` URL). Clone the fork, the branch, and the submodules in one go:
+`https://` URL). Clone the fork and the branch, and then the submodules:
 
 ```sh
 # WTM fork + working branch:
-git clone --recurse-submodules -b solver-optimization-2 \
-    https://github.com/awickert/WTM.git WTM
+git clone -b solver-optimization-2 https://github.com/awickert/WTM.git WTM
 cd WTM
 
-# if you forgot --recurse-submodules:
-git submodule update --init --recursive
+# its dependencies in common/ (richdem, dephier, fmt, yaml-cpp), at the commits WTM pins:
+git submodule update --init
 ```
 
 Make sure the branch was **pushed to the fork first** (`git push` from wherever

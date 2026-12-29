@@ -54,10 +54,13 @@ fi
 # shellcheck source=msi_env.sh
 source "$ROOT/scripts/msi_env.sh"
 
-# --- submodules present? (common/richdem, common/fmt) ------------------------
-if [ ! -e "$ROOT/common/richdem/CMakeLists.txt" ] || [ ! -e "$ROOT/common/fmt/CMakeLists.txt" ]; then
-  echo "Submodules missing -- initialising (common/richdem, common/fmt) ..."
-  git -C "$ROOT" submodule update --init --recursive
+# --- submodules present? (common/richdem, common/dephier, common/fmt, common/yaml-cpp) ---
+# Not --recursive: the depression hierarchy (common/dephier) is taken for its headers, with common/richdem; the
+# RichDEM it carries for its own programs is not built here.
+if [ ! -e "$ROOT/common/richdem/CMakeLists.txt" ] || [ ! -e "$ROOT/common/fmt/CMakeLists.txt" ] ||
+   [ ! -e "$ROOT/common/dephier/CMakeLists.txt" ] || [ ! -e "$ROOT/common/yaml-cpp/CMakeLists.txt" ]; then
+  echo "Submodules missing -- initialising (common/richdem, common/dephier, common/fmt, common/yaml-cpp) ..."
+  git -C "$ROOT" submodule update --init
 fi
 
 # --- configure + build -------------------------------------------------------
