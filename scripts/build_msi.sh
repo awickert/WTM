@@ -55,8 +55,10 @@ fi
 source "$ROOT/scripts/msi_env.sh"
 
 # --- submodules present? (common/richdem, common/dephier, common/fmt, common/yaml-cpp) ---
-# Not --recursive: the depression hierarchy (common/dephier) is taken for its headers, with common/richdem; the
-# RichDEM it carries for its own programs is not built here.
+# Not --recursive: the depression hierarchy (common/dephier) is taken for its headers, with common/richdem (RichDEM
+# 3, built here as a library); the RichDEM it carries for its own programs is not built here.
+# As of 2026-12-29 the hierarchy's pin (5639e73) is not on GitHub, so the update below stops at common/dephier until
+# it is pushed: fetch the pin into common/dephier from a clone that has it (.gitmodules says how), and run this again.
 if [ ! -e "$ROOT/common/richdem/CMakeLists.txt" ] || [ ! -e "$ROOT/common/fmt/CMakeLists.txt" ] ||
    [ ! -e "$ROOT/common/dephier/CMakeLists.txt" ] || [ ! -e "$ROOT/common/yaml-cpp/CMakeLists.txt" ]; then
   echo "Submodules missing -- initialising (common/richdem, common/dephier, common/fmt, common/yaml-cpp) ..."
