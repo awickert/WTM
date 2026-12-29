@@ -86,7 +86,51 @@ full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Betw
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
-**One depression hierarchy, vendored, that breaks ties by the ground beyond the sill** (2026-12-26). Every hierarchy WTM
+**WTM uses the depression hierarchy's repository directly** (2026-12-29, branch dh-direct; Andy's decision). The
+hierarchy is the git submodule `common/dephier` (MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`,
+pinned at `fe010bb2`), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
+one RichDEM (`common/richdem`). `git submodule update --init` fetches it, without `--recursive`. The copy of its headers
+in `src/dephier/` is gone. What changed with it:
+- **Ties are decided by the hierarchy's rules** (`common/dephier/RULES.md`): water goes to the lowest ground beside it; a
+  flat is one place, and goes whole to the lowest ground beside it; an exit is ground at its own level, with no
+  precedence; and last by position, the northernmost and then the westernmost. Position is cell number, so every
+  surface network WTM makes must number its cells from north to south and along each row from west to east, and
+  `wtm::network_of_places` refuses another numbering (`NumberedNorthThenWest`).
+- **A depression's record no longer lists its cells.** The hierarchy's filling order does (`CellsInFillingOrder`: each
+  leaf's cells from the lowest up, each once, with the levels of equal elevation marked), and it travels with the
+  hierarchy: `wtm::NetworkHierarchy::filling_order`, and `wtm::DepressionHierarchy` is now the records and that order.
+  FillSpillMerge and the extended FSM read it; the extended FSM's own sort, and its dropping of repeated entries, are
+  gone.
+- **Elevations are compared as numbers, with no tolerance, in the extended FSM too.** Its `tie` of 1e-9 m is gone:
+  cells are one ground where their elevations are equal (`wtm::FillingRule`, the one statement of the filling order
+  in WTM, which orders a merged lake's cells as well and is held to the hierarchy's levels for every leaf), and a
+  ground is at a sill if its elevation is the sill's. On the suites this changed no cell of any raster (48 of 48 kept
+  work directories identical in every cell, Agate job 11557539).
+- **What moved, all of it from the tie rules.** On the 79 fixtures the suites make, in four networks each (the raster;
+  the map with its border closed; the map with its border a catchment boundary; the mask's list of land cells with
+  coasts, catchment boundaries and outlets), the hierarchy differs from the copy's on 28 (29 as rasters), and every
+  difference is an exact tie: 0 cells unexplained and 0 depressions that are not a tie (`vdh_ties.py`, which reads the
+  ground by brute force; Agate job 11555941). Level ground changes hands: on `golden/transient_test` 108 cells of the
+  100 m plain go to the sea, the lower ground beside it, and no longer to the pond. Water tables on such fixtures move
+  by meters (the largest, 38.98 m, on `golden`'s fsm_runoff). On level ground that touches both a coast and a
+  catchment boundary the water now leaves by the coast, where it left over the boundary before (71 or 80 cells on
+  each of ten fixtures; no other fixture's way out changes).
+- **References re-made, with Andy's acceptance** (2026-12-29): ten of `tests/golden`'s eleven and five of
+  `tests/golden_in_solve`'s seven, with their truths; the sizes are in the two commits. `tests/fsm_exit_path`'s
+  expected failure is a check now: FillSpillMerge on symmetric ground is its own mirror image to the last bit (0 m,
+  from 1.7454 m).
+- The line "lakes in the solve: N leaf depressions ..." ends with a fingerprint of the network, so that two builds of it
+  can be told apart (`tests/lake_in_solve_transient` told them apart by the count of repeated entries, which went).
+- `hierarchy_export.x` no longer aborts ("ExtendedFsm::finish: precip has 0 cells"): its one-rank copy of the network
+  had never been given the precipitation, on any input, since 2026-12-26.
+- **Open: three suites of `model: sequentially_coupled` fail on it, and their causes are not measured.**
+  `coupling_iteration` (CAP CONVERGENCE: 1.215e-04 m between caps 2 and 4, against 1e-06; 2.842e-14 m before),
+  `restart_continues` (its guard BITES on the `lake_fill` arm: 1.426e-13 m where it must exceed 1e-09; 2.499e-07 m
+  before) and `xrank_growth` (9.872e-08 m between rank counts against 1e-09, and the impulse drift no longer flat;
+  9.562e-10 m before). Each runs a fixture whose level ground changed hands; nothing of theirs was changed.
+
+**One depression hierarchy that breaks ties by the ground beyond the sill** (2026-12-26; a copy of its headers until
+2026-12-29, see above). Every hierarchy WTM
 builds now comes from a pinned, unedited copy of the depression hierarchy repository (Barnes2019-DepressionHierarchy,
 branch `network-hierarchy`, commit `114326d`) in `src/dephier/` (`VENDORED.md` there; changes go upstream first). It
 replaces `src/dephier.hpp`, WTM's 2022 copy of richdem's, and the body of `src/network_hierarchy.hpp`, which is now
