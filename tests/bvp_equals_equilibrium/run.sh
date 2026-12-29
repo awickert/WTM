@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: model-equivalence, surface-water-routing, phreatic-et   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # THE TIME-STEPPING MODEL AT EQUILIBRIUM MUST EQUAL THE BVP (Andy Wickert, 2026-12-26: "consider whether you
 # can create special cases in which our time variable solution should go to equilibrium and therefore equal our
 # boundary value problem solution").

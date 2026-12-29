@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: model-equivalence, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # A BVP ANSWER (model: bvp) AS THE START OF AN EQUILIBRIUM RUN (model: fully_coupled; benchmark/BVP_DESIGN.md).
 #
 # The fixture is tests/lake_in_solve's landscape (two basins, a saddle, a channel over the sill to the ocean) on cells of

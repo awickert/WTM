@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # THE BVP (model: bvp) AGAINST ANSWERS IN CLOSED FORM (benchmark/BVP_DESIGN.md; the fixtures: make_inputs.py).
 #
 # UNITS: HEAD, and it must be: each reference is a parabola in head.

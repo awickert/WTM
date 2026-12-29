@@ -34,6 +34,7 @@ the change to that suite. The break cost more time than the change.
 | `phreatic-et` | evaporation drawn from the water table |
 | `surface-water-routing` | FillSpillMerge running |
 | `run-type-equivalence` | a transient run whose inputs do not change in time matching the equilibrium run from the same starting state. A suite carrying this tag is in the required set |
+| `model-equivalence` | the BVP (`model: bvp`) and the fully coupled model's equilibrium being one resting water table: the BVP, given a settled time run's lakes, matching that run's table, and a time run started from a BVP answer settling where a saturated start does. A suite carrying this tag is in the required set |
 | `row-geometry` | which latitude band each raster row is given: cell areas and N-S face lengths, checked against the band's edge latitudes in the geotransform rather than against the model itself. In the required set: a pin computed from the input, like `log-contract`, so it can see a change every self-consistent identity is blind to (`benchmark/GRID_ROW_ORIENTATION.md`) |
 
 ## The rule that makes it worth maintaining
