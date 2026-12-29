@@ -116,22 +116,39 @@ The copy of its headers in `src/dephier/` is gone. What changed with it:
   by meters (the largest, 38.98 m, on `golden`'s fsm_runoff). On level ground that touches both a coast and a
   catchment boundary the water now leaves by the coast, where it left over the boundary before (71 or 80 cells on
   each of ten fixtures; no other fixture's way out changes).
-- **References re-made, with Andy's acceptance** (2026-12-29): nine of `tests/golden`'s eleven and four of
-  `tests/golden_in_solve`'s seven, with their truths; the sizes are in the two commits. Two more moved and were
-  re-made and then put back, because their move is not traced: `tests/golden` continuous_eti_runoff (38.98 m; its
-  distance from truth doubled, 0.638 to 1.272 m) and `tests/golden_in_solve` transient (1.733 m; its distance from
-  truth went from 3.59e-04 to 1.44e-02 m). Those two cases fail until the cause is measured. `tests/fsm_exit_path`'s
+- **References re-made, with Andy's acceptance** (2026-12-29): ten of `tests/golden`'s eleven and five of
+  `tests/golden_in_solve`'s seven, with their truths; the sizes are in the two commits. That the moves are the
+  rules' and not WTM's adaptation is measured: this branch's code built on the hierarchy's headers of 114326d gives
+  master's rasters in every cell of every suite (48 of 48 work directories, Agate job 11564710). Two cases are
+  farther from their truths than before, on the cells whose water changed place: `tests/golden`
+  continuous_eti_runoff (0.638 to 1.272 m; on `runoff_test` the pits of the two depressions moved from row 12 col 5
+  and row 5 col 12 to row 11 col 4 and row 4 col 11, the northernmost and westernmost cells of their flat floors)
+  and `tests/golden_in_solve` transient (3.59e-04 to 1.44e-02 m, on four cells of the plain that stood at the
+  surface while the plain was the pond's and now stand 0.9 m below it). `tests/fsm_exit_path`'s
   expected failure is a check now: FillSpillMerge on symmetric ground is its own mirror image to the last bit (0 m,
   from 1.7454 m).
 - The line "lakes in the solve: N leaf depressions ..." ends with a fingerprint of the network, so that two builds of it
   can be told apart (`tests/lake_in_solve_transient` told them apart by the count of repeated entries, which went).
 - `hierarchy_export.x` no longer aborts ("ExtendedFsm::finish: precip has 0 cells"): its one-rank copy of the network
   had never been given the precipitation, on any input, since 2026-12-26.
-- **Open: three suites of `model: sequentially_coupled` fail on it, and their causes are not measured.**
-  `coupling_iteration` (CAP CONVERGENCE: 1.215e-04 m between caps 2 and 4, against 1e-06; 2.842e-14 m before),
-  `restart_continues` (its guard BITES on the `lake_fill` arm: 1.426e-13 m where it must exceed 1e-09; 2.499e-07 m
-  before) and `xrank_growth` (9.872e-08 m between rank counts against 1e-09, and the impulse drift no longer flat;
-  9.562e-10 m before). Each runs a fixture whose level ground changed hands; nothing of theirs was changed.
+- **Open: three suites of `model: sequentially_coupled` fail on it. None is a defect of the adaptation** (all three
+  pass, with master's rasters, when this branch's code is built on the old rules; job 11564708), and nothing of
+  theirs was changed: each needs a decision of Andy's.
+  - `coupling_iteration` and `restart_continues` (its `lake_fill` arm) share one terrain: a plain of 296 cells at
+    exactly 100 m around a lake floor at 92 m, the sea at 0 m beside the plain. The plain was the lake's (400 cells
+    in its depression) and is now the sea's, the lowest ground beside it (224 cells). The lake gets less water and
+    no longer fills: 85 % of its capacity at the end of `coupling_iteration`'s run where it reached its sill before,
+    43 % in `restart_continues` where it was at 98 %. CAP CONVERGENCE passed because a full lake's level is its
+    sill's whatever the cap (the caps differ at step 1 on both builds); with the lake not full the difference stays
+    in its level, 1.215e-04 m on its 168 cells. BITES: the run started from the table alone ends on the unbroken
+    run's water to 13 digits now (0.002 m3 apart; 3747 m3 before), so that arm no longer shows what a start
+    without the carried state loses. Why it is recovered there is not measured.
+  - `xrank_growth`: the adaptive controller's error estimate differs between MPI rank counts in its seventh digit,
+    on master too. On master's run every step is at a round length (the grow limit, the report's end); on this
+    branch's the fifth step is sized from the estimate, and is 3.500301477e+07 s on 1 rank and 3.500301208e+07 s
+    on 6, and the water moved differs by the same 7.7e-08. With fixed steps the difference between rank counts is
+    5.773e-11 m (jobs 11566266, 11566268). FillSpillMerge's reading of the filling order is not called in this
+    suite at all.
 
 **One depression hierarchy that breaks ties by the ground beyond the sill** (2026-12-26; a copy of its headers until
 2026-12-29, see above). Every hierarchy WTM
