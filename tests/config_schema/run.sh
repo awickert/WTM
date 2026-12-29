@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CONFIG SCHEMA: a YAML key the model does not take must ABORT the run, with a message that names it. That is a
-# key no model knows, and a key that belongs to the other of the two models (fully_coupled, sequentially_coupled).
+# key no model knows, and a key that belongs to another of the three models (fully_coupled, sequentially_coupled, bvp).
 #
 # WHY THIS EXISTS. yaml-cpp reads by lookup, so a key nobody looks up is simply never seen. Before the
 # schema check, a typo, a key retired by a migration, and a setting a user believed was in force were
@@ -15,8 +15,10 @@
 # WHAT IT ASSERTS
 #   REFERENCE  config_fully_coupled.yaml and config_sequentially_coupled.yaml pass the schema -- the check must not reject
 #              valid configs. This is the arm that fails if a key is added to a reader and not to the dictionary.
-#   MODEL      a file must say which model it runs: no `model:` line, or a value that is neither model,
-#              aborts and names the two choices.
+#   MODEL      a file must say which model it runs: no `model:` line, or a value that is none of the three models,
+#              aborts and names the three choices.
+#   BVP        config_bvp.yaml, the BVP's own reference file, is read through; every key of the time-stepping models
+#              that the BVP refuses by name is refused, with its reason (bvp_refusals, src/parameters.cpp).
 #   REJECT     an unknown key aborts, non-zero, and the message NAMES the offending key. Doubles as the
 #              positive control: if validation were compiled out, everything else here would pass
 #              vacuously, so this arm proves the check can actually fire.
@@ -29,9 +31,11 @@
 #   EVAPORATION  the sequentially coupled model's evaporation.method, .extinction and .surface_transition: each method's
 #              refusals by name, the combinations each takes read through, and the five old keys (et_iterated,
 #              depth_ramp, taper, tapers, et_sigmoid) refused with the translation (2026-12-27).
-#   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
+#   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line; the
+#              BVP's shows the keys of the BVP's own table (bvp_schema), and no key of that table is missing from the
+#              dictionary.
 #
-# WHICH KEYS BELONG TO WHICH MODEL is held by tests/lake_in_solve_settings, key by key.
+# WHICH KEYS BELONG TO WHICH TIME-STEPPING MODEL is held by tests/lake_in_solve_settings, key by key.
 #
 # Usage:  tests/config_schema/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -122,21 +126,54 @@ if echo "$OUT" | grep -q "does not take\|config: \|does not say which model\|inv
 else
     echo "  PASS  BVP        config_bvp.yaml passes the schema and the BVP's refusals"
 fi
-python3 -c "import yaml; c=yaml.safe_load(open('$ROOT/config_bvp.yaml')); c['time']={'total':'10yr'}; yaml.safe_dump(c,open('$WORK/bvp_time.yaml','w'))"
-OUT=$(msg "$WORK/bvp_time.yaml")   # captured first: under pipefail, `msg | grep -q` fails when grep closes the pipe early
-if echo "$OUT" | grep -q "run.type: bvp does not read these"; then
-    echo "  PASS  BVP        a time section under run.type: bvp is refused by name"
-else
-    echo "  FAIL  BVP        a time section under run.type: bvp was not refused"; fail=1
-fi
+# WHAT THE BVP REFUSES, key by key: config_bvp.yaml with ONE key of the time-stepping models set, and the message
+# that must name it. The list is written out here and not read from the model's table (bvp_refusals, bvp_schema), so
+# a reason dropped from the table fails. The control is the arm above: the file itself is read through.
+WTM="$WTM" WORK="$WORK" REF_BVP="$ROOT/config_bvp.yaml" python3 - <<'BVPPY' || fail=1
+import os, subprocess, sys, yaml
+W, WTM, REF = os.environ["WORK"], os.environ["WTM"], os.environ["REF_BVP"]
+not_read = lambda k: f"'{k}' is not read by model: bvp: "
+REFUSED = [
+    ("time", {"total": "10yr"}, not_read("time") + "the BVP has no clock"),
+    ("run.type", "equilibrium", not_read("run.type") + "the BVP is a model of its own and has no run type"),
+    ("run.equilibrium_stop", {"tol": 0.001}, not_read("run.equilibrium_stop") + "bvp.tolerance_share ends the solve"),
+    ("surface_water.coupling", {"iterations": 1}, not_read("surface_water.coupling") + "the lakes are held"),
+    ("dev", {"under_relaxation": 1}, not_read("dev") + "every key of it is about the time-stepping solve"),
+    ("solver.method", "anderson", not_read("solver.method") + "bvp.solver, bvp.tolerance_share and bvp.max_iterations are the BVP solve's"),
+    ("solver.time_step", {"dt": 3600}, not_read("solver.time_step") + "bvp.solver"),
+    ("output.trace", {"dt": False}, not_read("output.trace") + "its channels are written per step"),
+    ("output.extra_rasters", {"post_groundwater": False}, not_read("output.extra_rasters") + "post_groundwater is written after the routing"),
+    ("evaporation.method", "iterated", "'evaporation.method' belongs to model: sequentially_coupled, and this file says model: bvp"),
+    ("surface_water.remove_after_step", False, "'surface_water.remove_after_step' belongs to model: sequentially_coupled, and this file says model: bvp"),
+    ("surface_water.collection", {"method": "active_set"}, "'surface_water.collection' is a key of the two time-stepping models, and this file says model: bvp"),
+    ("surface_water.routing", "continuous", "surface_water.routing under model: bvp may only be off"),
+    ("bvp.nonsense_key", 1, "unknown key 'bvp.nonsense_key'"),
+]
+bad = []
+for n, (key, value, want) in enumerate(REFUSED):
+    cfg = yaml.safe_load(open(REF)); d = cfg
+    ks = key.split(".")
+    for k in ks[:-1]:
+        if d.get(k) is None: d[k] = {}   # a section the file shows with every key commented out loads as None
+        d = d[k]
+    d[ks[-1]] = value
+    path = f"{W}/bvp_refused_{n}.yaml"
+    yaml.safe_dump(cfg, open(path, "w"), default_flow_style=False)
+    r = subprocess.run([WTM, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    out = " ".join(r.stdout.split())
+    if r.returncode == 0 or want not in out: bad.append(f"{key}: {value}")
+print(f"  {'FAIL' if bad else 'PASS'}  BVP        {len(REFUSED) - len(bad)} of {len(REFUSED)} keys the BVP does not read are "
+      f"refused by name, each with its reason" + (f"; NOT: {'; '.join(bad)}" if bad else ""))
+sys.exit(1 if bad else 0)
+BVPPY
 
 # ---- MODEL: every file says which model it runs ----------------------------------------------------
 for arm in absent wrong; do
     python3 -c "import sys,yaml; c=yaml.safe_load(open('$REF')); c.pop('model'); c.update({'model':'both'} if '$arm'=='wrong' else {}); yaml.safe_dump(c,open('$WORK/model.yaml','w'),default_flow_style=False)"
     OUT=$(msg "$WORK/model.yaml")
-    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be fully_coupled | sequentially_coupled, got 'both'"
-    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "fully_coupled" && echo "$OUT" | grep -q "sequentially_coupled"; then
-        echo "  PASS  MODEL      model: $arm aborts and names both choices"
+    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be fully_coupled | sequentially_coupled | bvp, got 'both'"
+    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "fully_coupled" && echo "$OUT" | grep -q "sequentially_coupled" && echo "$OUT" | grep -qw "bvp"; then
+        echo "  PASS  MODEL      model: $arm aborts and names the three choices"
     else
         echo "  FAIL  MODEL      model: $arm was not refused by name, so a file can run a model its owner did not choose"
         fail=1
@@ -377,19 +414,32 @@ fi
 # ---- DOCS: each reference file shows every key its model takes -------------------------------------
 # As a setting, or as a commented-out line (`#   key: ...`), which is how a file shows a key whose default is not
 # a value one can write. `derived` is the run's own record of its input and nothing a user sets. A section whose
-# every key belongs to the other model is not this model's to show.
+# every key belongs to another model is not this model's to show (the bvp section, which is the BVP's whole).
+# The BVP's keys are its own table, bvp_schema(), and config_bvp.yaml is held to that; every key of that table
+# must also be in the dictionary, which is what the walk and the writer of full_config.yaml read.
 echo
 python3 - "$ROOT" <<'PY' || fail=1
 import re, sys, yaml
 root = sys.argv[1]; sys.path.insert(0, root + "/tests")
 from to_model import ownership
 src = open(root + "/src/parameters.cpp").read()
-block = src[src.index("static const std::map<std::string, std::set<std::string>> schema"):src.index("return schema;")]
-schema = {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
-          for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
-leaves = {(p + "." if p else "") + k for p, ks in schema.items() for k in ks} - set(schema)
+def table(name):
+    block = src[src.index(f"static const std::map<std::string, std::set<std::string>> {name}"):src.index(f"return {name};")]
+    return {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
+            for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
+keys_of = lambda t: {(p + "." if p else "") + k for p, ks in t.items() for k in ks}
+schema, bvp = table("schema"), table("bvp_keys")
+leaves = keys_of(schema) - set(schema)
+bvp_leaves = keys_of(bvp) - set(bvp)
 own, bad = ownership(), 0
-for model in ("fully_coupled", "sequentially_coupled"):
+def owner(k):   # the model that owns the key, or a section it lies in; None: both time-stepping models take it
+    parts = k.split(".")
+    return next((own[".".join(parts[:i])] for i in range(len(parts), 0, -1) if ".".join(parts[:i]) in own), None)
+strays = sorted((keys_of(bvp) | set(bvp)) - keys_of(schema) - set(schema)); bad += len(strays)
+print(f"  {'FAIL' if strays or not bvp_leaves else 'PASS'}  DOCS       the BVP's own table: {len(bvp_leaves)} keys, each in the dictionary"
+      + (f"; NOT: {' '.join(strays)}" if strays else ""))
+bad += 0 if bvp_leaves else 1
+for model in ("fully_coupled", "sequentially_coupled", "bvp"):
     text = open(f"{root}/config_{model}.yaml").read()
     stated = set()
     def walk(n, p=""):
@@ -397,7 +447,8 @@ for model in ("fully_coupled", "sequentially_coupled"):
             stated.add(p + k)
             if isinstance(v, dict): walk(v, p + k + ".")
     walk(yaml.safe_load(text))
-    takes = {k for k in leaves if own.get(k, model) == model and not k.startswith("derived.")}
+    takes = {k for k in (bvp_leaves if model == "bvp" else leaves)
+             if (model == "bvp" or owner(k) in (None, model)) and not k.startswith("derived.")}
     shown = {k for k in takes if k in stated or re.search(rf"^\s*#\s*{k.split('.')[-1]}:", text, re.M)}
     gone = sorted(takes - shown); bad += len(gone)
     print(f"  {'FAIL' if gone else 'PASS'}  DOCS       config_{model}.yaml shows {len(shown)} of the {len(takes)} keys "

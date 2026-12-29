@@ -7,6 +7,8 @@
 # 2026-12-24). A setting of the other model that was read and ignored would leave a run doing something other than
 # what its file says, so it stops the run instead. The model refuses by one table, model_keys() in
 # src/parameters.cpp; the list this suite holds it to is written out below, as agreed, and not read from it.
+# The third model, `model: bvp` (2026-12-29), owns the bvp section whole, and that is in the table and held here
+# too. What the BVP itself takes and refuses (its own table, bvp_schema) is held by tests/config_schema.
 #
 # The fixture: tests/lake_in_solve_evaporation's rise region and its config (two bowls filling from a
 # saturated start), run for 2 yr at 1-yr steps, and the same file turned over to the sequentially coupled model.
@@ -69,12 +71,12 @@ SEQUENTIALLY_COUPLED = {
     "dev.storage_form": "volume",
 }
 FULLY_COUPLED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
-                 "dev.lake_clocks_from": "58",
-                 # run.type: bvp (2026-12-26): its keys belong to the fully coupled model
-                 "bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001",
-                 "bvp.max_iterations": "10000"}
+                 "dev.lake_clocks_from": "58"}
+# model: bvp (2026-12-29; run.type: bvp of the fully coupled model from 2026-12-26 until then): its section belongs
+# to it whole, and each key of it is refused in a file of either time-stepping model.
+BVP = {"bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001", "bvp.max_iterations": "10000"}
 # Whole sections that one model owns, in the model's table but not stated alone (a section takes no value):
-FULLY_COUPLED_SECTIONS = {"bvp"}
+BVP_SECTIONS = {"bvp"}
 
 ok = True
 def check(name, cond, detail):
@@ -96,20 +98,21 @@ belongs = lambda key, owner, here: f"'{key}' belongs to model: {owner}, and this
 base = {m: run(f"{W}/{m}.yaml") for m in ("fully_coupled", "sequentially_coupled")}
 
 for here, owner, keys in (("fully_coupled", "sequentially_coupled", SEQUENTIALLY_COUPLED),
-                          ("sequentially_coupled", "fully_coupled", FULLY_COUPLED)):
+                          ("sequentially_coupled", "fully_coupled", FULLY_COUPLED),
+                          ("fully_coupled", "bvp", BVP), ("sequentially_coupled", "bvp", BVP)):
     got = {k: added(here, k, v) for k, v in keys.items()}
-    # A key inside a section the owner holds whole (FULLY_COUPLED_SECTIONS) is refused by its SECTION's name: the
+    # A key inside a section the owner holds whole (BVP_SECTIONS) is refused by its SECTION's name: the
     # schema walk names the section and does not descend into it (src/parameters.cpp, collect_unknown_keys).
-    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: sequentially_coupled file prints "'bvp' belongs
+    # Measured 2026-12-26 (Agate jobs 11270701, 11270294): bvp.lakes in a model: sequentially_coupled file printed "'bvp' belongs
     # to model: fully_coupled", and this check failed for all four bvp keys (steady.* before the rename) until it took
-    # the section's name for them.
-    named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in FULLY_COUPLED_SECTIONS and owner == "fully_coupled" else k, owner, here)
+    # the section's name for them. (The section is model: bvp's since 2026-12-29.)
+    named = lambda k: belongs(k.split(".")[0] if k.split(".")[0] in BVP_SECTIONS and owner == "bvp" else k, owner, here)
     bad = [k for k, (rc, out) in got.items() if rc == 0 or named(k) not in out]
     check(f"REFUSED (model: {here}, each setting of the {owner} model)", not bad,
           f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {', '.join(bad)}" if bad else ""))
 
 agreed = {**{k: "sequentially_coupled" for k in SEQUENTIALLY_COUPLED}, **{k: "fully_coupled" for k in FULLY_COUPLED},
-          **{k: "fully_coupled" for k in FULLY_COUPLED_SECTIONS}}
+          **{k: "bvp" for k in BVP_SECTIONS}}
 theirs = to_model.ownership()
 differ = sorted(k for k in agreed.keys() | theirs.keys() if agreed.get(k) != theirs.get(k))
 check("SAME LIST (the model's table is the list above)", not differ, f"{len(theirs)} settings in the model's table; not the same: {differ or 'none'}")
