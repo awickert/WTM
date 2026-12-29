@@ -297,6 +297,8 @@ Given the saturated start's settled lakes, the BVP answer against that settled t
 The settled run is settled there (last report's change, median 2.2e-08 m). So the time-stepping model has a source of
 water near its lakes that these BVP equations do not. ITS MECHANISM IS NOT MEASURED. The next check: the BVP
 cell equation evaluated at the settled table, cell by cell, which maps that source where it acts.
+(MEASURED SINCE, 2026-12-29, by that check: the source is the extended FSM's give to shore cells, one cell a lake.
+Section 10, "The limit at a lakeshore", has the numbers; this paragraph stands as the record of that day.)
 
 LATER THE SAME DAY, on a small fixture (tests/bvp_equals_equilibrium, region bowl_spilling_flat_sill, then named
 svspill; Agate jobs 11258885, 11269139): a spilling bowl whose spill side is a column of cells with the ground
@@ -304,6 +306,7 @@ exactly at the lake's level. The time run leaves those cells 0.52 to 1.64 m belo
 BVP cell equation at its settled table is out by +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet
 cells leaves them free (lower), given spill or full holds them at the lake's level (higher). The same bowl with one
 sill cell at the lake's level agrees to 6.4e-12 m of water. Whether that mechanism is Minneopa's is not measured.
+(Measured 2026-12-29: it is. Section 10.)
 
 LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on
 bowl_spilling_flat_sill is the TIME model's equilibrium being NOT UNIQUE there. Four starts (A saturated; B A's
@@ -375,3 +378,157 @@ benchmark/flat_at_level_checks/flat_sill_from_bvp.sbatch); (2) a fixture where t
 level, the surplus positive by a wide margin and the catchment not a tie, on which spill and full must pass; (3) the
 size of the give asserted from the lake's budget (the sheet times the area of the 7 cells = the rain on the lake less
 its groundwater outflow plus the seepage reaching it, 2.662265e+05 m3/yr here).
+
+## 10. The limit at a lakeshore (2026-12-29)
+
+THE BVP GIVES THE WATER TABLE BETWEEN LAKES WHOSE LEVELS ARE KNOWN, AND IT PUTS EACH LAKE'S EDGE AT A CELL EDGE. A cell
+is the lake's (held at its level) or the ground's (free, capped at its ground, recharged by its rain alone). The
+time-stepping model has a third state, which the BVP's lakes do not describe: a lake that has come up to the ground of
+a shore cell and stops there, because that cell's pores take all that the lake has to give. The lake stands at that
+cell's ground, the cell rests BELOW its surface, and the extended FSM recharges it from above at the rate the lake's
+water budget sets (its give; on level ground one rate per unit area, `wtm::lake_sheet_rate`). The BVP given the same
+lake leaves that cell with its rain alone, so its table is lower there and for some distance around.
+
+THE DECISION (Andy, 2026-12-29, as the coordinator passed it on; a paraphrase, not his words): the BVP gets no recharge
+term for this. Its difference from the time run is where the lakeshore sits; the BVP is accepted as a good
+approximation, provided that the limit is stated and measured. This section states it and measures it.
+`benchmark/bvp_lakeshore_limit` holds the scripts, the jobs and the line of output behind each number.
+
+THE SIZE ON THE FIXTURE (`bowl_spilling_flat_sill` of tests/bvp_equals_equilibrium: a lake that gives to a strip of 7
+cells at its level; the suite's tight level; today's build; Agate job 11556836; the largest difference over the 435
+land cells, time run against BVP):
+
+| the lake given to the BVP as | in stored water (m) | in head (m) | the BVP is |
+|---|---|---|---|
+| the cells with water above their ground (`raster:wet`) | 2.581e-01 | 1.032e+00 | lower |
+| every cell at or above its ground (`raster:atground`) | 2.581e-01 | 1.032e+00 | lower |
+| the strip held at the lake's level (`spill`) | 3.438e-01 | 1.360e+00 | higher |
+| `raster:atground`, and the time run's give (4.350660 m/yr) added to the strip's precipitation | 1.075e-08 | 4.299e-08 | the same |
+
+THE SIZE ON MINNEOPA AT 30 m. Three settled runs of `model: fully_coupled` from saturation (8 pinned MPI ranks, master
+30094f78's model source, `benchmark/minneopa/make_config.sh`), and for each the BVP (Newton, `tolerance_share: 1e-6`)
+given every settled cell within 1e-6 m of its ground or above it as a lake cell at level = ground + max(w, 0):
+
+- A, the landmark's case: `inputs_3600`, rectangles, the config's own stop (1 mm of water a 50-yr report); settled at
+  150 yr. Jobs 11555929 (time run), 11557606 (BVP).
+- B, the same case with a stop 100 times tighter (`run.equilibrium_stop.tol: 1e-5`); settled at 200 yr. Jobs 11558050,
+  11558572.
+- C, the case the comparison of 2026-12-26 was made on: `inputs_3600_dem_outlet_1m`, layout regions with that day's
+  owner map, the config's own stop; settled at 150 yr. Jobs 11555930, 11557605.
+
+The cell set of every statistic is THE LAND CELLS THE BVP DOES NOT HOLD. The difference is the BVP's water table less
+the settled one, in head:
+
+| | A | B | C |
+|---|---|---|---|
+| the time run's last report, largest change of the table | 6.773e-04 m | 1.493e-05 m | 2.032e-04 m |
+| land cells; held; not held | 321763; 80099; 241664 | 321763; 80099; 241664 | 411856; 114888; 296968 |
+| cells over 1 mm | 13929 (5.76 %) | 12071 (4.99 %) | 17857 (6.01 %) |
+| of them, the BVP lower; higher | 12054; 1875 | 12071; 0 | 17857; 0 |
+| cells over 1 cm, the BVP lower at all | 1246 | 1246 | 2131 |
+| median of the absolute difference | 2.826e-07 m | 2.173e-07 m | 2.748e-07 m |
+| largest, the BVP lower | 2.058e-01 m | 2.058e-01 m | 1.653e-01 m |
+| largest, the BVP higher | 2.716e-03 m | 2.436e-04 m | 5.030e-04 m |
+| patches of the over-1-mm cells (8-connected) | 47 | 46 | 69 |
+| their distance to the nearest held cell: largest; median | 25.6; 5.7 cells | 18.9; 5.0 cells | 22.0; 5.0 cells |
+| settled depth of the table at those cells, median | -1.800 m | -1.435 m | -1.574 m |
+
+On 2026-12-26, on a build of that day and case C: 16,608 of 290,841 (5.7 %) over 1 mm, 2,016 over 1 cm, the largest
+0.343 m, all lower, 85 patches. The size has not changed: the BVP is within 1 mm of the settled table at 94.24 %,
+95.01 % and 93.99 % of the cells between the lakes, more than 1 cm off at 0.52 %, 0.52 % and 0.72 %, the worst cell
+0.2 m lower, all within 26 cells of a lake. Given only the cells with water above their ground (`raster:wet`) it is
+more than 1 mm off at 13.28 %, 13.35 % and 13.57 % of the cells it does not hold, and lower by up to 0.5693, 0.5693
+and 0.7075 m: the hold AT OR ABOVE the ground is the right one (section 3).
+
+WHERE THE BVP STANDS HIGHER, THE TIME RUN HAD NOT SETTLED. Run A's higher cells (1875; 1929 once the gives below are
+added, and then one patch) lie a median of 10.0 cells from a held cell, with the settled table a median of 4.922 m
+down. In its last report the time run was still moving there, towards the BVP's answer at every one of the 1929, by a
+median of 4.343e-04 m in the 50 yr. In run B, one report longer, no cell has the BVP more than 2.436e-04 m higher. So
+that patch is the time run's stop, and the BVP's side of the limit is LOWER only.
+
+THE CAUSE, MEASURED WHERE IT ACTS. The check that the note of 2026-12-26 named as next: the BVP's cell equation F
+(section 1) evaluated at the settled time-run table, cell by cell. An instrument does it with the BVP's own residual,
+not with a port of it: `WTM_BVP_CELL_EQUATION=1` makes a BVP run evaluate F once at its starting table and write it
+(`bvp_cell_equation.tif`, m/yr), solving nothing. F > 0 at a cell is a source that the settled table has there and the
+BVP's equation lacks. (The instrument is checked in every job: at the BVP's own answer the largest F at a cell not
+pinned is 1.239e-08, 1.243e-08 and 1.208e-07 m/yr, and at the pinned cells F is minus the seepage.) The extended FSM's
+give in the settled state is read from its own trace (`WTM_TRACE_GIVE`, one file a rank, the run's last call), and
+each cell it names is found on the raster by its ground, its row and its stored water.
+
+THE IDENTITY, WHICH HOLDS IN ALL THREE: F is the lake's give at the cells that are given one, and zero at every other
+cell below its ground.
+
+| | A | B | C |
+|---|---|---|---|
+| cells the extended FSM gives to, all below their surface | 51 | 51 | 76 |
+| the give (m/yr): smallest; median; largest | 0.124378; 1.914889; 18.220110 | the same | 0.201276; 2.013275; 14.696735 |
+| the give summed (m3/yr) | 1.048772e+05 | 1.049352e+05 | 1.501975e+05 |
+| F summed over those cells (m3/yr) | 1.048774e+05 | 1.049352e+05 | 1.501974e+05 |
+| largest of the absolute value of F less the give, over those cells (m/yr) | 2.312e-04 | 2.871e-05 | 4.197e-05 |
+| cells not held with F over 1e-3 m/yr; of them given water | 51; 51 | 51; 51 | 76; 76 |
+| share of that F, by volume rate, at the cells given water | 100.0 % | 100.0 % | 100.0 % |
+| the other cells below their ground: F from; to (m/yr) | -2.944254e-04; 3.117539e-05 | -4.454190e-05; 6.987611e-06 | -2.482947e-04; 1.025364e-04 |
+| of them with the absolute value of F over 1e-3 m/yr | 0 of 241613 | 0 of 241613 | 0 of 296892 |
+
+For scale, the rain less the land evaporation is 0.8910 - 0.6407 = 0.2503 m/yr on every cell of these inputs: the
+median give is 7.7 (A) and 8.0 (C) times a cell's own net rain. Summed, the gives of run C are 0.083 % of the recharge
+of the cells not held (1.501975e+05 of 1.812109712e+08 m3/yr).
+
+THE SWITCH. The BVP run again with the give of those cells added to their precipitation (as the suite's case
+`bowl_spilling_flat_sill_atground_sheet` does on the fixture; the land evaporation is below the precipitation at every
+cell, so the added water all reaches the ground):
+
+| | A | B | C |
+|---|---|---|---|
+| cells over 1 mm with the BVP lower, without the give | 12054 | 12071 | 17857 |
+| cells over 1 mm with the BVP lower, with the give | 0 | 0 | 0 |
+| largest with the BVP lower, with the give | 1.599e-05 m | 5.085e-06 m | 3.374e-05 m |
+| cells over 1 mm with the BVP higher, with the give | 1929 (the patch that had not settled) | 0 | 0 |
+| largest with the BVP higher, with the give | 2.728e-03 m | 2.963e-04 m | 9.000e-04 m |
+
+So the whole of the BVP's shortfall on Minneopa is the give at 51 and 76 cells: with it, runs B and C agree with the
+BVP within 1 mm at every cell that the BVP does not hold.
+
+THE LAKES COUNTED, in the settled state, from the trace's GIVELAKE lines (one for every active node of the extended FSM
+that has more than one ground above its water; the others are not written and are NOT COUNTED). A ground is the cells
+of one elevation in a lake's depression. A lake PRESENT has at least one ground under water:
+
+| what the lake is doing | A and B | C |
+|---|---|---|
+| present | 1300 | 1766 |
+| FULL: at its sill, sending on its surplus | 998 | 1295 |
+| GIVING: stopped at a shore cell's ground, which it recharges from above | 39 | 61 |
+| STAYING: resting on a ground whose cells are all full | 29 | 47 |
+| MOVING, the code's name for a level free to rise or fall: neither at its sill nor stopped at a ground | 234 | 363 |
+| a depression with no water standing, giving to its lowest cell | 12 | 15 |
+| cells given water; of them on level ground shared by more than one cell | 51; 0 | 76; 0 |
+
+Every give on Minneopa is to ONE cell: no lake at rest there gives to a strip, as the fixture's does to its 7 cells.
+In the 12 and 15 depressions with no standing water the time run soaks what arrives into the lowest cell and no lake
+forms; the BVP has no lake to be given there.
+
+HOW WIDE "AT ITS GROUND" MUST BE. The BVP must hold every cell that the settled run keeps at its ground, and those
+cells do not all rest exactly there. Between 1e-9 and 1e-6 m below their ground rest 1 cell in run A, 479 in run B and
+2685 in run C. Most of them seep, and the BVP's cap at the ground sheds the same water. But 47 (B) and 136 (C) of them
+LOSE water through the ground (1.968791e+05 and 5.762017e+05 m3/yr; F up to 21.738946 and 31.720645 m/yr) and are
+kept at their ground all the same, at most 3.885e-09 and 1.472e-08 m below it; 47 of the 47 and 135 of the 136 touch a
+cell under water whose level is their ground. With the width 1e-9 m (`AT_GROUND` of tests/bvp_equals_equilibrium) the
+BVP leaves them free and stands over 1 mm lower at 16798 cells (6.94 %) in B and 35202 (11.75 %) in C, and at 4859
+and 17040 with the gives added. With 1e-6 m they are held, and the numbers are those of the tables above. A user's
+raster of lake levels should therefore count as lake every cell whose ground the lake's level reaches, to well within
+the DEM's precision.
+
+NOT MEASURED, AND SAID SO.
+- Which rule of the extended FSM keeps those 47 and 136 cells at their ground. Their supply is not a give in the trace:
+  none of the 47 and 5 of the 136 are on a ground that the trace names (those 5 a STAYING lake's).
+- Why such cells rest a few nanometers below their ground in runs B and C and not in run A.
+- The lakes that the trace does not write (above).
+- The limit at a strip of several cells: Minneopa has none at rest, so that is measured on the fixture alone.
+
+WHAT A USER SHOULD EXPECT. Given the lakes of a landscape as a raster of levels, the BVP's water table is the
+time-stepping model's within 1 mm at about 94 % of the cells between the lakes and within 1 cm at more than 99 %
+(Minneopa at 30 m; the tables above). It is too low, by up to 0.2 m there, within about 25 cells of a shore cell that
+the time-stepping model would keep wetting from a lake stopped at its ground. The BVP cannot know of that cell from
+the lake levels alone. A user who has the give (from a time run's trace) can hand it to the BVP as precipitation on
+that cell, and the two then agree.
+
