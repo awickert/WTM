@@ -2925,10 +2925,21 @@ TEST_CASE("lake network: a leaf's grounds are the hierarchy's levels, and a netw
   CHECK(net.nodes[1].cells == std::vector<std::size_t>(order.cell.begin(), order.cell.end()));
   CHECK(net.nodes[1].ground_start == std::vector<std::size_t>{0, 3, 9});
   CHECK(net.nodes[1].grounds_to_sill == 2);
-  // One floor cell a hair higher in the network than in the hierarchy: other levels, and refused. So is a bench cell
-  // lowered to the floor's elevation: another order.
-  CHECK_THROWS_AS(made_on(at(3, 2), 1.0e-12), std::logic_error);
-  CHECK_THROWS_AS(made_on(at(3, 3), -1.0), std::logic_error);
+  // A network on another ground than the hierarchy's is refused, and by lakes_from_hierarchy itself: the refusal is
+  // read by its own words, because ExtendedFsm::finish refuses a list that does not rise, with other words, and the
+  // first two grounds below do rise. (As first written, on 2026-12-29, this case passed with the refusal taken out:
+  // its two grounds did not rise, and finish refused them. Agate job 11559758.)
+  const auto refusal = [&](const std::size_t lifted, const double by) -> std::string {
+    try { made_on(lifted, by); } catch (const std::logic_error& e) { return e.what(); }
+    return "taken";
+  };
+  const auto refused_here = [](const std::string& said) { return said.rfind("lakes_from_hierarchy:", 0) == 0; };
+  // the last floor cell a hair higher: the list still rises, and has three levels where the hierarchy has two
+  CHECK_MESSAGE(refused_here(refusal(at(4, 2), 1.0e-12)), refusal(at(4, 2), 1.0e-12));
+  // the first bench cell at the floor's elevation: the list still rises, and has one level where the hierarchy has two
+  CHECK_MESSAGE(refused_here(refusal(at(2, 3), -1.0)), refusal(at(2, 3), -1.0));
+  // the middle floor cell a hair higher: another order
+  CHECK_MESSAGE(refused_here(refusal(at(3, 2), 1.0e-12)), refusal(at(3, 2), 1.0e-12));
 }
 
 struct Cut { std::string name; std::vector<std::int32_t> region; bool at_saddles; };
