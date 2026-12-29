@@ -3,10 +3,10 @@
 budget face by face in each (branch sopond-sill-trace, 2026-12-29).
 
     cell.py <inputs dir> <out dir> <fully coupled stem> <sequentially coupled stem> [--s WIDTH] [--steps-per-year N]
-            [--region NAME] [--row R --col C]
+            [--region NAME] [--row R --col C] [--int-out DIR] [--brief]
 
 Reads the LAST written table of each stem (<out>/<stem>_*.tif, the table of record) and, where the run wrote it, the
-sequentially coupled run's table after its groundwater solve (<stem>_*post_groundwater*.tif). Every definition is
+sequentially coupled run's table after its groundwater solve (<stem>_postgw_*.tif). Every definition is
 printed above its numbers.
 
 The Darcy port is that of benchmark/flat_at_level_checks/flat_sill_budget.py (src/face_flux.hpp: harmonic mean of the
@@ -32,6 +32,8 @@ ap.add_argument("--s", type=float, default=0.01, help="solver.smoothing.storativ
 ap.add_argument("--steps-per-year", type=float, default=4.0)
 ap.add_argument("--region", default="sopond")
 ap.add_argument("--row", type=int, default=5); ap.add_argument("--col", type=int, default=9)
+ap.add_argument("--int-out", default="", help="the fully coupled stem's directory, where it is not <out dir>")
+ap.add_argument("--brief", action="store_true", help="one line: the cell in the two tables, the difference, and (5)'s prediction")
 a = ap.parse_args()
 R, s, r0, c0 = a.region, a.s, a.row, a.col
 YEAR, EARTH = 31536000.0, 6371000.0
@@ -43,7 +45,8 @@ def rd(p):
 
 
 def last(stem, post=False):
-    f = sorted(x for x in glob.glob(f"{a.out}/{stem}_0*.tif") if ("post_groundwater" in x) == post)
+    where = a.int_out if (a.int_out and stem == a.int_stem) else a.out
+    f = sorted(glob.glob(f"{where}/{stem}_{'postgw_' if post else ''}0*.tif"))
     return (rd(f[-1])[0], os.path.basename(f[-1])) if f else (None, None)
 
 
@@ -93,6 +96,22 @@ wi, fi = last(a.int_stem)
 ws, fs = last(a.sep_stem)
 wp, fp = last(a.sep_stem, post=True)
 p = phi[r0, c0]
+if a.brief:
+    d = np.abs(Vt(ws, phi) - Vt(wi, phi)); d[~land] = 0
+    rm, cm = divmod(int(np.argmax(d)), nx)
+    wl = wp if wp is not None else ws          # the table the cell's loss is taken from
+    P = -(precip[r0, c0] - sum(faces(wl, r0, c0))) / a.steps_per_year
+    pred = float("nan")
+    if P > 0:
+        V, lo, hi = Vq(-P / p, p) + P, -1.0, 1.0
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if Vq(mid, p) < V else (lo, mid)
+        pred = lo
+    print(f"BRIEF {a.int_stem:9s} {a.sep_stem:9s} s={s:<6g} steps/yr={a.steps_per_year:<5g} w_fully={wi[r0, c0]: .9e} w_seq_record={ws[r0, c0]: .9e} "
+          f"w_seq_solve={(wp[r0, c0] if wp is not None else float('nan')): .9e} -0.75s={-s * (1 - p) / (2 * np.sqrt(p)): .4e} "
+          f"P_port={P: .6e} w_predicted={pred: .9e} dVt_cell={d[r0, c0]:.6e} dVt_max={d.max():.6e} at ({rm},{cm})")
+    raise SystemExit(0)
 print(f"INPUTS {a.inputs} region {R}; grid {ny} x {nx}; surface width s = {s} m; {a.steps_per_year:g} steps a year")
 print(f"TABLES fully coupled {fi}; sequentially coupled {fs}; sequentially coupled after its groundwater solve {fp}")
 print(f"CELL (row {r0}, column {c0}): ground {z[r0, c0]:.6f} m, porosity {p}, area {area[r0, c0]:.4f} m2, fdepth {fdepth[r0, c0]:.4f} m, "
