@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
     else nd.spill_leaf = here(a.spill_leaf);
     if (a.lchild < 0 && a.rchild < 0) nd.cells = a.cells;
   }
-  one.z = net.z; one.area = net.area; one.porosity = net.porosity; one.open = net.open; one.land = net.land;
+  one.z = net.z; one.area = net.area; one.porosity = net.porosity; one.open = net.open; one.land = net.land; one.precip = net.precip;
   one.levels_given = true;
   one.finish();
   std::vector<int> onerank_of(nu, -1);
