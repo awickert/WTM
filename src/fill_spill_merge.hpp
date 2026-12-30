@@ -442,20 +442,15 @@ static void MoveWaterIntoPits(Parameters& params, wtm::Depressions& deps, wtm::R
       const auto c = q.front();  // Copy focal cell from queue
       q.pop();                   // Clear focal cell from queue
 
-      // Coordinates of downstream neighbour, if any
+      // Whether the cell has a downstream neighbour is asked of its DIRECTION. The neighbour's address cannot answer
+      // it: 0 is the address of the grid's first cell and it is also NO_FLOW, so until 2026-12-30 a cell that flows
+      // into the first cell was taken for a pit, and the first cell was then never taken from the queue.
       const auto ndir = arp.flowdirs(c);  // Neighbour direction
-      int n           = NO_FLOW;          // Neighbour address
-      int x, y, nx, ny;
+      int x, y;
       std::tie(x, y) = arp.topo.i_to_xy(c);
-      if (ndir != NO_FLOW) {
-        nx = x + dx[ndir];
-        ny = y + dy[ndir];
-        n  = arp.topo.xy_to_i(nx, ny);
-        assert(n >= 0);
-      }
 
       // if this is a pit cell, move the water to the appropriate depression's water_vol.
-      if (n == NO_FLOW) {
+      if (ndir == NO_FLOW) {
         // Note that OCEAN cells have NO_FLOW so this will route water to the OCEAN
         // depression. This can be used to find out how much total run-off made it
         // into the ocean.
@@ -471,7 +466,11 @@ static void MoveWaterIntoPits(Parameters& params, wtm::Depressions& deps, wtm::R
             arp.total_loss_to_ocean += arp.runoff(c) * arp.cell_area[y];
           arp.runoff(c) = 0;  // Clean up as we go: this water is now stored in the DepressionHierarchy.
         }
-      } else {                    // not a pit cell
+      } else {  // not a pit cell: it has a downstream neighbour, and only here does that neighbour have an address
+        const int nx = x + dx[ndir];
+        const int ny = y + dy[ndir];
+        assert(arp.topo.in_grid(nx, ny));  // a flow direction never leads off the map
+        const int n = arp.topo.xy_to_i(nx, ny);
         if (arp.runoff(c) > 0) {  // if there is water available, pass it downstream.
           // some infiltration happens as the water flows from cell to cell.
           // To do this, we need to first calculate the distance that the water travels.
