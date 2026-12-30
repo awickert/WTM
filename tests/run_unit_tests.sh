@@ -29,11 +29,13 @@ LOGDIR=$(mktemp -d "${TMPDIR:-/tmp}/wtm_unit.XXXXXX")
 
 # EVERY RANK ON A CORE OF ITS OWN (2026-12-30). The 8-rank run reached its timeout about once in ten sweeps on Agate, in
 # the region layout cases, and it was not a hang. MPICH's ranks wait by polling, so a rank that waits looks as busy as
-# one that works; left free on the 8 cores a job holds, two ranks are put on one core while another held core stands
-# unused, for minutes, and the kernel does not part them. Every collective then waits for whichever rank is not
-# running. The region layout cases, which are nearly all small collectives, took 4 to 6 s with the ranks pinned and 6
-# to 163 s with them free, same node, same minutes, runs in turn (Agate jobs 11706490, 11706491); the whole binary 28
-# to 30 s pinned and 28 to 47 s free (jobs 11705018, 11705020).
+# one that works; left free on the 8 cores a job holds, several ranks are put on one core while other held cores stand
+# idle, for minutes, and the kernel does not part them (seen in /proc/<pid>/schedstat and /proc/stat, job 11706914).
+# Every collective then waits for whichever rank is not running. The region layout cases, which are nearly all small
+# collectives, took 1.4 to 11.8 s by doctest's clock with the ranks pinned (420 runs) and up to 232 s with them free,
+# runs in turn on one node (Agate jobs 11706490, 11706491, 11706916). This script's 8-rank run, old against new in
+# turn: free 834 runs, median 37 s, 122 over 60 s, 2 at the 300 s timeout; pinned 216 runs, median 26 s, slowest
+# 43 s (jobs 11707694 to 11710709). Record: WTM-data/handoffs/2026-12-30_unit_n8_timeout_report.md.
 # So: where the launcher is MPICH's (hydra) and the run has at least as many cores as ranks, `-bind-to core`. With
 # fewer cores than ranks there is nothing to pin to, and under another launcher (Open MPI) the ranks are left as its
 # default has them: either is said on the run's line. UNIT_PIN=none leaves every run free.
