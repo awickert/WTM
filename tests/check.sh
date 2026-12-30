@@ -237,7 +237,16 @@ one() { # $1 = suite ; prints one result line
 }
 export -f one cmd_for; export LOGDIR WTM TDMDA ROOT
 T0=$(date +%s.%N)
-printf '%s\n' "${SUITES[@]}" | xargs -P "$JOBS" -I{} bash -c 'one {}' | tee "$LOGDIR/summary.txt"
+# THE UNIT SWEEP BY ITSELF, THEN THE REST (2026-12-30). unit_tests was handed to xargs with the others, so with -j 4
+# its 8-rank run shared the cores with three other suites of up to four ranks each. Its ranks are pinned now, one to a
+# core (tests/run_unit_tests.sh says why, with the measurements), and a pinned rank cannot move out of the way of
+# another suite's: so the sweep has the cores to itself, and the suites that run at once start after it.
+: > "$LOGDIR/summary.txt"
+REST=()
+for s in "${SUITES[@]}"; do
+    if [ "$s" = unit_tests ]; then one "$s" | tee -a "$LOGDIR/summary.txt"; else REST+=("$s"); fi
+done
+[ "${#REST[@]}" -eq 0 ] || printf '%s\n' "${REST[@]}" | xargs -P "$JOBS" -I{} bash -c 'one {}' | tee -a "$LOGDIR/summary.txt"
 T1=$(date +%s.%N)
 nfail=$(grep -c " FAIL " "$LOGDIR/summary.txt")
 nrun=$(grep -c . "$LOGDIR/summary.txt")
