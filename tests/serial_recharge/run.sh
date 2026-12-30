@@ -28,6 +28,11 @@
 #   5. NO DRIFT      the two implementations of the split agree EXACTLY on the input channels
 #                    (cols 9/19/20), even though the arms reach very different states -- measured
 #                    stored_volume differs by 4x between them, while cols 19 and 20 match to 0.000e+00.
+#                    (RE-MEASURED 2026-12-30, Agate job 11722174: stored_volume serial -9.030596194e+09,
+#                    distributed -1.101053079e+10, relative 2.192e-01, and cols 9, 19 and 20 still at
+#                    0.000e+00. With FillSpillMerge as it was before the first-cell fix of that day, the
+#                    same job gave serial -9.099384430e+09 and 2.100e-01: the fix moved the serial arm,
+#                    whose land cell (1, 1) drains into the grid's first cell. The 4x was older code.)
 #                    That holds because this fixture's recharge does not depend on the water table
 #                    (uniform precip 0.1, evap 0), the same fixture property tests/dt_invariance relies
 #                    on for its exactly-invariant input columns. Downstream columns legitimately differ
@@ -132,6 +137,8 @@ SERIAL_TOL="${SERIAL_TOL:-1e-11}"   # serial vs distributed recharge, relative
 #   2.636e-12, giving 3.8x of headroom -- one of the sharpest bounds here. Same scale as
 #   SERIAL_TOL: 12-digit print precision puts the floor at ~1e-12, and the split cannot be shown to
 #   be exact any tighter than the log can print it.
+# RE-MEASURED 2026-12-30 (Agate job 11722174): worst relative gap 3.453e-12, 2.9x of headroom; the
+#   same before and after the first-cell fix of FillSpillMerge.
 SPLIT_TOL="${SPLIT_TOL:-1e-11}"     # col 9 == col 19 + col 20, the split must be exact
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion; see this file's first bound.
 # PROMOTED 2026-09-22. These two were Python locals (`tol = 1e-12 if exact else 1e-9`) inside the
@@ -163,7 +170,21 @@ MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
 # the solves end on PETSc's default residual test (snes_rtol 1e-8), which no key sets.
 # The switches that showed each link (depth 10 / 4 / 3, a rounded estimate, converged solves, fixed
 # steps) are in results.txt beside this file.
-# SPREAD: 0   measured 2026-12-23 by repeat run: the suite's whole output came out the same twice.
+# RE-MEASURED 2026-12-30 ON AGATE (job 11722174; the table in results.txt, at its top), on the code after
+# the first-cell fix of FillSpillMerge and, in the same job, with FillSpillMerge as it was before it.
+#   What the fix moved is the STATE of the serial arm (land cell (1, 1) drains into the grid's first
+#   cell): the final table by up to 2.528456e+00 m, at (row, col) = (1, 1), 196 of 256 cells; column 10
+#   from 6.823915312e+10 to 6.814915267e+10, column 13 from 3.283234732e+10 to 3.285351709e+10, column
+#   14 from -9.099384430e+09 to -9.030596194e+09, column 18 from 1.226793750e+10 to 1.226797971e+10.
+#   The differences between rank counts it did not move, and they are NOT the numbers above any more,
+#   before the fix or after it: the worst of this class is column 12 at 1.396e-12 (4 and 8 ranks);
+#   column 14 is 0.000e+00 at 2, 4 and 8 ranks after the fix and 0.000e+00 / 0.000e+00 / 1.099e-12
+#   before it. The step lengths and the controller's estimate, to the 10 figures the trace prints, are
+#   the same on 1, 2, 4 and 8 ranks (7 accepted steps on each). Which change since 2026-12-23 took the
+#   amplification away is NOT KNOWN (not measured), nor whether the laptop still shows it. The bound
+#   is left at 5e-8; it is now 3.6e4 times the worst measured. Narrowing it is a proposal, not made here.
+# SPREAD: 0   measured 2026-12-30 by repeat run (job 11722174): the suite's whole output came out the
+#             same twice. (Before: 2026-12-23, the same.)
 # HISTORY OF THIS BOUND, kept:
 #   2026-09-22, 1e-9. SPREAD: 0 by repeat run after promotion. DERIVED, ONE-SIDED: state-derived
 #   sums cannot be exact here -- the final water table itself is not
@@ -190,6 +211,11 @@ MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-5e-8}"
 #   at 4.154e-09 to 5.372e-09), so Anderson's amplification cannot return to this arm unseen; and
 #   a 1e-9 m error in the recharge of rank 0's cells, present only on more than one rank, which
 #   moves column 14 by 1.433e-09 to 6.406e-09 (the bite test in the commit that added this bound).
+# RE-MEASURED 2026-12-30 (Agate job 11722174), after the first-cell fix of FillSpillMerge: column 14 at
+#   1.107e-12 / 0.000e+00 / 1.107e-12 at 2 / 4 / 8 ranks, columns 10, 12, 13, 18 at 0.000e+00. Before the
+#   fix, same job: column 14 at 1.099e-12 at each, the other four at 0.000e+00. One unit of column
+#   14's last printed digit either way: its value moved (-9.099384319e+09 to -9.030596077e+09), and
+#   the unit with it. The bite test's numbers above were not measured again.
 MPI_SHARP_TOL="${MPI_SHARP_TOL:-1e-10}"         # state-derived columns, relative, at Anderson depth 3
 # SPREAD: 0   measured 2026-12-23 by repeat run, as above.
 # DERIVED, ONE-SIDED. Measured largest difference at one cell of the final water table, same runs:
@@ -200,6 +226,12 @@ MPI_SHARP_TOL="${MPI_SHARP_TOL:-1e-10}"         # state-derived columns, relativ
 #   lengths alone (3e-13 relative, measured) accounts for the size. The bound is about 12 times the
 #   laptop's worst. WHAT IT STILL CATCHES: the same injected 1e-9 m error (2.527e-08 to 8.232e-08 m
 #   in the table), and the 5.9e-10 to 7.9e-10 m that Anderson's mixing alone leaves at fixed steps.
+# RE-MEASURED 2026-12-30 (Agate job 11722174), after the first-cell fix of FillSpillMerge:
+#     6.505e-12 / 3.599e-12 / 5.649e-12 m at 2 / 4 / 8 ranks, at cells (1, 1), (9, 11), (1, 1)
+#   and before the fix, same job: 4.862e-12 / 3.698e-12 / 5.473e-12 m at (12, 9), (10, 12), (12, 9).
+#   The bound is 15 times the worst. The fixed-step figure it "still catches" is no longer there:
+#   at fixed steps and depth 10 the rank counts now differ by 1.933e-12 / 6.114e-12 / 1.092e-11 m
+#   (results.txt), under this bound. The injected error was not measured again.
 SHARP_TABLE_TOL="${SHARP_TABLE_TOL:-1e-10}"     # final water table, m, largest difference at one cell
 SERIAL_TOL="$SERIAL_TOL" SPLIT_TOL="$SPLIT_TOL" MPI_EXACT_TOL="$MPI_EXACT_TOL" \
   MPI_CLOSE_TOL="$MPI_CLOSE_TOL" MPI_SHARP_TOL="$MPI_SHARP_TOL" SHARP_TABLE_TOL="$SHARP_TABLE_TOL" \
