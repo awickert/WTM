@@ -1,6 +1,9 @@
 suite	areas	seconds	model_runs	model
 # Read by tests/check.sh. One row per suite. areas: comma-separated, no spaces. seconds and model_runs:
 # measured 2026-12-18, one suite at a time, with the arguments tests/check.sh passes (16-core laptop).
+# unit_tests (2026-12-30): 171.1 s, measured on Agate by `tests/check.sh unit` on 1f3558fb (job 11721914; the same job's three
+# other runs of it took 172.6, 166.5 and 169.5 s). Its sweep is of 1, 2, 3, 4, 6 and 8 MPI ranks. The row said 3.9 s
+# before (the laptop).
 # The areas are a judgment made from each suite's header; move a suite when the judgment is wrong.
 # model (added 2026-12-24; bvp added 2026-12-29): WHICH MODEL the suite tests, in five words, read from the model line and the routing its runs state:
 #   fully_coupled         its assertions are on runs with model: fully_coupled
@@ -71,7 +74,7 @@ xrank_growth	timestep,mpi	3.1	4	sequentially_coupled
 assertion_tools	unit	0.3	0	tools
 lint_norms	unit	0.4	0	tools
 log_schema	unit,config	1.0	1	subsurface
-unit_tests	unit	3.9	0	tools
+unit_tests	unit	171.1	0	tools
 verify_wtm_volume	unit	0.6	0	tools
 coupling_tolerance	coupling,config	2.5	4	sequentially_coupled
 restart_continues	coupling,timestep,fsm,mpi	15.4	30	sequentially_coupled
