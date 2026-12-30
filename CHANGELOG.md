@@ -1338,6 +1338,35 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **With `infiltration_during_flow: true`, a cell that flows into the grid's first cell is no longer taken for a pit**
+  (2026-12-30, branch fsm-first-cell). FillSpillMerge's `MoveWaterIntoPits` (`src/fill_spill_merge.hpp`) kept the
+  receiving cell's address in a variable that started at `NO_FLOW`, and asked the address whether the cell was a pit.
+  `NO_FLOW` is 0, and so is the address of the first (north-west) cell. A cell that flows into the first cell
+  therefore handed its water to its own depression, or to the ocean, without the infiltration of its last leg; and the
+  first cell was never taken from the queue, so the water in its own runoff stayed there and the model then set it to
+  zero. The pit test now asks the flow direction, and the receiver's address exists only where there is a receiver.
+  RichDEM 3 lists the same fault as fixed in its own Fill-Spill-Merge. WHO IS AFFECTED: `model: sequentially_coupled`
+  with `routing: impulse` and `infiltration_during_flow: true` (the only routing that accepts it), on a map whose
+  first cell receives water: it is a pit of the land, or it is ocean, without data, or an outlet, and a land cell
+  beside it has it as its lowest neighbor. A first cell that drains onward never receives, because its receiver also
+  touches each of its neighbors. Without infiltration during flow the code reads labels only and nothing changes, and
+  `model: fully_coupled` and `model: bvp` do not use FillSpillMerge. MEASURED on Agate, the code before the fix
+  against after. (1) Unit case (`src/test_fsm_water_ledger.cpp`: one landscape in its four mirrorings, which must
+  give the same water): with the corner a pit at address 0, 2.0e6 m3 of 9.0e6 m3 stayed in the runoff and the corner's
+  table stood at -12.0 m against -4.0 m in the three other mirrorings; after, 0 m3 and -4.0 m in all four. With the
+  corner the ocean, 1.0e6 m3 of 8.0e6 m3 stayed. 16 of 612 assertions fail before, none after (jobs 11706081,
+  11706084). (2) In the model, 8 by 6 cells for 10 yr, the corner in the north-west against the same landscape
+  mirrored east-west: with a pit corner FillSpillMerge left 3.797e8 m3 of 1.240e9 m3 in the runoff and the final
+  table differed by 2.765 m at the corner (a lake 1.458 m deep against 4.223 m); after, 0 m3 and 6.8e-13 m. With an
+  ocean corner the tables differed by 0.382 m at the cell beside it; after, 7.5e-14 m (jobs 11706082, 11706086).
+  (3) Existing answers: of the 4865 output rasters of the required and golden suites, 4857 are equal bit for bit to
+  fork-master's and 8 moved, all of `tests/serial_recharge`, whose fixture has land cell (1, 1) beside the ocean
+  corner (jobs 11706088, 11706089). The largest change there is 2.528 m, at cell (1, 1), which now receives the
+  infiltration of the water that crosses it, falling off to 0.327 m and 0.171 m at the two cells beside it. With one
+  more ocean column on the west of that fixture, so that no land touches the first cell, the two binaries agree bit
+  for bit (job 11711605). The suite passes before and after; it stores no raster. The numbers its comments and
+  `results.txt` record were measured before this fix and are not re-measured.
+
 - **The shared flat clock evaporates by the July rule** (2026-12-26, branch clock-july). `LakeSheetClock`
   (`src/extended_fsm.hpp`), which carries the even sheet a lake gives to a flat, kept its own copy of the rule of
   2026-12-19: the land rate L times the depth ramp, and nothing below the extinction depth. Every other path of the
