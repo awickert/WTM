@@ -92,7 +92,8 @@ Two neighboring depressions with sills at the same height can be joined in anoth
 
 **WTM is built on RichDEM 3** (2026-12-29, branch richdem3; at Andy's word). `common/richdem` moves from a RichDEM 2
 (awickert/richdem `4308687`) to upstream r-barnes/richdem at `a6f0a76`, three commits past the release candidate
-`v3.0.0rc1` and the newest there, and `common/dephier` moves to `5639e73`, the depression hierarchy's own port, whose
+`v3.0.0rc1` and the newest there (at `2772692`, four commits past it, since 2026-12-30: the last item below), and
+`common/dephier` moves to `5639e73`, the depression hierarchy's own port, whose
 headers no longer build with RichDEM 2. **No answer changes**: the required suites of the three models and both golden
 suites, run by the binary before (fork-master `886b7ec7`) and after, wrote 4865 rasters, and 4865 of 4865 are equal bit
 for bit in every band, with their geotransform, projection, NoData value and tags (a snapshot's `written_by_commit`
@@ -118,9 +119,14 @@ changed in the code:
   registered GDAL's drivers once, and `Array2D` no longer calls GDAL.
 - **The hierarchy's pin is not on GitHub yet** (its branch there ends at `5c0c4f4`), so `git submodule update --init`
   stops at `common/dephier` until it is pushed. `README.md` gives the two commands that work meanwhile.
-- The depression hierarchy's repository tests itself on `v3.0.0rc1`; WTM's RichDEM is three commits past it. Between
+- The depression hierarchy's repository tests itself on `v3.0.0rc1`; WTM's RichDEM is four commits past it. Between
   the two, the files that WTM and the hierarchy's headers compile differ in `constants.hpp` alone, in names that neither
   uses.
+- **The pin moved once more, to `2772692`** (2026-12-30, branch richdem-pin-master), RichDEM's master and one commit
+  past `a6f0a76`: "Treat -0.0 as 0.0 in the radix heap (#111)". It changes `include/richdem/common/radix_heap.hpp`,
+  RichDEM's changelog and one of its tests. Only RichDEM's own library compiles that header (`src/interface.cpp`); no
+  source file of WTM, of `hierarchy_export.x` or of the hierarchy's headers includes it, and the hierarchy's own radix
+  heap (`common/dephier/include/dephier/radix_heap.hpp`) already gave negative zero the key of zero.
 
 **WTM takes the depression hierarchy as a dependency** (2026-12-29, branch dh-direct; Andy's decision): its own
 repository, used directly, and no longer a copy of its headers. The

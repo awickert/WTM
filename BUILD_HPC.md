@@ -147,7 +147,7 @@ External (must be provided by modules or conda):
 
 Bundled (git submodules — no module needed, but you MUST fetch them, with `git submodule update --init`):
 
-- `common/richdem`: RichDEM 3 (r-barnes/richdem at `a6f0a76`, its master of 2026-12-29, three commits past `v3.0.0rc1`), built as a library (`librichdem.so`, in the build
+- `common/richdem`: RichDEM 3 (r-barnes/richdem at `2772692`, its master of 2026-12-29, four commits past `v3.0.0rc1`), built as a library (`librichdem.so`, in the build
   directory) that reads and writes WTM's rasters. Its CMake requires OpenMP of the compiler (`find_package(OpenMP
   REQUIRED)`, as RichDEM 2's did) and C++20; its apps, tiled programs, and unit tests are not built. If
   CMake finds Boost.Serialization, RichDEM links it and so does WTM; WTM does not use it.
