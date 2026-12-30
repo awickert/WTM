@@ -53,6 +53,12 @@ export OMP_NUM_THREADS=1
 #   Twelve orders separate reading the right state from reading the wrong one. The bound sits
 #   inside that gap with 225x of headroom above the matching pair -- and the pre-FSM number is
 #   exactly the defect #106 fixed, so the broken edge is measured history.
+# RE-MEASURED 2026-12-30 (Agate job 11722174), after the first-cell fix of FillSpillMerge and, in the
+#   same job, with FillSpillMerge as it was before it: 3.799e-12 m (distributed) and 4.649e-12 m
+#   (serial); against the PRE-FSM state 3.586e+00 and 3.616e+00 m; 215x of headroom. The same four
+#   numbers before the fix and after it, though the fix moves the serial arm's rasters (17 of 22, by up
+#   to 6.120457e+00 m at (row, col) = (1, 1); job 11724249) and none of the distributed arm's. So the
+#   difference from the 2026-09-22 numbers is not the fix's; where it comes from was not measured.
 TOL="${TOL:-1e-9}"
 # SPREAD: 0   measured 2026-09-22 by assertion_probe.py; see the note at this file's first bound.
 # DIFF_MIN: how far apart the two STATES must get on at least one cycle for the comparison to be able
