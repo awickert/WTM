@@ -36,6 +36,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -384,4 +386,148 @@ TEST_CASE("FSM ledger: a pond below an exit that stands above the land beside it
     CHECK(arp.wtd(3, 1) <= 0.0);
     CHECK(arp.total_loss_to_ocean == doctest::Approx((supplied - held) * area).epsilon(1e-9));
   }
+}
+
+// A CELL THAT FLOWS INTO THE GRID'S FIRST CELL (2026-12-30). With infiltration during flow, MoveWaterIntoPits asked the
+// receiver's ADDRESS whether a cell was a pit, and address 0, the first (north-west) cell, is also NO_FLOW. So a cell
+// that flows into the first cell was taken for a pit, its water skipped the infiltration of its last leg, and the first
+// cell itself was never taken from the queue: what stood in its runoff stayed there.
+// (1) The quantity the code touches: where MoveWaterIntoPits sends each cell's runoff (on to the receiver's runoff, with
+//     infiltration into arp.wtd on the way; or into its depression; or to the ocean). (2) The quantity read: arp.wtd,
+//     arp.runoff and total_loss_to_ocean after FillSpillMerge. (3) The same arrays.
+// THE IDENTITY: one landscape in its four mirrorings. Elevations are all different, the cells are squares of one area,
+// and the ground is dry enough that no cell saturates, so nothing depends on the order of the cells: the four must
+// give the same water, mirrored. Only in one of the four is the receiving corner the cell with address 0.
+// Two landscapes, for the ways the hierarchy can give the first cell a giver. A corner cell that has a receiver never
+// has a giver: its receiver also touches each cell that touches it, and the flood reached the receiver first
+// (dephier/network_hierarchy.hpp: a cell drains to the first neighbor that reaches it). So the corner is a PIT of the
+// land, or it is the OCEAN (the sea, a cell without data, an outlet; a land cell whose water leaves by an exit is
+// written the same way, label OCEAN and no flow, and is not built here). In both, ground rises away from the corner:
+// 2 + u + 0.3 v at u columns and v rows from it.
+TEST_CASE("FSM ledger, infiltration on: water that flows into the grid's first cell is routed as into any other cell") {
+  constexpr int    w = 6, h = 5;
+  constexpr double area = 1.0e6;
+  constexpr double dry  = -40.0;   // 10 m x area of space a cell at porosity 0.25: nothing here saturates
+  struct Result {
+    std::vector<double> wtd;       // by (u, v), the corner's own frame: index u + w v
+    double              runoff_left = 0.0, spill = 0.0, dvolume = 0.0;
+  };
+  for (const bool corner_is_ocean : {false, true})
+    for (const float ksat : {0.0f, 1.0e-4f}) {
+      CAPTURE(corner_is_ocean);
+      CAPTURE(ksat);
+      std::vector<Result> results;
+      for (const int mirror : {3, 2, 1, 0}) {   // bit 0: east-west, bit 1: north-south. 0 puts the corner at address 0
+        CAPTURE(mirror);
+        const auto at = [&](const int u, const int v) {   // the raster cell (x, y) of the corner's (u, v)
+          return std::pair<int, int>{(mirror & 1) ? w - 1 - u : u, (mirror & 2) ? h - 1 - v : v};
+        };
+        ArrayPack p;
+        p.frame.columns       = w;
+        p.frame.rows          = h;
+        p.topo                = rd::Array2D<float>(w, h, 0.0f);
+        p.porosity            = rd::Array2D<float>(w, h, 0.25f);
+        p.wtd                 = rd::Array2D<double>(w, h, dry);
+        p.runoff              = rd::Array2D<double>(w, h, 0.0);
+        p.infiltration_array  = rd::Array2D<double>(w, h, 0.0);
+        p.vert_ksat           = rd::Array2D<float>(w, h, ksat);
+        p.slope               = rd::Array2D<float>(w, h, 0.01f);
+        p.label               = rd::Array2D<dh::dh_label_t>(w, h, dh::NO_DEP);
+        p.final_label         = rd::Array2D<dh::dh_label_t>(w, h, dh::NO_DEP);
+        p.flowdirs            = rd::Array2D<rd::flowdir_t>(w, h, rd::NO_FLOW);
+        p.cell_area           = std::vector<double>(h, area);
+        p.cellsize_e_w_metres = std::vector<double>(h, 1000.0);
+        wtm::RasterArrays arp{p};
+        Parameters params;
+        params.infiltration_on     = true;
+        params.cellsize_n_s_metres = 1000.0;
+        for (int v = 0; v < h; v++)
+          for (int u = 0; u < w; u++) {
+            const auto xy = at(u, v);
+            arp.topo(xy.first, xy.second) = 2.0f + static_cast<float>(u) + 0.3f * static_cast<float>(v);
+          }
+        // The one ocean cell: the corner itself, or the corner opposite a pit (the hierarchy needs a way out).
+        const auto ocean = corner_is_ocean ? at(0, 0) : at(w - 1, h - 1);
+        arp.topo(ocean.first, ocean.second)        = -10.0f;
+        arp.wtd(ocean.first, ocean.second)         = 0.0;
+        arp.label(ocean.first, ocean.second)       = dh::OCEAN;
+        arp.final_label(ocean.first, ocean.second) = dh::OCEAN;
+        wtm::DepressionHierarchy deps =
+            wtm::hierarchy_of_raster(arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+
+        // GUARD: the fixture is the case it is for. The corner has no flow direction, each of the three cells that
+        // touch it flows into it, and the corner's address is 0 in mirroring 0 and in no other.
+        const auto corner = at(0, 0);
+        const int  cx = corner.first, cy = corner.second;
+        constexpr auto ddx = rd::get_dx_for_topology<rd::Topology::D8>();
+        constexpr auto ddy = rd::get_dy_for_topology<rd::Topology::D8>();
+        REQUIRE(arp.flowdirs(cx, cy) == rd::NO_FLOW);
+        const std::pair<int, int> beside[3] = {{1, 0}, {0, 1}, {1, 1}};
+        for (const auto& uv : beside) {
+          const auto xy = at(uv.first, uv.second);
+          const auto d  = arp.flowdirs(xy.first, xy.second);
+          REQUIRE(d != rd::NO_FLOW);
+          REQUIRE(xy.first + ddx[d] == cx);
+          REQUIRE(xy.second + ddy[d] == cy);
+        }
+        const auto corner_address = arp.topo.xy_to_i(cx, cy);
+        REQUIRE((corner_address == 0) == (mirror == 0));
+        if (corner_is_ocean) {
+          REQUIRE(arp.label(cx, cy) == dh::OCEAN);
+        } else {
+          const auto& dep = deps.deps.at(arp.label(cx, cy));
+          REQUIRE(dep.pit_cell == static_cast<decltype(dep.pit_cell)>(corner_address));
+        }
+
+        // The water: 7 m on the slope, which runs down to the corner, and water on the corner itself (2 m on a pit; 1 m
+        // on the ocean cell, which leaves).
+        const double on_slope = 7.0, on_corner = corner_is_ocean ? 1.0 : 2.0;
+        const auto   slope_cell = at(3, 2);
+        arp.runoff(slope_cell.first, slope_cell.second) = on_slope;
+        arp.runoff(cx, cy)                              = on_corner;
+        const auto volume = [&] {
+          double s = 0.0;
+          for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) s += (arp.wtd(x, y) > 0.0 ? arp.wtd(x, y) : 0.25 * arp.wtd(x, y)) * area;
+          return s;
+        };
+        const double before = volume();
+        dh::FillSpillMerge(params, deps, arp);
+
+        Result r;
+        for (int v = 0; v < h; v++)
+          for (int u = 0; u < w; u++) {
+            const auto xy = at(u, v);
+            r.wtd.push_back(arp.wtd(xy.first, xy.second));
+            r.runoff_left += arp.runoff(xy.first, xy.second) * area;
+          }
+        r.spill   = arp.total_loss_to_ocean;
+        r.dvolume = volume() - before;
+        if (std::getenv("WTM_FIRST_CELL_PRINT"))   // the numbers of the report, on request (every rank prints the same)
+          std::printf("FIRSTCELL corner=%s ksat=%g mirror=%d corner_address=%d runoff_left_m3=%.9e spill_m3=%.9e "
+                      "dvolume_m3=%.9e wtd_corner_m=%.9e wtd_u1v0_m=%.9e wtd_u0v1_m=%.9e wtd_u1v1_m=%.9e\n",
+                      corner_is_ocean ? "ocean" : "pit", static_cast<double>(ksat), mirror,
+                      static_cast<int>(corner_address), r.runoff_left, r.spill, r.dvolume, r.wtd[0], r.wtd[1], r.wtd[w],
+                      r.wtd[w + 1]);
+
+        // Each mirroring on its own: nothing is left in the runoff, and the ledger closes on all the water handed in.
+        CHECK(r.runoff_left == doctest::Approx(0.0));
+        CHECK(r.dvolume == doctest::Approx((on_slope + on_corner) * area - r.spill).epsilon(1e-9));
+        if (corner_is_ocean) {
+          CHECK(r.spill > (on_corner + 6.0) * area);   // the corner's own water, and the slope's but what infiltrates
+        } else {
+          CHECK(r.spill == doctest::Approx(0.0));
+        }
+        results.push_back(std::move(r));
+      }
+      // THE IDENTITY: every mirroring against the first one run (mirroring 3, the corner at the last address).
+      for (std::size_t k = 1; k < results.size(); k++) {
+        CAPTURE(k);   // results[k] is mirroring 3 - k; the last is the corner at address 0
+        CHECK(results[k].spill == doctest::Approx(results[0].spill).epsilon(1e-9));
+        for (std::size_t i = 0; i < results[0].wtd.size(); i++) {
+          CAPTURE(i);   // u = i % 6, v = i / 6
+          CHECK(results[k].wtd[i] == doctest::Approx(results[0].wtd[i]).epsilon(1e-9));
+        }
+      }
+    }
 }
