@@ -22,8 +22,8 @@ evaluations of the whole run on 1 rank.
      at fixed steps, final table       4.684764e+00 m at (1, 1); 196 of 256 cells
    What it did not move: the differences between rank counts. They are at rounding in every row
    below, before the fix and after it. Section 2's 1e-7 at depth 4 and above, its 6e-10 to 8e-10
-   at fixed steps, and section 1's step lengths that part at step 4 are not reproduced. WHICH
-   CHANGE SINCE 2026-12-23 TOOK THEM AWAY IS NOT KNOWN: not measured. The laptop was not run.
+   at fixed steps, and section 1's step lengths that part at step 4 are not reproduced. Which
+   changes since 2026-12-23 took them away: two commits, section 0a. The laptop was not run.
 
    Final water table, 1 rank against 2 / 4 / 8, m. AFTER the fix:
    Anderson depth (-snes_anderson_m), shipped tolerances
@@ -77,6 +77,57 @@ evaluations of the whole run on 1 rank.
    Not measured again: section 1's table by step (it needs the solve's answer after every accepted
    step), the estimate rounded to 6 figures and the two step sequences on one rank count (trials
    in the source, not kept), and everything on the laptop.
+
+0a. WHICH CHANGES TOOK THE DIFFERENCE AWAY (measured 2026-12-30 on Agate): TWO, AND NEITHER REPAIRS IT
+
+   The suite's serial arm with output.trace.dt on, ranks pinned, on 141 built binaries from
+   2026-12-23 to 2026-12-30, each with its own tree's config.yaml (the keys were renamed over the
+   range); 34 of them built for this, by bisection. Scripts rdc_bracket.sbatch, rdc_bracket.py and
+   rdc_round.sh in WTM-data/handoffs/rank_diff_chase_jobs/; the whole table is out/bracket-table.txt
+   there. Jobs 11735009 to 11735011, 11737309, 11737310 (binaries already built), 11735849,
+   11737187, 11738093, 11738387 (the bisection).
+
+   It is not the machine. The binary of 2026-12-23 (33167723, the one behind run.sh's Agate
+   numbers) gives them again to every digit: column 14 at 2 / 4 / 8 ranks 8.163e-09 / 1.314e-08 /
+   1.465e-08 (and the 4-rank table difference is the same, 3.162e-07 m, pinned and not pinned).
+
+   Final water table, 1 rank against 2 / 4 / 8, m, and what the steps did:
+     the 17 binaries without cd8789ab (its parent c2c13247; on master's line to a1fcfac0, 2026-12-24 14:06)
+          1.975e-07 / 3.162e-07 / 3.523e-07    9 steps; step 3's factor 0.826390, so step 4 is sized
+                                               from the estimate and parts (3.909153263e+07 s on 1
+                                               rank, 3.909153209e+07 s on 4)
+     the 13 with cd8789ab (2026-12-24 11:52) and without 7a05e174 (its parent 5d05ee72)
+          1.071e-09 / 2.043e-09 / 2.335e-09    9 steps; every factor 1.500000 (the grow limit), every
+                                               step length equal; the estimate still differs (step 2:
+                                               2.066738372e-03 on 1 rank, 2.066738221e-03 on 4)
+     the 111 from 7a05e174 (2026-12-24 22:51) to today
+          3.155e-12 / 5.358e-12 / 3.326e-12    7 steps; every factor 1.500000; the estimate equal to
+          (at 7a05e174; 7.997e-12 the largest  the 10 figures printed
+          of any later binary)
+
+   cd8789ab, "estimate: the line through the start of the step and the first stage is drawn in
+   stored water": the estimate's VALUE changed (step 3: 6.600748478e-02 to 1.839651591e-02), the
+   controller no longer shrinks after step 3, and no step of this run has been sized freely since.
+   What was left, 1e-09 m, is section 2's fixed-step column.
+
+   7a05e174, "Impulse routing with infiltration during flow: the solve receives the routed table at
+   every step": what every solve after step 1 starts from changed, and with it the run (column 14
+   on 1 rank -2.713675231e+09 to -8.301203938e+09). PETSc's residual norms (-snes_monitor; job
+   11737293, rdc_mon.sbatch, out/mon1.txt), 1 rank against 4: before, step 2's two solves take 5
+   iterations each (4.419e+00, 2.200e+00, 6.941e-03, 2.220e-05, 5.362e-07, 4.622e-08) and the norms
+   of their last iterates differ by 3.67e-02 and 1.41e-03 relative; after, they take 12 and 8, every
+   later solve 9 to 11, and the last norms differ by 2.67e-05 at most (today 6.87e-06 at most).
+   The norms part from iterate 2 in every solve of every binary; how far they part by the last
+   iterate is what changed. Section 3's reading (Anderson's least-squares problem is badly
+   conditioned where the residual falls by hundreds per iteration) fits this and is still not
+   measured.
+
+   So this run is quiet because it has neither a freely sized step nor, after step 1, a
+   fast-falling solve. The property itself is on today's code: tests/xrank_growth's case under
+   adaptive steps, 1 rank against 6, gives step 5 3.500301477e+07 s against 3.500301208e+07 s and
+   tables 9.872e-08 m apart (job 11735962), goes to 2.376e-11 m with -snes_anderson_m 1 and to
+   1.346e-10 m with the residual taken to 1e-10, and its estimate differs on every one of the 138
+   binaries it was run on. GitHub issue awickert/WTM#34.
 
 The answer: rounding that depends on the rank count, amplified by Anderson's mixing from its fourth
 past iterate on, and then by the adaptive step controller. Nothing in the serial recharge path or
