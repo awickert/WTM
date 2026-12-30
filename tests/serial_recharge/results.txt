@@ -1,9 +1,82 @@
 tests/serial_recharge: WHY THE RANK COUNTS DIFFER BY 1e-7 m AT THE SHIPPED SETTINGS
 ====================================================================================
+(They did on 2026-12-23. On 2026-12-30 the largest in section 0 is 1.489e-11 m.)
 Measured 2026-12-23 on the laptop, model source at f0de9c2, the suite's serial arm (config.yaml),
 1 rank against 2, 4 and 8. Every number is the largest difference at one cell of the final water
 table (band 1 of the last snapshot), in m, unless it says otherwise. "Evaluations" are residual
 evaluations of the whole run on 1 rank.
+
+0. RE-MEASURED 2026-12-30 ON AGATE: THE DIFFERENCE THIS FILE EXPLAINS IS NOT THERE ANY MORE
+
+   Sections 1 to 3 below are the record of 2026-12-23 (laptop, f0de9c2) and are kept as written.
+   Measured again on Agate (job 11722174, read by job 11722177; scripts rpm_serial.sbatch and
+   rpm_serial.py in WTM-data/handoffs/richdem_pin_master_jobs/) because the first-cell fix of
+   FillSpillMerge (2026-12-30, 3b4b5885) moved this fixture's answer: land cell (1, 1) drains into
+   the grid's first cell. Two binaries in one job, the same scripts and inputs: AFTER, the code
+   at 1f3558fb; BEFORE, the same source with src/fill_spill_merge.hpp of 7e4e7666.
+
+   What the fix moved: the state. Serial arm, 1 rank, shipped settings, before against after:
+     final table, largest difference   2.528456e+00 m at (row, col) = (1, 1); 196 of 256 cells differ
+     column 14 stored_volume           -9.099384430e+09  ->  -9.030596194e+09
+     column 10 total_loss_to_ocean      6.823915312e+10  ->   6.814915267e+10
+     at fixed steps, final table       4.684764e+00 m at (1, 1); 196 of 256 cells
+   What it did not move: the differences between rank counts. They are at rounding in every row
+   below, before the fix and after it. Section 2's 1e-7 at depth 4 and above, its 6e-10 to 8e-10
+   at fixed steps, and section 1's step lengths that part at step 4 are not reproduced. WHICH
+   CHANGE SINCE 2026-12-23 TOOK THEM AWAY IS NOT KNOWN: not measured. The laptop was not run.
+
+   Final water table, 1 rank against 2 / 4 / 8, m. AFTER the fix:
+   Anderson depth (-snes_anderson_m), shipped tolerances
+     depth   adaptive steps (shipped)              fixed steps                           evaluations (adaptive, fixed)
+       1     4.476e-13 / 7.319e-13 / 1.172e-12     2.380e-12 / 9.379e-13 / 5.151e-13     165, 242
+       2     1.592e-12 / 6.857e-13 / 4.050e-13     2.274e-12 / 3.340e-12 / 4.405e-12     153, 219
+       3     6.505e-12 / 3.599e-12 / 5.649e-12     4.849e-12 / 3.684e-12 / 5.516e-12     146, 202
+       4     2.103e-12 / 6.573e-13 / 5.933e-13     1.279e-12 / 2.089e-12 / 3.588e-13     145, 192
+       5     6.040e-13 / 1.116e-12 / 1.563e-13     5.294e-12 / 3.737e-12 / 5.784e-12     139, 186
+      10     5.258e-13 / 3.837e-13 / 7.660e-12     1.933e-12 / 6.114e-12 / 1.092e-11     142, 187
+   Column 14 (stored_volume), relative: depth 10 adaptive 0.000e+00 / 0.000e+00 / 0.000e+00;
+   depth 3 adaptive 1.107e-12 / 0.000e+00 / 1.107e-12.
+   Solves converged (-snes_rtol as given, solver.tolerance and water_volume_tol at 1e-14), depth 10
+     rtol     adaptive steps                        fixed steps                           evaluations (adaptive, fixed)
+     1e-8     1.307e-12 / 9.877e-13 / 2.274e-13     8.633e-13 / 4.416e-12 / 8.136e-13     147, 202
+     1e-10    6.821e-13 / 6.128e-13 / 8.527e-13     1.489e-11 / 3.183e-12 / 9.535e-12     190, 273
+     1e-12    9.450e-13 / 3.183e-12 / 3.922e-12     2.132e-12 / 1.023e-12 / 2.693e-12     227, 322
+     1e-14    4.405e-13 / 9.663e-13 / 8.455e-13     2.494e-12 / 2.274e-13 / 2.537e-12     256, 363
+   Evaluations, adaptive, on 1 / 2 / 4 / 8 ranks: rtol 1e-8 147 / 147 / 147 / 147; 1e-10 190 / 190 /
+   189 / 189; 1e-12 227 / 227 / 226 / 226; 1e-14 256 / 256 / 256 / 256.
+
+   BEFORE the fix, the same runs:
+     depth   adaptive steps (shipped)              fixed steps                           evaluations (adaptive, fixed)
+       1     1.229e-12 / 2.309e-13 / 5.933e-13     3.890e-12 / 1.755e-12 / 3.617e-12     165, 242
+       2     1.172e-12 / 1.162e-12 / 1.862e-12     1.947e-12 / 5.375e-12 / 3.624e-12     153, 218
+       3     4.862e-12 / 3.698e-12 / 5.473e-12     4.789e-12 / 3.652e-12 / 5.443e-12     146, 202
+       4     2.423e-12 / 2.842e-13 / 7.354e-13     7.638e-13 / 2.974e-12 / 4.174e-12     145, 193
+       5     1.180e-12 / 1.876e-12 / 3.155e-12     1.233e-12 / 1.233e-12 / 3.482e-13     140, 186
+      10     4.832e-13 / 1.393e-12 / 7.997e-12     2.188e-12 / 3.539e-12 / 1.337e-11     142, 187
+   Column 14, relative: depth 10 adaptive 0.000e+00 / 0.000e+00 / 1.099e-12; depth 3 adaptive
+   1.099e-12 / 1.099e-12 / 1.099e-12.
+     rtol     adaptive steps                        fixed steps                           evaluations (adaptive, fixed)
+     1e-8     1.194e-12 / 6.963e-13 / 4.121e-13     1.705e-13 / 5.542e-13 / 9.379e-13     147, 202
+     1e-10    1.268e-12 / 1.631e-12 / 1.325e-12     6.128e-12 / 5.294e-13 / 6.391e-12     190, 273
+     1e-12    1.464e-12 / 1.755e-12 / 1.911e-12     2.487e-12 / 8.669e-13 / 4.547e-13     227, 322
+     1e-14    1.423e-13 / 1.883e-13 / 1.844e-12     4.022e-12 / 2.274e-13 / 1.641e-12     256, 364
+
+   The steps (output.trace.dt; the trace does not change the answer: 0.000e+00 m against the run
+   without it). 7 accepted steps on 1, 2, 4 and 8 ranks, before and after; the step lengths on 2, 4
+   and 8 ranks differ from 1 rank's by 0.000e+00 relative at every step, and the controller's
+   estimate is the same on the four to the 10 figures printed. Step length on 1 rank, s, and the
+   estimate before -> after the fix:
+     1   3.153600000e+07   2.124245235e-03 -> 2.124245235e-03
+     2   3.153600000e+07   1.213962092e-02 -> 1.213962092e-02
+     3   4.730400000e+07   1.388474736e-02 -> 1.391644675e-02
+     4   4.730400000e+07   1.193430947e-02 -> 1.197978003e-02
+     5   4.730400000e+07   1.052689229e-02 -> 1.058501105e-02
+     6   7.095600000e+07   1.926583054e-02 -> 1.942823983e-02
+     7   3.942000000e+07   6.197909629e-03 -> 6.247063804e-03
+
+   Not measured again: section 1's table by step (it needs the solve's answer after every accepted
+   step), the estimate rounded to 6 figures and the two step sequences on one rank count (trials
+   in the source, not kept), and everything on the laptop.
 
 The answer: rounding that depends on the rank count, amplified by Anderson's mixing from its fourth
 past iterate on, and then by the adaptive step controller. Nothing in the serial recharge path or

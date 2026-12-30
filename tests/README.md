@@ -24,16 +24,16 @@ that test only those belong to more than one model. Each suite has one of five v
 | `sequentially_coupled` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 38 | 464 s |
 | `bvp` | assertions on runs with `model: bvp` | 3 | 66 s |
 | `subsurface` | every model run states `routing: off`: groundwater only, stepped in time | 19 | 122 s |
-| `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
+| `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 188 s |
 
 Two suites are counted twice above, under `bvp` and under `fully_coupled`: `bvp_equals_equilibrium` and `bvp_start`
 are `bvp,fully_coupled`, because each runs the BVP and the fully coupled model's time run and compares them.
 `bvp_analytic` is `bvp` alone.
 
-`tests/check.sh --model fully_coupled` runs `fully_coupled` + `subsurface` + `tools` (44 suites, 469 s one at a
+`tests/check.sh --model fully_coupled` runs `fully_coupled` + `subsurface` + `tools` (44 suites, 636 s one at a
 time). `tests/check.sh --model sequentially_coupled` runs `sequentially_coupled` + `subsurface` + `tools` (62 suites,
-607 s). `tests/check.sh --model bvp` runs `bvp` + `tools` (8 suites, 87 s): the `subsurface` suites are time runs, and
-the BVP takes no step. `tests/check.sh all` runs every suite of every model (83, 938 s), as it always has. (The counts
+774 s). `tests/check.sh --model bvp` runs `bvp` + `tools` (8 suites, 254 s): the `subsurface` suites are time runs, and
+the BVP takes no step. `tests/check.sh all` runs every suite of every model (83, 1105 s), as it always has. (The counts
 and times are what `tests/check.sh` lists on 2026-12-29, placeholders included. The first two values were `in-solve`
 and `old-coupling`, and the selections `--model new` and `--model old`, until 2026-12-28; the old words are refused by
 name.)
@@ -145,7 +145,7 @@ Until all this is done, a change to shared code is not certified by `--model ful
 | command | what it runs |
 |---|---|
 | `tests/check.sh` | nothing: lists the areas and the models, with suite counts and times |
-| `tests/check.sh unit` | the unit level: no model fixture, 6 s |
+| `tests/check.sh unit` | the unit level: no model fixture, 173 s (171 s of it the unit binary's sweep of 1, 2, 3, 4, 6 and 8 MPI ranks) |
 | `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and the `golden` area (`golden`, `golden_in_solve`) |
 | `tests/check.sh --model fully_coupled` | every suite for the fully coupled model |
 | `tests/check.sh --model sequentially_coupled` | every suite for the sequentially coupled model |
@@ -161,7 +161,8 @@ Until all this is done, a change to shared code is not certified by `--model ful
 `-j N` runs N suites at once (default 4). `--model` also takes one name from the table above. It
 says by name which suites of the request it left out. The unit level always runs.
 
-Times are the one-at-a-time sums of `tests/AREAS.tsv`, measured on a 16-core laptop. With `-j 8`,
+Times are the one-at-a-time sums of `tests/AREAS.tsv`, measured on a 16-core laptop, except the rows that the
+table's header names as measured on Agate (the unit sweep among them, 171.1 s since 2026-12-30). With `-j 8`,
 `all` took 117 s on 2026-12-18, when it held 56 suites.
 
 ## The areas
@@ -170,7 +171,7 @@ The areas are the second way to narrow a run: the parts of the model that change
 
 | area | the part of the model | suites | one at a time |
 |---|---|---|---|
-| `unit` | array gather and scatter, storage math, cell geometry, the FillSpillMerge ledger, the TR-BDF2 step balance, the rollback snapshot, the per-report transient update, the lake network; the run-log and helper checks | 5 | 6 s |
+| `unit` | array gather and scatter, storage math, cell geometry, the FillSpillMerge ledger, the TR-BDF2 step balance, the rollback snapshot, the per-report transient update, the lake network; the run-log and helper checks | 5 | 173 s |
 | `solver` | the groundwater solve, its integrators and its stopping tests | 10 | 166 s |
 | `timestep` | the adaptive controller, restarts, cross-rank step sequences | 11 | 87 s |
 | `coupling` | the passes between the solve and FillSpillMerge; lakes in the solve | 14 | 188 s |

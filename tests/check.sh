@@ -2,7 +2,7 @@
 # RUN THE TESTS FOR WHAT YOU CHANGED, and no more.
 #
 #   check.sh                    list the areas, with suite counts and measured wall time
-#   check.sh unit               the unit level only: no model fixture, a few seconds
+#   check.sh unit               the unit level only: no model fixture, about three minutes (the sweep of MPI rank counts)
 #   check.sh <area> [<area>..]  the unit level, then every suite in those areas
 #   check.sh --changed [base]   areas chosen from the files changed against <base> (default HEAD)
 #   check.sh required           the suites tests/required.sh runs (cross-configuration checks)
@@ -182,7 +182,7 @@ else
     WANT=("${ARGS[@]}")
 fi
 
-# Resolve the request to a list of suites. The unit level always runs first: it is a few seconds.
+# Resolve the request to a list of suites. The unit level always runs first (about three minutes: tests/AREAS.tsv).
 SUITES=($(in_area unit))
 for w in "${WANT[@]}"; do
     case "$w" in
