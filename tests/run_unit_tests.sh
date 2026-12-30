@@ -42,8 +42,12 @@ LOGDIR=$(mktemp -d "${TMPDIR:-/tmp}/wtm_unit.XXXXXX")
 # The cores this run may use. nproc answers OMP_NUM_THREADS when that is set, and the jobs set it to 1: the first trial
 # of this said "8 ranks on 1 cores" and pinned nothing (Agate job 11707694). So it is asked without them.
 CORES=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)
+# The launcher's words are taken whole and then read. Piped into `grep -q` they were read as "not MPICH's" in one sweep
+# of two (Agate job 11707912): grep leaves at its first match, mpirun dies writing the rest, and with pipefail the
+# pipe has then failed.
 HYDRA=0
-if mpirun --version 2>&1 | grep -q 'HYDRA'; then HYDRA=1; fi
+LAUNCHER=$(mpirun --version 2>&1 || true)
+case "$LAUNCHER" in *HYDRA*) HYDRA=1 ;; esac
 pin_for() { # $1 = rank count -> sets PIN (the launcher's words) and HOW (said on the run's line)
     PIN=()
     if [ "${UNIT_PIN:-auto}" = none ]; then HOW="ranks free: UNIT_PIN=none"
