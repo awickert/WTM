@@ -127,6 +127,12 @@ changed in the code:
   RichDEM's changelog and one of its tests. Only RichDEM's own library compiles that header (`src/interface.cpp`); no
   source file of WTM, of `hierarchy_export.x` or of the hierarchy's headers includes it, and the hierarchy's own radix
   heap (`common/dephier/include/dephier/radix_heap.hpp`) already gave negative zero the key of zero.
+  **No answer changes**, measured as for the port: against fork-master `c8d49bc8` built on `a6f0a76`, 4865 of 4865
+  rasters of the required and golden suites equal bit for bit, with georeference, NoData and tags, and 52 of 52 files
+  of `hierarchy_export.x` equal byte for byte (Agate jobs 11721807, 11721911, 11721913). The unit level 5 of 5, and
+  the required sets 26 of 26 (fully coupled), 31 of 31 (sequentially coupled) and 8 of 8 (BVP) (job 11721914). This
+  is also the first gate of the three branches merged on 2026-12-29 and 2026-12-30 together (RichDEM 3, the first-cell
+  fix of FillSpillMerge, the unit sweep's pinned ranks).
 
 **WTM takes the depression hierarchy as a dependency** (2026-12-29, branch dh-direct; Andy's decision): its own
 repository, used directly, and no longer a copy of its headers. The
