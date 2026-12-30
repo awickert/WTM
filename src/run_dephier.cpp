@@ -4,9 +4,10 @@
 #include "parameters.hpp"
 #include "study_area.hpp"
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/timer.hpp>
+#include <richdem/io/raster.hpp>
 
 namespace rd = richdem;
 namespace dh = richdem::dephier;
@@ -24,12 +25,13 @@ int main(int argc, char** argv) {
   Parameters params(argv[1]);
 
   // load in the data files: topography and mask.
-  const rd::Array2D<float> topo(params.get_path(params.time_start, "topography"));
+  const rd::Raster<float>   topo_file = rd::read_raster<float>(params.get_path(params.time_start, "topography"));
+  const rd::Array2D<float>& topo      = topo_file.grid;
 
   // width and height in number of cells in the array
   params.ncells_x = topo.width();
   params.ncells_y = topo.height();
-  arp.frame       = {params.ncells_x, params.ncells_y, topo.geotransform, topo.projection};
+  arp.frame       = {params.ncells_x, params.ncells_y, topo_file.meta.geotransform, topo_file.meta.projection};
 
   read_mask(params.get_path(params.time_start, "mask"), params, arp);
 
@@ -72,8 +74,9 @@ int main(int argc, char** argv) {
   // We are finished, save the result.
   std::cout << "done with processing" << std::endl;
 
-  label.saveGDAL("label.tif");
-  final_label.saveGDAL("final_label.tif");
+  // Written with no georeference, as they always were.
+  rd::write_raster("label.tif", label, rd::RasterMetadata{}, "dephier.x");
+  rd::write_raster("final_label.tif", final_label, rd::RasterMetadata{}, "dephier.x");
 
   return 0;
 }

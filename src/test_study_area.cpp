@@ -15,7 +15,7 @@ namespace {
 // '#' land, '.' ocean, 'x' no data.
 richdem::Array2D<float> mask_of(const std::vector<std::string>& map, const float no_data) {
   richdem::Array2D<float> m(static_cast<int>(map[0].size()), static_cast<int>(map.size()), 0.f);
-  m.setNoData(no_data);
+  m.set_no_data(no_data);
   for (std::size_t y = 0; y < map.size(); y++)
     for (std::size_t x = 0; x < map[y].size(); x++)
       m(static_cast<int>(x), static_cast<int>(y)) = map[y][x] == '#' ? 1.f : map[y][x] == '.' ? 0.f : no_data;
@@ -79,7 +79,7 @@ TEST_CASE("study area: ground that goes on beyond the raster's edge needs ground
 TEST_CASE("study area: both models take an outlet where they route surface water, and neither with routing off") {
   const auto mask = [] {
     richdem::Array2D<float> m(4, 3, 0.f);
-    m.setNoData(-9999.f);
+    m.set_no_data(-9999.f);
     const std::vector<std::string> map = {"x##x", "x##x", "xxox"};
     for (int y = 0; y < 3; y++)
       for (int x = 0; x < 4; x++) {
@@ -131,7 +131,7 @@ TEST_CASE("study area: the stored water the books report is the land's alone, on
       "xx##..",
       "xxxoxx"};
   richdem::Array2D<float> mask(6, 5, 0.f);
-  mask.setNoData(-9999.f);
+  mask.set_no_data(-9999.f);
   for (int y = 0; y < 5; y++)
     for (int x = 0; x < 6; x++) {
       const char c = map[y][x];

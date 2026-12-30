@@ -77,7 +77,8 @@ the topography is `surfdata/North_America_10000_topography.tif`. The names are `
 * MPI
 * PETSc (3.17.1 or newer)
 * GDAL
-* RichDEM, the depression hierarchy (Barnes2019-DepressionHierarchy), fmt, and yaml-cpp (these come with the
+* OpenMP (RichDEM requires it of the compiler; WTM runs one thread for each MPI rank)
+* RichDEM 3, the depression hierarchy (Barnes2019-DepressionHierarchy), fmt, and yaml-cpp (these come with the
   repository as submodules, in `common/`)
 
 ## Downloading with dependencies
@@ -89,10 +90,20 @@ cd WTM
 git submodule update --init
 ```
 
-WTM uses the depression hierarchy's repository directly (`common/dephier`), at the commit that this repository
-pins: CMake takes it in for its headers, and they use WTM's own RichDEM (`common/richdem`). Leave out `--recursive`.
-It would also fetch the RichDEM that the depression hierarchy carries for its own programs, and RichDEM's
-documentation; WTM builds neither.
+WTM builds one RichDEM, version 3 (`common/richdem`, r-barnes/richdem at `a6f0a76`, three commits past `v3.0.0rc1`), as a library: it reads and
+writes WTM's rasters, and the depression hierarchy is built on it. WTM uses the depression hierarchy's repository
+directly (`common/dephier`), at the commit that this repository pins: CMake takes it in for its headers, and they
+use WTM's own RichDEM. Leave out `--recursive`. It would also fetch the RichDEM that the depression hierarchy carries
+for its own programs, and RichDEM's documentation; WTM builds neither.
+
+**Until the depression hierarchy's port to RichDEM 3 is pushed** (as of 2026-12-29 the pin, `5639e73`, is in Andy
+Wickert's clone alone, and the branch `network-hierarchy` on GitHub ends at `5c0c4f4`), `git submodule update --init`
+clones `common/dephier` and then fails to find the pin. Bring the pin from a clone that has it, and run the update
+again:
+```sh
+(cd common/dephier && git fetch <path to that clone> network-hierarchy)
+git submodule update --init
+```
 
 After a `git pull`, bring the submodules to the commits that the new version pins:
 ```sh

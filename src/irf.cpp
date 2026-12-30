@@ -10,7 +10,7 @@
 #include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #define OMPI_SKIP_MPICXX 1  // we use the MPI C API only; skip the deprecated C++ bindings
 #include <mpi.h>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cell_field.hpp"
+#include "raster_frame.hpp"
 #include <dephier/dephier.hpp>
 
 #include <memory>
@@ -16,15 +17,8 @@ typedef wtm::CellField<double> DoubleField;
 
 typedef std::vector<double> dvec;
 
-// The raster the inputs are read from and the outputs are written on: that of the topography.
-struct RasterFrame {
-  int                 columns = 0, rows = 0;
-  std::vector<double> geotransform;   // GDAL's six numbers
-  std::string         projection;
-};
-
 struct ArrayPack {
-  RasterFrame frame;   // rank 0
+  RasterFrame frame;   // rank 0: the topography's raster, which every input is read on and every output written on
   // THE CELLS THE FIELDS BELOW ARE OF, where the run is on a list of cells: the same list on every rank. Null: the fields
   // hold every place of the raster, row by row.
   std::shared_ptr<const wtm::CellList> cells;

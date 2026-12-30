@@ -26,13 +26,14 @@ inline constexpr float         OUTLET_IN_MASK = 2.f;   // the mask's value of an
 // Takes the cells without data and the outlets out of a mask: puts 0 in each, and returns the mark of each cell,
 // NO_DATA_MARK where it had no data and OUTLET_MARK at an outlet, or nothing where every cell has data and none is an
 // outlet. 1 and 0 are land and ocean, and 2 an outlet, also in a file that calls one of them its no-data value.
+// Which value is no data is the mask's own to say (richdem::Array2D::is_no_data_value: the declared value, a NaN
+// where that is NaN). A mask that declares none has no cell without data.
 inline std::vector<unsigned char> take_out_cells_without_data(richdem::Array2D<float>& mask) {
-  const float                no_data = mask.noData();
   std::vector<unsigned char> outside;
   for (std::size_t k = 0; k < mask.size(); k++) {
     float&     m      = mask.data()[k];
     const bool outlet = m == OUTLET_IN_MASK;
-    if (m == 0.f || m == 1.f || (!outlet && !(m == no_data || (std::isnan(m) && std::isnan(no_data))))) continue;
+    if (m == 0.f || m == 1.f || (!outlet && !mask.is_no_data_value(m))) continue;
     if (outside.empty()) outside.assign(mask.size(), 0);
     outside[k] = outlet ? OUTLET_MARK : NO_DATA_MARK;
     m          = 0.f;

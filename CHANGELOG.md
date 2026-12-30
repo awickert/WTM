@@ -90,10 +90,42 @@ full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Betw
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
+**WTM is built on RichDEM 3** (2026-12-29, branch richdem3; at Andy's word). `common/richdem` moves from a RichDEM 2
+(awickert/richdem `4308687`) to upstream r-barnes/richdem at `a6f0a76`, three commits past the release candidate
+`v3.0.0rc1` and the newest there, and `common/dephier` moves to `5639e73`, the depression hierarchy's own port, whose
+headers no longer build with RichDEM 2. **No answer changes**: the required suites of the three models and both golden
+suites, run by the binary before (fork-master `886b7ec7`) and after, wrote 4865 rasters, and 4865 of 4865 are equal bit
+for bit in every band, with their geotransform, projection, NoData value and tags (a snapshot's `written_by_commit`
+apart); the 52 files that `hierarchy_export.x` writes on the 13 fixtures of `tests/bvp_equals_equilibrium` are equal
+byte for byte (Agate jobs 11672622 and 11672623; the same counts on `v3.0.0rc1`, jobs 11672417 and 11672419). What
+changed in the code:
+- **The georeference has one owner.** RichDEM 3's `Array2D` holds cells and a NoData value, and no file, projection, or
+  geotransform. The topography's size and georeference are in `RasterFrame` (`src/raster_frame.hpp`, `arp.frame`), and
+  every file the model writes takes them from there: the rasters (`write_field`, `src/raster_fields.hpp`) and the
+  snapshots (`RestartFile::write`). Files are read with `richdem::read_raster`.
+- **A topography with no georeference is refused, as before**, and so is one that carries the stand-in that RichDEM 2
+  gave such a file and wrote into whatever it saved from one (origin 1000, 1000; cells of 1 by 1). Measured on both
+  builds: `wtm.x` exits 1 with the same message and writes nothing (Agate job 11675198). No suite tests this.
+- **The mask's cells without data are the ones the file declares.** A mask whose file declares no NoData value has no
+  cell outside the study area. Before, RichDEM 2 gave such a file the value GDAL returns for a band that has none, and a
+  cell holding that value counted as outside; now it is taken for land, with the count printed as for any other value.
+- **The rasters the model writes carry a history line that names the program** (`PROCESSING_HISTORY`: the time,
+  RichDEM's version, `wtm.x`), where RichDEM 2 left the program blank.
+- **The build.** RichDEM is a library that WTM links (`librichdem.so`, in the build directory; `wtm.x` takes four
+  functions from it, the ones that open, describe, create, and close a raster). Its own unit tests, its apps, and its
+  tiled programs are not built, and it is built without Boost.Serialization on every machine. It requires OpenMP of the
+  compiler, as RichDEM 2 did, and C++20. `.gitmodules` points at upstream again: the fork carried one commit, which
+  registered GDAL's drivers once, and `Array2D` no longer calls GDAL.
+- **The hierarchy's pin is not on GitHub yet** (its branch there ends at `5c0c4f4`), so `git submodule update --init`
+  stops at `common/dephier` until it is pushed. `README.md` gives the two commands that work meanwhile.
+- The depression hierarchy's repository tests itself on `v3.0.0rc1`; WTM's RichDEM is three commits past it. Between
+  the two, the files that WTM and the hierarchy's headers compile differ in `constants.hpp` alone, in names that neither
+  uses.
+
 **WTM takes the depression hierarchy as a dependency** (2026-12-29, branch dh-direct; Andy's decision): its own
 repository, used directly, and no longer a copy of its headers. The
 hierarchy is the git submodule `common/dephier` (MNiMORPH/Barnes2019-DepressionHierarchy, branch `network-hierarchy`,
-pinned at `fe010bb2`), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
+pinned at `fe010bb2`; at `5639e73` since the move to RichDEM 3, above), taken in by CMake with `add_subdirectory` for its headers (target `dephier`) and built with WTM's
 one RichDEM (`common/richdem`). `git submodule update --init` fetches it, without `--recursive` (a fresh clone on
 Agate, 2026-12-29: `common/dephier` checked out at the pin, and the RichDEM that the hierarchy carries for its own
 programs not fetched). The copy of its headers in `src/dephier/` is gone. What changed with it:

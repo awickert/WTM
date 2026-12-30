@@ -11,7 +11,7 @@
 #include "network_hierarchy.hpp"
 #include <dephier/network_of_cells.hpp>
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 
 #include <cstddef>
@@ -98,7 +98,7 @@ inline void write_hierarchy_to_raster(const NetworkHierarchy& h, const richdem::
     if (to == NO_RECEIVER || to == DRAINS_OUT) continue;
     const int x = static_cast<int>(c % static_cast<std::size_t>(nx)), y = static_cast<int>(c / static_cast<std::size_t>(nx));
     for (int k = 1; k <= 8; k++)
-      if (dem.inGrid(x + dx[k], y + dy[k]) && static_cast<std::size_t>(dem.xyToI(x + dx[k], y + dy[k])) == to)
+      if (dem.in_grid(x + dx[k], y + dy[k]) && static_cast<std::size_t>(dem.xy_to_i(x + dx[k], y + dy[k])) == to)
         flowdirs(c) = static_cast<richdem::flowdir_t>(k);
     if (flowdirs(c) == richdem::NO_FLOW)
       throw std::logic_error("hierarchy of a raster: a cell's water runs to a cell that does not touch it");

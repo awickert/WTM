@@ -43,7 +43,8 @@
 #include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -63,8 +64,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string outdir = argv[3];
-  rd::Array2D<float> topo(argv[1]);
-  rd::Array2D<float> mask(argv[2]);
+  rd::Array2D<float> topo = rd::read_raster<float>(argv[1]).grid;
+  rd::Array2D<float> mask = rd::read_raster<float>(argv[2]).grid;
   const int    nx = topo.width(), ny = topo.height();
   const size_t n  = static_cast<size_t>(nx) * ny;
   if (mask.width() != nx || mask.height() != ny) {

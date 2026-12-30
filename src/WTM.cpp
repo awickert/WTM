@@ -299,7 +299,7 @@ static void list_the_cells(const Parameters& params, ArrayPack& arp) {
       return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge);
     const std::string             path = params.run_type == "test" ? params.get_path("topography")
                                                                    : params.get_path(params.time_start, "topography");
-    const richdem::Array2D<float> topo(path);
+    const richdem::Array2D<float> topo = richdem::read_raster<float>(path).grid;
     wtm::require_frame_size(arp.frame, topo.width(), topo.height(), "the topography " + path);
     return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge,
                                       [&](const std::int64_t k) -> double {
@@ -1472,14 +1472,14 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
     if (rank == 0) {
       r.add(wtm::RestartFile::kTable, arp.wtd.values());
       put_on_the_raster(arp, r);
-      r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, false);
+      r.write(snapshot_filename(params), arp.frame,false);
     }
     return;
   }
   wtm::write_carried(table, r, rank);   // collective
   if (rank != 0) return;
   put_on_the_raster(arp, r);
-  r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
+  r.write(snapshot_filename(params), arp.frame,true);
 }
 
 // THE FULLY COUPLED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
@@ -2521,7 +2521,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       if (mpi_rank == 0) std::copy(g_flow.report.begin(), g_flow.report.end(), arp.wtd.data());
     }
     // OUTPUT STATE = the immediate post-FSM table, ALWAYS. This gather copies starting_wtd back into
-    // rank-0 arp.wtd -- the array saveGDAL writes, for both the snapshots and the final answer. Under
+    // rank-0 arp.wtd -- the array the model writes to file, for both the snapshots and the final answer. Under
     // `impulse` starting_wtd was overwritten WITH the post-FSM table above, so the gather is a round trip
     // and the levelled lakes survive it. Under `continuous` starting_wtd deliberately stays PRE-FSM, so
     // gathering here would DISCARD FillSpillMerge's levelling one line after it was computed, and every

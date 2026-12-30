@@ -3,8 +3,9 @@
 
 #include "grid_geometry.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -23,11 +24,12 @@ namespace rd = richdem;
 // (x0, y0) the top-left (north-west) corner and dy < 0 for a north-up raster. Pixels need not be square
 // (dx != |dy|, e.g. a clipped tile).
 void derive_grid_geometry(Parameters& params, const ArrayPack& arp) {
-  const auto& gt = arp.frame.geotransform;  // [x0, dx, 0, y0, 0, dy]
-
-  // RichDEM signals a missing geotransform with the sentinel {1000, 1, 0, 1000, 0, -1} (Array2D::loadGDAL).
-  const bool no_georef =
-      (gt.size() != 6) || (gt[0] == 1000. && gt[1] == 1. && gt[3] == 1000. && gt[5] == -1.);
+  // A FILE WITH NO GEOREFERENCE has no geotransform in its frame (RichDEM 3, read_frame). RichDEM 2 gave such a file
+  // the stand-in {1000, 1, 0, 1000, 0, -1}, and WROTE that stand-in into any raster it saved from one, so files
+  // exist that carry it as if it were theirs. Both are refused as they were before: the stand-in would otherwise be
+  // read as a grid of 1-degree cells with its northern edge at latitude 1000.
+  const bool no_georef = !arp.frame.geotransform ||
+                         (*arp.frame.geotransform == std::array<double, 6>{1000., 1., 0., 1000., 0., -1.});
 
   if (no_georef) {
     // HARD ERROR. There used to be a fallback here: an ungeoreferenced raster could supply its geometry
@@ -50,6 +52,7 @@ void derive_grid_geometry(Parameters& params, const ArrayPack& arp) {
         "Projected CRS detected in the input topography; only geographic (lat-lon) grids are supported "
         "for now (#124 Phase 2).");
   }
+  const std::array<double, 6>& gt = *arp.frame.geotransform;  // [x0, dx, 0, y0, 0, dy]
   if (gt[5] >= 0.) {
     throw std::runtime_error("Expected a north-up input raster (geotransform dy < 0), but got dy >= 0.");
   }

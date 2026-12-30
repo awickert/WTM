@@ -5,7 +5,7 @@
 
 #include "ArrayPack.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 
 #include <stdexcept>
 #include <vector>
@@ -21,10 +21,7 @@ richdem::Array2D<T> as_raster_view(const ArrayPack& arp, CellField<T>& field) {
   if (field.empty()) return {};   // a field that is off in this run
   if (field.size() != static_cast<std::size_t>(arp.frame.columns) * static_cast<std::size_t>(arp.frame.rows))
     throw std::logic_error("a field does not have the raster's size");
-  richdem::Array2D<T> view(field.data(), arp.frame.columns, arp.frame.rows);
-  view.geotransform = arp.frame.geotransform;
-  view.projection   = arp.frame.projection;
-  return view;
+  return richdem::Array2D<T>(field.data(), arp.frame.columns, arp.frame.rows);
 }
 
 // What FillSpillMerge and GetDepressionHierarchy read and write, under the ArrayPack's own names.

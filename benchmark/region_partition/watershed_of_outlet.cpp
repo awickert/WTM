@@ -35,7 +35,8 @@
 #include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +54,7 @@ int main(int argc, char** argv) {
     std::cerr << "Syntax: " << argv[0] << " <topography.tif> <outlet row> <outlet column> <outdir>" << std::endl;
     return 2;
   }
-  const rd::Array2D<float> topo(argv[1]);
+  const rd::Array2D<float> topo = rd::read_raster<float>(argv[1]).grid;
   const int                oy = std::stoi(argv[2]), ox = std::stoi(argv[3]);
   const std::string        outdir = argv[4];
   const int                nx = topo.width(), ny = topo.height();
@@ -65,12 +66,11 @@ int main(int argc, char** argv) {
   // A cell without ground (beyond the tiles) is sea: the land beside it drains out there, as at the border, and a
   // watershed that comes within one cell of one is cut by it, as by the border.
   constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
-  const float      no_data = topo.noData();
   std::vector<std::uint8_t> none(n, 0);
   std::size_t               nones = 0;
   for (std::size_t k = 0; k < n; k++) {
     const float z = topo.data()[k];
-    if (!(z > UNDEF) || z == no_data) { none[k] = 1; nones++; }
+    if (!(z > UNDEF) || topo.is_no_data_value(z)) { none[k] = 1; nones++; }
   }
   const std::int64_t outlet = static_cast<std::int64_t>(oy) * nx + ox;
   if (none[static_cast<std::size_t>(outlet)]) { std::cerr << "the outlet has no ground" << std::endl; return 2; }
