@@ -149,8 +149,8 @@ Bundled (git submodules — no module needed, but you MUST fetch them, with `git
 
 - `common/richdem`: RichDEM 3 (r-barnes/richdem at `2772692`, its master of 2026-12-29, four commits past `v3.0.0rc1`), built as a library (`librichdem.so`, in the build
   directory) that reads and writes WTM's rasters. Its CMake requires OpenMP of the compiler (`find_package(OpenMP
-  REQUIRED)`, as RichDEM 2's did) and C++20; its apps, tiled programs, and unit tests are not built. If
-  CMake finds Boost.Serialization, RichDEM links it and so does WTM; WTM does not use it.
+  REQUIRED)`, as RichDEM 2's did) and C++20; its apps, tiled programs, and unit tests are not built. WTM
+  builds it without Boost.Serialization, whether or not the machine has a Boost.
 - `common/fmt`, `common/yaml-cpp`.
 - `common/dephier`: the depression hierarchy's own repository (Barnes2019-DepressionHierarchy), at the commit WTM
   pins. CMake takes it in for its headers alone (`add_subdirectory`), and they use `common/richdem`. It carries a
