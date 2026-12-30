@@ -117,8 +117,8 @@ changed in the code:
   tiled programs are not built, and it is built without Boost.Serialization on every machine. It requires OpenMP of the
   compiler, as RichDEM 2 did, and C++20. `.gitmodules` points at upstream again: the fork carried one commit, which
   registered GDAL's drivers once, and `Array2D` no longer calls GDAL.
-- **The hierarchy's pin is not on GitHub yet** (its branch there ends at `5c0c4f4`), so `git submodule update --init`
-  stops at `common/dephier` until it is pushed. `README.md` gives the two commands that work meanwhile.
+- The hierarchy's pin (`5639e73`) is on GitHub, on its branch `network-hierarchy`, so `git submodule update --init`
+  fetches it.
 - The depression hierarchy's repository tests itself on `v3.0.0rc1`; WTM's RichDEM is four commits past it. Between
   the two, the files that WTM and the hierarchy's headers compile differ in `constants.hpp` alone, in names that neither
   uses.

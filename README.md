@@ -96,15 +96,6 @@ directly (`common/dephier`), at the commit that this repository pins: CMake take
 use WTM's own RichDEM. Leave out `--recursive`. It would also fetch the RichDEM that the depression hierarchy carries
 for its own programs, and RichDEM's documentation; WTM builds neither.
 
-**Until the depression hierarchy's port to RichDEM 3 is pushed** (as of 2026-12-29 the pin, `5639e73`, is in Andy
-Wickert's clone alone, and the branch `network-hierarchy` on GitHub ends at `5c0c4f4`), `git submodule update --init`
-clones `common/dephier` and then fails to find the pin. Bring the pin from a clone that has it, and run the update
-again:
-```sh
-(cd common/dephier && git fetch <path to that clone> network-hierarchy)
-git submodule update --init
-```
-
 After a `git pull`, bring the submodules to the commits that the new version pins:
 ```sh
 git submodule update --init

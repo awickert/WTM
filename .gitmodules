@@ -18,10 +18,7 @@
 # its headers alone, and they use WTM's richdem (common/richdem): both are on RichDEM 3, and these headers no longer
 # build with RichDEM 2. Its own submodule (submodules/richdem) is NOT needed: `git submodule update --init`, without
 # --recursive.
-# THE PIN (5639e73, the hierarchy's port to RichDEM 3) IS NOT ON GITHUB YET (2026-12-29): the branch there ends at
-# 5c0c4f4, so `git submodule update --init` cannot fetch it until network-hierarchy is pushed. Until then, after the
-# init has cloned common/dephier, bring the pin from a clone that has it and run the update again:
-#     (cd common/dephier && git fetch <path to that clone> network-hierarchy)
+# The pin (5639e73, the hierarchy's port to RichDEM 3) is on GitHub, on the branch network-hierarchy.
 [submodule "common/dephier"]
 	path = common/dephier
 	url = https://github.com/MNiMORPH/Barnes2019-DepressionHierarchy.git

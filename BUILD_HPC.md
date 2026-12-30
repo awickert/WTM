@@ -156,10 +156,6 @@ Bundled (git submodules — no module needed, but you MUST fetch them, with `git
   pins. CMake takes it in for its headers alone (`add_subdirectory`), and they use `common/richdem`. It carries a
   RichDEM of its own for its own programs, which WTM does not build: no `--recursive` is needed.
   The pinned commit is on that repository's branch `network-hierarchy` (MNiMORPH/Barnes2019-DepressionHierarchy).
-  **As of 2026-12-29 the pin (`5639e73`, the hierarchy's port to RichDEM 3) is not on GitHub**: the branch there ends
-  at `5c0c4f4`, and `git submodule update --init` fails at `common/dephier` until it is pushed. Until then, after the
-  init has cloned it: `(cd common/dephier && git fetch <a clone that has the pin> network-hierarchy)`, and the update
-  again.
 
 The sanitizer CMake modules are vendored in `cmake/`, so `find_package(Sanitizers)`
 needs nothing external.
